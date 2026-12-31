@@ -264,6 +264,7 @@ export class TreeField {
       this.scene.add(this.freshLeaves);
     }
     this.models=grand ? this.grand! : this.plain;
+    winter.leafy.value=Number(grand);
     this.leaves.reset();
     this.leaves.fresh=grand ? this.freshLeaves : undefined;
     this.freshLeaves!.visible=false;

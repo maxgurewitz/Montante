@@ -1,4 +1,4 @@
-import { MathUtils, Triangle, type Vector3 } from "three";
+import { MathUtils, type Mesh, Triangle, type Vector3 } from "three";
 import type { Undo } from "../cueLog";
 import { Beacon, fairyLight, Vigil } from "../fairyLight";
 import type { Hands } from "../hands";
@@ -74,8 +74,17 @@ export class Show implements Screen {
     this.field = new FieldView(stage, this.views, dirt, this.remains, this.sweeps, who => this.isMine(who));
     this.lifts = new LiftView(stage, this.views, guide.dialogue, () => this.me, gift => hands.push({ k: "take", gift }));
   }
+  // The new face of the fighters, which comes once a fixture asks for it.
+  private face?: Mesh;
+  async wearFaces(on: boolean) {
+    this.newFaces = on;
+    if (on) this.face ??= await (await import("../heroFace")).heroFace();
+    for (const view of this.views) view.wearFace(this.newFaces ? this.face : undefined);
+  }
+  private newFaces = false;
   prepareSecond() {
     if (this.views.length < 2) this.views.push(new FighterView(this.stage, 1));
+    if (this.newFaces) this.views[1].wearFace(this.face);
     this.lifts.prepareGhost();
     return this.views[1];
   }

@@ -3,7 +3,7 @@ import { cloudShader, cloudUniforms } from "./cloudLight";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { gustShader } from "./meadowRender";
-import { seasonShader, winter, yearShader, yearUniforms } from "./season";
+import { fallGust, fallGusts, leafFallAge, seasonShader, winter, yearShader, yearUniforms } from "./season";
 import type { Splat } from "./splats";
 
 // The crowns of the new oaks. Each bough ends in a rounded cloud of foliage, and
@@ -340,6 +340,7 @@ const sprigVertex = leafShader + /* glsl */`
 uniform vec4 treeFlex, cutPlane;
 uniform float releasedLeaves, sprigs, keep;
 uniform vec3 treeViewer;
+const vec2 downwind=vec2(.88,-.47);
 attribute vec3 leaf;
 attribute vec4 at, turn, soft, tone;
 attribute vec4 sunlight;
@@ -358,25 +359,38 @@ void main() {
   float own=hash(id*1.37+leaf.z*17.1), treeId=treeOwn(tree), withered=0.;
   yearAt(tree,.5*own);
   bool petal=yearLook.x>0. && blossoms(tree) && leaf.z<2.5;
-  // Young leaves are small. By autumn many have gone.
-  size*=1.-yearLook.x*(petal ? .20 : .26);
-  size*=1.-yearLook.y*step(hash(id*.71+leaf.z*5.3),.24);
-  vec3 center=at.xyz, blown=vec3(0.);
+  vec3 center=at.xyz;
+  float loose=-1., squall=0., other=hash(own*91.7+.3);
+  bool leaving=false;
   if(snowCover>0.) {
     float age=seasonTurn.w==0. ? 0. : seasonAge(tree)-.16*length(center-vec3(0.,.8,0.));
     // An oak holds on to a few withered sprays all winter, low and close to
     // the trunk. Everything else has long blown away.
     float spray=fract(sin(dot(floor(center*1.7),vec3(12.99,78.23,37.72)))*43758.55);
-    if(spray<=mix(.40,.05,smoothstep(1.2,2.9,length(center-vec3(0.,3.2,0.)))) && own<.7)withered=winterPart(age,vec2(.2,.9),vec2(1.5,2.4));
+    if(spray<=mix(.30,.035,smoothstep(1.2,2.9,length(center-vec3(0.,3.2,0.)))) && own<.7){
+      withered=winterPart(age,vec2(.2,2.4),vec2(1.5,2.4));
+      size*=1.-.30*withered;   // dry leaves curl up
+    }
     else if(seasonTurn.w>0.) {
-      // All of them let go at once, and wither in the air.
-      float t=max(0.,age-.25-.55*own);
-      if(t>1.5)return;
-      vec3 away=vec3(.32*center.x,.5,.32*center.z)+vec3(cos(own*40.),.5*own,sin(own*40.));
-      blown=away*.9*(1.-exp(-2.*t));
-      blown.y=max(.03-center.y,blown.y-1.1*t*t);
-      size*=1.-smoothstep(.35,1.5,t);
-      withered=smoothstep(0.,.55,t);
+      // Each gust runs through the crown and takes its share of every clump. One
+      // clump may be stripped by the first, and its neighbour hold out.
+      float clump=hash(dot(floor(center*1.25),vec3(1.7,9.2,4.3))), pick=.55*clump+.45*own;
+      float at=pick<.32 ? ${fallGusts[0]} : pick<.55 ? ${fallGusts[1]} : ${fallGusts[2]};
+      float front=.5+.5*clamp(dot(mat3(modelMatrix)*vec3(center.x,0.,center.z),vec3(downwind.x,0.,downwind.y))/3.2,-1.,1.);
+      // Some hang on for a while after the gust, and some go in the lull between.
+      loose=leafFallAge(tree)-(other<.26 ? .1+28.*other : at+.95*front+min(1.8,-.62*log(1.001-(other-.26)/.74)));
+      squall=fallGust(leafFallAge(tree)-.6*(front-.5));
+      // With all of them in the air there would be a curtain. Most curl up on
+      // the twig, where nobody sees one go, and the crown thins.
+      if(fract(own*3.17+clump*5.3)>.27) {
+        if(loose>.5)return;
+        size*=1.-smoothstep(-.7,.5,loose);
+        withered=.6*smoothstep(-1.2,.2,loose);
+        loose=-1.;
+      }
+      // It keeps the colours of autumn until it lies on the ground.
+      yearLook=yearWas;
+      leaving=true;
     }else if(seasonTurn.w<0.) {
       // They unfold from the trunk outward, a little too large at first.
       float grown=(age-1.8-.5*own)/.8;
@@ -385,6 +399,9 @@ void main() {
       size*=1.+2.9*u*u*u+1.9*u*u;
     }else return;
   }
+  // Young leaves are small. By autumn many have gone.
+  size*=1.-yearLook.x*(petal ? .20 : .26);
+  size*=1.-yearLook.y*step(hash(id*.71+leaf.z*5.3),.24);
   vec3 rooted=(modelMatrix*vec4(center,1.)).xyz;
   // Leaves between the eye and the fighter draw back.
   vec3 viewer=(viewMatrix*vec4(treeViewer,1.)).xyz, seen=(viewMatrix*vec4(rooted,1.)).xyz;
@@ -396,8 +413,8 @@ void main() {
 
   // The same gusts that cross the grass, some way up.
   vec2 wave=gustAt(rooted.xz,time);
-  float gust=wave.y, phase=tone.y*31.+dot(center,vec3(.7,.4,.9));
-  float quiver=sin(time*(4.6+4.*own)+own*50.)*(.12+.46*gust)+.16*sin(time*1.7+phase);
+  float gust=wave.y+1.1*squall, phase=tone.y*31.+dot(center,vec3(.7,.4,.9));
+  float quiver=sin(time*(4.6+4.*own)+own*50.)*(.12+.46*gust+(leaving ? .5*smoothstep(-.8,0.,loose) : 0.))+.16*sin(time*1.7+phase);
   vec3 bent=position, face=normal, side=normalize(cross(normal,position+vec3(0.,.001,0.)));
   bent+=face*(blade.x*.27*quiver+.28*blade.y*blade.y*(quiver*.6-.35*gust));
   face=normalize(face-side*quiver*.75);
@@ -408,21 +425,67 @@ void main() {
   vec2 flex=treeFlex.xy+treeFlex.zw*reach;
   p.xz+=flex*high*high;
   p.y-=dot(center.xz,flex)*.34*high;
-  p+=ride*reach+blown;
+  p+=ride*reach;
   mat3 axes=mat3(modelMatrix)/length(modelMatrix[0].xyz);
   vec3 world=(modelMatrix*vec4(p,1.)).xyz;
   // A felled crown is pressed flat where it lies.
   world.y=max(world.y,.03+.10*own);
-  vec3 facing=axes*turned(face,turn), volume=normalize(axes*soft.xyz);
+  vec3 facing=axes*turned(face,turn);
+  float aloft=0., lying=0.;
+  if(leaving && loose>0.) {
+    // From here it is a leaf of its own, that rocks and wheels down the wind.
+    float unit=length(modelMatrix[0].xyz), a=leaf.z*${golden}+.3;
+    vec4 tilts=vec4(1.02,.78,1.12,.52), longs=vec4(1.,.88,.92,1.04);
+    int k=int(leaf.z+.5);
+    vec3 out_=vec3(cos(a)*sin(tilts[k]),cos(tilts[k]),sin(a)*sin(tilts[k]))*.5*longs[k];
+    vec3 middle=(modelMatrix*vec4(center+turned(out_,turn)*size,1.)).xyz;
+    middle.xz+=(world-(modelMatrix*vec4(center+turned(position,turn)*size,1.)).xyz).xz*step(loose,.3)*(1.-loose/.3);
+    // Snow may lie there before the leaf does.
+    float laid=winterPart(seasonAge(middle.xz),vec2(.8,2.7),vec2(0.,1.));
+    float floor_=.01+.05*own+.08*laid;
+    // One in three tumbles over and over, and comes down faster and straighter.
+    // The others rock like a cradle: they slide to one side, tip up, hang there
+    // for a moment and slide back.
+    float third=fract(own*7.31+other*3.7), fourth=fract(own*23.7+other*11.3);
+    bool tumbles=third<.34;
+    float drop=max(.1,middle.y-floor_), sink=max(tumbles ? 1.25+.8*fourth : .72+.75*fourth*fourth,drop/3.3), lands=drop/sink+.3;
+    float t=min(loose,lands), settle=smoothstep(0.,.45,lands-t);
+    float beat=t*(tumbles ? 6.+5.*fourth : 2.3+1.5*fourth)+other*40., yaw=own*50.+t*(third-.6)*(tumbles ? 5. : 1.8);
+    aloft=smoothstep(0.,.35,loose); lying=1.-settle;
+    // They make a carpet, and the snow covers it.
+    float since=max(0.,loose-lands), buried=smoothstep(.5*third,1.+.5*third,min(since,seasonAge(middle.xz)-.8));
+    if(buried>=1.)return;
+    size*=mix(1.,.9*sqrt(keep),aloft)*(1.-.6*buried);
+    float c=cos(yaw), s=sin(yaw), away=t-(1.-exp(-1.6*t))/1.6, swing=(tumbles ? .05 : .20+.30*other)*smoothstep(0.,.8,t);
+    // The air itself turns, and leaves that are close together turn with it.
+    vec2 eddy=vec2(sin(middle.z*1.3+t*1.1+tree.x)+.5*sin(middle.x*2.3-t*1.9),cos(middle.x*1.2-t*1.3+tree.y)+.5*sin(middle.y*2.1+t*1.6));
+    middle.xz+=downwind*away*(.15+1.15*third*fourth+.30*own)+eddy*.24*min(1.,.5*t)+vec2(c,-s)*swing*sin(beat);
+    middle.y-=sink*(t-.3*(1.-exp(-t/.3)));
+    if(!tumbles)middle.y+=swing*.55*settle*sin(beat)*sin(beat);
+    middle.y=max(floor_,middle.y)-.05*buried;
+    float rock=settle*(tumbles ? beat : 1.15*sin(beat)+.2), pitch=settle*(tumbles ? .5 : .75*sin(beat*.63+own*9.));
+    vec3 across=normalize(vec3(cos(rock),sin(rock),0.)), along=normalize(vec3(0.,sin(pitch)+.16*lying*(other-.5),cos(pitch)));
+    mat3 spin=mat3(c,0.,-s, 0.,1.,0., s,0.,c);
+    across=spin*across; along=spin*along;
+    vec3 over=normalize(cross(along,across));
+    vec3 flying=middle+(across*blade.x*.29+along*(blade.y-.5)+over*(.10*abs(blade.x)-.20*(blade.y-.5)*(blade.y-.5)+.04))*size*unit;
+    world=mix(world,flying,aloft);
+    facing=normalize(mix(facing,over,aloft)+vec3(0.,1e-3,0.));
+  }
+  vec3 volume=normalize(axes*soft.xyz);
   if(dot(facing,cameraPosition-world)<0.)facing=-facing;
   vec3 pigment=leafPigment(vec3(own,tone.yz),treeId,yearLook,petal);
   pigment=mix(pigment,witheredLeaf*(.7+.6*own),withered);
+  // It dries where it lies.
+  pigment=mix(pigment,witheredLeaf*(.9+.7*own),.45*lying*step(.3,other));
   // A gust turns up the pale undersides.
   pigment=mix(pigment,vec3(dot(pigment,vec3(.4,.5,.1)))*vec3(1.10,1.18,.92)+.015,.30*gust*step(.45,own)*(1.-yearLook.y));
   // A thin crown lets more light in.
   float thin=1.-.35*yearLook.y-.30*yearLook.x;
   float sunSeen=pow(max(sunlight.x,.002),thin), skySeen=pow(max(soft.w,.01),thin);
   if(snowCover>0.){sunSeen=mix(sunSeen,1.,.7*withered);skySeen=mix(skySeen,1.,.7*withered);}
+  volume=normalize(mix(volume,vec3(0.,1.,0.),.8*aloft));
+  sunSeen=mix(sunSeen,mix(.85,.60,lying),aloft); skySeen=mix(skySeen,mix(.9,.7,lying),aloft);
   shade=leafLight(pigment,world,facing,volume,.03+.97*sunSeen,skySeen,gust,petal ? .25 : 1.-.6*withered);
   vec4 mvPosition=viewMatrix*vec4(world,1.);
   gl_Position=projectionMatrix*mvPosition;
@@ -491,8 +554,9 @@ export const tellTime = (seconds: number) => { clock.value = seconds; };
 
 // How hard the wind leans on a tree: the gust of the grass, in the tree's own axes.
 export function leanInWind(to: T.Vector4, x: number, z: number, turn: number, time: number) {
+  const squall = fallGust(leafFallAge(x, z));
   const wave = .71 * x - .38 * z - time * 1.81 + .74 * Math.sin(.87 * z + .53 * time), gust = smoothstep(Math.sin(wave) + .33 * Math.sin(2.43 * wave - z * .61), -.69, 1);
-  const push = .035 + .075 * gust, swing = .020 * Math.sin(time * 1.31 + x) * (.4 + gust), c = Math.cos(turn), s = Math.sin(turn);
+  const push = .035 + .075 * gust + .13 * squall, swing = .020 * Math.sin(time * 1.31 + x) * (.4 + gust), c = Math.cos(turn), s = Math.sin(turn);
   const wx = push + swing, wz = -.45 * push + swing;
   return to.set(c * wx - s * wz, s * wx + c * wz, .45 * (c * wx - s * wz), .45 * (s * wx + c * wz));
 }

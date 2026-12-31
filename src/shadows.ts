@@ -53,7 +53,7 @@ export class FigureShadows {
   constructor(scene: THREE.Scene, trees:readonly TreeSlot[]=[]) {
     for(const slot of trees){
       const timber=this.material();
-      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;Object.assign(timber.uniforms,yearUniforms);timber.uniforms.treeFlex=slot.canopy.flex;
+      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;timber.uniforms.leafyOaks=winter.leafy;Object.assign(timber.uniforms,yearUniforms);timber.uniforms.treeFlex=slot.canopy.flex;
       for(const top of [false,true]){
         const proxy=new THREE.Mesh(slot.shadow,timber);
         proxy.frustumCulled=false;proxy.matrixAutoUpdate=false;

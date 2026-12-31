@@ -186,6 +186,7 @@ All three steps are in the fixture, with a switch between old and new oaks. Wher
 - **The sun is followed through the crown** instead of baked. A coarse grid knows how thick the foliage is, and one oak at a time is lit anew when the sun has moved.
 - **Two leaf shapes.** Lobed ones within 11 metres of the camera, simpler ones beyond. A crown farther off has fewer, larger leaves.
 - **Oaks are green in summer**, gold to amber in autumn, and a third of them blossom in spring. Leaves and petals drift down and lie under the tree.
+- **Winter comes with the wind.** Gusts strip a crown clump by clump. A quarter of the leaves fly, each rocking or tumbling in its own way, and lie on the ground until the snow covers them. The others curl up unseen on the twig, since all of them in the air looked like a curtain. The frost comes last.
 - **Cost in a software renderer:** the oaks took 51 ms of a summer picture instead of 151, and 59 instead of 62 in winter. No phone has been measured.
 
 Still to do before it could replace the old oaks: draw it while loading, as `rendering-performance.md` asks, and measure it on a phone.
