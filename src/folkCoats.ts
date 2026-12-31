@@ -155,7 +155,7 @@ export const folkCoats: Record<number, Coat> = {
     dyes: [0x3b352b, 0x575043, 0x787060],
     hairs: { head: 120 },
     grow({ kind }, p, n) {
-      if (kind !== "head" || p.y < .262 || p.z < -.115 || n.y < .3) return undefined;
+      if (kind !== "head" || p.y < .240 || p.z < -.100 || n.y < .3) return undefined;
       return { many: 1, lie: [.7 * sign(p.x), -.1, p.z > -.02 ? 1 : -.7], long: .10, lift: .18, droop: 1.6, clump: .5, wide: .8 };
     },
   },

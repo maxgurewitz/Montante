@@ -70,12 +70,12 @@ export const folkSkin: Record<number, Skin> = {
 export interface Gaze { place: number[]; normal: number[]; radius: number; lidHeight: number; lidTilt: number; reach?: number[] }
 export const folkOrbit: Record<number, Gaze> = {
   [hyenaFolk]: { place: [.060, .248, -.176], normal: [.26, .02, -.96], radius: .023, lidHeight: 1.30, lidTilt: .10 },
-  [wolfFolk]: { place: [.062, .246, -.180], normal: [.20, .03, -.98], radius: .0215, lidHeight: .92, lidTilt: -.10 },
-  [ramFolk]: { place: [.066, .262, -.138], normal: [.26, .03, -.96], radius: .0225, lidHeight: .95, lidTilt: -.34 },
-  [crocForm]: { place: [.058, .240, -.146], normal: [.18, .05, -.98], radius: .0200, lidHeight: .98, lidTilt: -.34 },
-  [apeFolk]: { place: [.050, .203, -.166], normal: [.16, .0, -.98], radius: .0215, lidHeight: 1.10, lidTilt: -.22 },
+  [wolfFolk]: { place: [.062, .246, -.180], normal: [.20, .03, -.98], radius: .0215, lidHeight: .80, lidTilt: -.10 },
+  [ramFolk]: { place: [.066, .262, -.138], normal: [.26, .03, -.96], radius: .0225, lidHeight: .80, lidTilt: -.34 },
+  [crocForm]: { place: [.060, .222, -.146], normal: [.34, .05, -.94], radius: .0190, lidHeight: .70, lidTilt: -.26 },
+  [apeFolk]: { place: [.050, .203, -.166], normal: [.16, .0, -.98], radius: .0215, lidHeight: .88, lidTilt: -.22 },
 };
-export const folkIris: Record<number, number> = { [hyenaFolk]: 0x1a0d07, [wolfFolk]: 0xe0a010, [ramFolk]: 0xc07a1c, [apeFolk]: 0x3c4f2c, [crocForm]: 0x4a4c2c };
+export const folkIris: Record<number, number> = { [hyenaFolk]: 0x1a0d07, [wolfFolk]: 0xe0a010, [ramFolk]: 0xc07a1c, [apeFolk]: 0x4a6030, [crocForm]: 0x62602e };
 
 // A round one with something of the white around it, one that lies across, a
 // bead that is dark all over, one that stands upright, and a round one alone.

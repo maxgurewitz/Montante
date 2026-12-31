@@ -22,7 +22,7 @@ let whole: Clay | undefined;
 function trunk() {
   if (whole) return whole;
   const neck = (y: number) => step(y, 1.20, 1.36), clay = new Clay().add((x, y, z) => {
-    const n = neck(y), a = wide(y) * (1 - n) + (.142 - .012 * step(y, 1.45, 1.7)) * n, b = deep(y) * (1 - n) + .130 * n, r = Math.hypot(x / a, (z - lean(y)) / b);
+    const n = neck(y), a = wide(y) * (1 - n) + (.142 - .034 * step(y, 1.50, 1.74)) * n, b = deep(y) * (1 - n) + (.130 - .050 * step(y, 1.48, 1.72)) * n, r = Math.hypot(x / a, (z - lean(y)) / b);
     return (r - 1) * min(a, b);
   }, 0);
   // Shoulders like a person's, a pelvis, and the blades behind.
@@ -112,16 +112,16 @@ const crocClay = new Clay()
   .add(egg([0, .175, .010], [.132, .082, .165]), .05).add(egg([0, .125, -.06], [.120, .080, .125]), .05).add(egg([0, .108, .070], [.122, .098, .110]), .07).add(rod([0, .110, .075], [0, -.080, .050], .124, .106), .06)
   .add(egg([.112, .100, .010], [.046, .062, .095]), .04)
   // Forehead, temples and cheekbones.
-  .add(egg([0, .226, -.030], [.108, .084, .112]), .045).add(egg([.080, .200, -.112], [.034, .024, .034]), .025)
+  .add(egg([0, .206, -.030], [.112, .082, .116]), .05).add(egg([.080, .200, -.112], [.034, .024, .034]), .025)
   .add(rod([0, .118, -.11], [0, .116, -.36], .082, .044, .85), .035).add(rod([0, .118, -.30], [0, .104, -.70], .033, .024, .85), .03)
   .add(rod([0, .062, -.05], [0, .068, -.34], .082, .036, .85), .05).add(rod([0, .072, -.30], [0, .076, -.695], .026, .019, .8), .03)
   // The knob at its tip, with two nostrils.
   .add(egg([0, .116, -.715], [.040, .027, .036]), .02).add(egg([0, .074, -.710], [.032, .018, .030]), .015).dig(egg([.014, .142, -.722], [.007, .010, .010]), .005)
-  .add(rod([.016, .286, -.140], [.092, .268, -.098], .018, .016), .026)
+  .add(rod([.020, .264, -.146], [.092, .244, -.100], .017, .014), .036)
   // The bridge of a nose that has been drawn out into the snout.
-  .add(rod([0, .286, -.140], [0, .222, -.196], .015, .020), .025).add(rod([0, .222, -.196], [0, .150, -.340], .022, .018), .035)
-  .raise((x, y, z) => step(-z, .04, .09) * bump(abs(x), .07) * (.0036 * bump(y - .312, .028) * cos((y - .55 * max(0, .05 - abs(x))) * 250) - .0055 * bump(abs(x) - .010, .0045) * bump(y - .284, .020)))
-  .dig(egg([.058, .240, -.172], [.031, .022, .028]), .026)
+  .add(rod([0, .262, -.142], [0, .210, -.196], .016, .021), .025).add(rod([0, .210, -.196], [0, .148, -.340], .022, .018), .035)
+  .raise((x, y, z) => step(-z, .04, .09) * bump(abs(x), .07) * (.0036 * bump(y - .286, .024) * cos((y - .55 * max(0, .05 - abs(x))) * 250) - .0055 * bump(abs(x) - .010, .0045) * bump(y - .262, .020)))
+  .dig(egg([.060, .222, -.172], [.030, .017, .024]), .030)
   .add(egg([.140, .185, .030], [.014, .034, .024], .1), .012).dig(egg([.154, .188, .024], [.010, .022, .015], .1), .006)
   .raise((x, y, z) => .0032 * step(-z, .13, .19) * step(y, .11, .125) * cos(z * 2 * PI / .029) * (.6 + .4 * cos(x * 160)))
   // Plates over the skull and the cheeks.
@@ -139,9 +139,9 @@ const crocHead = {
     const face = (1 - step(ax, .070, .125)) * step(y, .12, .17) * (1 - step(y, .31, .37)) * step(-z, .02, .09) * (1 - step(-z, .20, .25));
     ink(out, 0x7d7a58, .42 * face);
     // Thin sore skin is left close round the eyes, and nowhere else.
-    ink(out, 0x8f6c56, .62 * (1 - step(Math.hypot((ax - .054) / .052, (y - .246) / .042), .55, 1.1)) * step(-z, .08, .12));
-    ink(out, 0x23261c, .70 * bump(ax - .056, .036) * bump(y - .226, .018) * step(-z, .08, .11));
-    ink(out, 0x1c2018, .70 * bump(y - (.290 - .22 * ax), .009) * step(-z, .07, .09) * step(ax, .012, .022) * (1 - step(ax, .082, .096)));
+    ink(out, 0x8f6c56, .62 * (1 - step(Math.hypot((ax - .058) / .046, (y - .222) / .032), .55, 1.1)) * step(-z, .08, .12));
+    ink(out, 0x23261c, .70 * bump(ax - .056, .036) * bump(y - .206, .016) * step(-z, .08, .11));
+    ink(out, 0x1c2018, .70 * bump(y - (.268 - .22 * ax), .009) * step(-z, .07, .09) * step(ax, .012, .022) * (1 - step(ax, .082, .096)));
     ink(out, 0x0d0a08, bump(ax - .014, .008) * bump(y - .140, .012) * step(-z, .705, .712)); 
     ink(out, 0x8f6a58, .4 * step(ax, .138, .148) * bump(y - .185, .03));
   },
