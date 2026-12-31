@@ -1,9 +1,9 @@
 import { MathUtils, Vector2, Vector3 } from "three";
-import { bestiary, greatbow, jackalAttack, jackalForm, meleeAttacks, monkeyAttack, monkeyForm, monkeyThrow, vultureForm,
-  vultureSpit } from "../bestiary";
+import { attackOf, bestiary, crocForm, greatbow, jackalAttack, jackalForm, monkeyAttack, monkeyForm, monkeyThrow, vultureForm,
+  turnRate, vultureSpit } from "../bestiary";
 import { advanceBeastFeet, stepCount } from "../beastPose";
 import { cutEnd, rhythmOf } from "../motion";
-import { bodyOf, kindOf, moveOf } from "./bodies";
+import { bodyOf, fighterOf, kindOf, moveOf } from "./bodies";
 import { beginAttack } from "./attacks";
 import { entity, flag, group, maybeName, num, table, vec2 } from "./columns";
 import { destroy, Selection, without, type Entity } from "./ecs";
@@ -45,7 +45,10 @@ const Hunt = table(group({
 }), enemies.size, enemies.first);
 
 const sizeOf = (e: Entity) => bestiary[Enemy.form[e]].size;
-const turn = (e: Entity, target: number, share: number) => { Facing.yaw[e] += turnTo(Facing.yaw[e], target) * Math.min(share, 1); };
+const turn = (e: Entity, target: number, share: number) => {
+  const most = turnRate(Enemy.form[e]) * share / 8;
+  Facing.yaw[e] += clamp(turnTo(Facing.yaw[e], target) * Math.min(share, 1), -most, most);
+};
 
 // ---- Deciding
 // Go for the nearer fighter, but don't turn back and forth between two at
@@ -88,7 +91,7 @@ export function sizeUp(dt: number) {
     if (!isStanding(prey)) continue;
     const bird = form === vultureForm, jackal = form === jackalForm, monkey = form === monkeyForm;
     const choice = bird ? "spit" : jackal ? jackalAttack(distance, Enemy.lastMove.of(e)) : monkey ? monkeyAttack(distance) : undefined;
-    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? monkeyThrow.throwRange : meleeAttacks[form].range;
+    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? monkeyThrow.throwRange : attackOf(fighterOf(e)).range;
     // Approach from off screen before throwing, especially on narrow phone
     // displays. The camera only matters once the fighter is near enough.
     const close = distance < range + 1.4 &&
@@ -237,11 +240,11 @@ export function moveEnemies(dt: number) {
 export function stepFeet(e: Entity, mx: number, mz: number, distance: number, dt: number) {
   const form = kindOf(e), yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
   // The leapers have all four feet off the ground.
-  const airborne = Melee.has(e) && (form === 3 || form === monkeyForm);
+  const airborne = Melee.has(e) && (form === 3 || form === monkeyForm || Enemy.form[e] === crocForm);
   const memory = { stride: Beast, archer: Archer, e, move: moveOf(e) }, before = stepCount(memory, rhythm);
   const rig = bodyOf(e);
   rig.root.rotation.set(0, yaw, 0);
   advanceBeastFeet(rig, memory, airborne ? 0 : distance, dt, distance > 0 ? (mx * c - mz * s) / distance : 0,
-    distance > 0 ? (-mx * s - mz * c) / distance : 1);
+    distance > 0 ? (-mx * s - mz * c) / distance : 1, rhythm);
   if (stepCount(memory, rhythm) !== before) fx.enemyStep(e, Position.at(e), Math.hypot(mx, mz) / dt, Attacking.has(e) ? Attacking.cycle[e] : -1);
 }

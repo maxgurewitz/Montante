@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { advanceMelee, bestiary, crocForm, jackalForm, kin, type JackalMove, oddity, ramForm, strikeBeat } from "../bestiary";
+import { advanceMelee, bestiary, crocForm, fightsAs, jackalForm, kin, type JackalMove, oddity, ramForm, strikeBeat } from "../bestiary";
 import { type BeastMoment, BeastRig, forgetPose, headCenter, meleePoints, poseBeast, type Recoil } from "../beastPose";
 import { mainBlast } from "../cinderBombs";
 import { heavyAttacks } from "../heavyAttack";
@@ -30,6 +30,8 @@ export function bodyOf(e: Entity) {
 }
 // Which of the old animals it behaves like.
 export const kindOf = (e: Entity) => kin[Enemy.form[e]];
+// And whose blows it deals.
+export const fighterOf = (e: Entity) => fightsAs(Enemy.form[e]);
 // The tail of a crocodile follows its jaws, unless those are stuck in the ground.
 export const sweepsTail = (e: Entity, phase: number) => kindOf(e) === 1 && phase >= .65 && !(Enemy.form[e] === crocForm && Melee.heavy.of(e));
 // Which tick each was posed in. Others may have worn the same rows since.
@@ -60,6 +62,7 @@ export function momentOf(e: Entity): BeastMoment {
   moment.side = Enemy.attackSide[e];
   moment.throwPhase = Throw.has(e) || Spit.has(e) ? Attacking.cycle[e] : -1;
   moment.heavy = isHeavy(e);
+  moment.coils = Melee.has(e) && Melee.heavy.of(e) === "coil";
   moment.spitYaw = spitYawOf(e);
   moment.rhythm = rhythmOf(Enemy.variant[e]);
   moment.move = moveOf(e);
@@ -120,7 +123,7 @@ export const tipOf = (e: Entity, i: number, from: Vector3, out: Vector3) =>
 export const strikingSide = (e: Entity, beat: number) => beat % 2 ? -Enemy.attackSide[e] : Enemy.attackSide[e];
 export const nextMeleeCycle = (e: Entity, dt: number) => {
   const heavy = Melee.heavy.of(e);
-  return advanceMelee(kindOf(e), Attacking.cycle[e], dt, heavy && heavyAttacks[heavy].windupExtra);
+  return advanceMelee(fighterOf(e), Attacking.cycle[e], dt, heavy && heavyAttacks[heavy].windupExtra);
 };
 
 const skull = new Vector3();

@@ -706,7 +706,7 @@ export class FieldView {
 function poseFar({ animal, memory }: Figure, e: Entity) {
   const rig = animal!, own = memory!, { stride, archer } = own, { bones, root } = rig;
   if (!(poseTime(e) - stride.posedAt[own.e] < .2)) forgetPose(own, !!rig.bow);
-  for (const name of ["step", "weight", "side", "forward"] as const) stride[name][own.e] = Stride[name][e];
+  for (const name of ["step", "weight", "speed", "side", "forward"] as const) stride[name][own.e] = Stride[name][e];
   archer.pivotStride[own.e] = Archer.pivotStride[e];
   bones.rest();
   root.position.copy(Position.at(e));
