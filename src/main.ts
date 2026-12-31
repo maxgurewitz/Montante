@@ -84,18 +84,22 @@ const pointer = new Pointer(canvas, controls, hands, cameraman, {
   at: () => show.mine.at,
   resized: resize,
 });
-const party = new Party(show, show, { seed: () => seed, enlist: () => change(() => enlist(true)), begin: setOut, leave: toTitle, arrive, part });
-const menus = new Menus({ launch, toggle, toTitle: backToTitle, rejoin, start: startRun }, sound);
+const party = new Party(show, show, {
+  seed: () => seed, enlist: bringCompanion, resume: goOn, clear, gather, leave: toTitle, arrive, tick: playUnseen,
+  ready: on => hands.push({ k: "ready", on }),
+  chime: () => sound.arrival(),
+});
+const menus = new Menus({ launch, toggle, leave: leaveRun, start: startRun }, sound);
 const recorder = gameplayRecorder(canvas, sound, () => hud.summary);
 menus.scenario = fixture;
 
 // Online, opening the menu does not stop the fight.
 const live = () => mode === "playing" || (party.online && mode === "paused");
-// Everyone walks about in the clearing until both are ready to set off.
-const gathering = () => coop() && !dawn && (mode === "playing" || mode === "paused") && Run.stage.of(arena) === "waiting";
+// The clearing is the waiting room until both are ready to set off.
+const gathering = () => coop() && !dawn && mode === "playing" && Run.stage.of(arena) === "waiting";
 // The player's own fighter, or the partner while they are out of the game.
 function subject(): Subject {
-  const { mine, mate, lifts: lift, field } = show, me = show.me!, common = { lift, field, gathering: gathering() };
+  const { mine, mate, lifts: lift, field } = show, me = show.me!, common = { lift, field, covered: party.covers };
   if (!isHere(me) && mate) return { me: mate.f, at: mate.view.at, ...common };
   return { me, at: mine.at, partner: mate && isHere(mate.f) ? { at: mate.view.at } : undefined, ...common };
 }
@@ -106,7 +110,7 @@ function subject(): Subject {
 const seasonNow = () => scene().campaign ? seasonOf(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives() && !grizzlyLives()) : study.picked;
 // The title shows the season that a waiting run has come to.
 function country(at = saved?.seed === seed ? saved : undefined): Country {
-  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock" && !scene().face, season: scene().campaign ? seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") : study.picked };
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", season: scene().campaign ? seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") : study.picked };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -143,8 +147,7 @@ function change(what: () => void) {
 // ---- Starting
 function startRun(next: FixtureId | undefined) {
   if (menus.busy) return;
-  party.leave();
-  party.close();
+  party.stepOut();
   // The title already shows the land of the run that is about to begin.
   const newGround = mode !== "ready" || !!saved, stale = newGround || next !== fixture;
   fixture = menus.scenario = next;
@@ -154,7 +157,7 @@ function startRun(next: FixtureId | undefined) {
   // Two fighters gather in the clearing first.
   if (!coop()) {
     change(begin);
-    if (!scene().campaign && !scene().offer && !scene().music && !scene().face) show.announce();
+    if (!scene().campaign && !scene().offer && !scene().music) show.announce();
   }
   ui("playing", mode !== "ready");
 }
@@ -167,10 +170,32 @@ function nameInAddress(id: FixtureId | undefined) {
   if (id !== "co-op") asks.delete("join");
   history.replaceState(history.state, "", url);
 }
-function setOut() {
-  if (!gathering() || !show.mate) return;
+// ---- The clearing before a run for two
+// Whoever was there with the player has gone, and the land stays.
+function clear() {
+  if (session.game !== home || show.mate) reset(false);
+}
+function bringCompanion() {
+  clear();
   forget();
-  change(begin);
+  change(() => enlist(true));
+}
+// This player is out of their run. They stand in another clearing, and choose
+// who fights beside them.
+function gather() {
+  reset();
+  ui("playing");
+}
+// Go on with the run that was left with the companion.
+function goOn() {
+  const run = runStore.best("pair");
+  if (run && !pickUp(run, "paused") && run.save) resumeRun(run.save);
+}
+// Nobody looks at the page, but the room should go on hearing from it.
+function playUnseen(seconds: number) {
+  for (let left = seconds; left > 0; left -= .1) session.frame(Math.min(.1, left));
+  session.game.enter();
+  party.frame(gathering());
 }
 function resumeRun(save: Checkpoint) {
   // A solo run's land and hour are already on the screen behind the menu.
@@ -241,36 +266,29 @@ function launch() {
   if (menus.busy) return;
   if (mode === "dead" && party.online) party.playAgain();
   else if (mode === "dead" && scene().campaign && farewell) startDawn();
-  else if (mode === "ready" && fixture && requested === fixture && (scene().offer || scene().face || coop())) startRun(fixture);
+  else if (mode === "ready" && fixture && requested === fixture && (scene().offer || coop())) startRun(fixture);
   else if (mode === "ready" && !fixture && saved) resumeRun(saved);
   else if (mode === "ready" || mode === "dead") menus.askForNew();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
+// Escape and the pause button. It is one step back, wherever the player is.
 function toggle() {
   if (menus.busy) return;
-  if (mode === "playing") ui("paused");
-  else if (mode === "paused") launch();
+  if (party.waiting) party.back();
+  else if (mode === "playing") ui("paused");
+  else if (mode === "paused") { if (!menus.back()) launch(); }
+  else if (mode === "dead" && coop()) leaveRun();
 }
-function backToTitle() {
-  if (!party.online && mode === "paused") ui("menu");
-  else if (party.online || mode === "dead") toTitle();
+// Out of the run: to the title, or for a run for two to the clearing.
+function leaveRun() {
+  if (mode !== "paused" && mode !== "dead") return;
+  if (coop()) { party.stepOut(); gather(); }
+  else if (mode === "paused") ui("menu");
+  else toTitle();
 }
-function toTitle(why?: string) {
-  party.leave();
-  party.close();
-  reset();
+function toTitle() {
+  reset(!gathering());
   ui("ready");
-  if (why) menus.say(why);
-}
-function rejoin() {
-  if (mode !== "ready") return;
-  if (party.rejoin()) {
-    menus.say("Finding your game…");
-    menus.offer();
-    return;
-  }
-  const run = runStore.best("pair");
-  if (run && !pickUp(run, "paused") && run.save) resumeRun(run.save);
 }
 
 // ---- What the rules say about the run
@@ -343,12 +361,6 @@ function arrive(next: SharedSession, moved: boolean) {
   if (falling) lost();
   else if (elsewhere || !live()) ui("playing", mode === "dead");
 }
-// The room is gone. Stay where we are, if there is nobody else here.
-function part() {
-  if (session.seat || session.game.enter() && show.mate) { reset(false); return; }
-  home.copy(session.game).enter();
-  session = new LocalSession(show, home);
-}
 
 // ---- The page around the picture
 function ui(next: Mode, restartMusic = false) {
@@ -368,8 +380,7 @@ function ui(next: Mode, restartMusic = false) {
   study.open(playing);
   pointer.release();
   if (!playing) keep();
-  menus.show({ mode, online: party.online, tally: hud.tally, saved: ready && !fixture ? saved : undefined,
-    invited: ready && coop() && party.invited, again: ready && coop() ? party.again : undefined });
+  menus.show({ mode, tally: hud.tally, saved: ready && !fixture ? saved : undefined, partner: coop() ? party.online ? party.who : "companion" : undefined });
 }
 function syncMedia() {
   recorder.sync(mode);
@@ -411,13 +422,15 @@ hands.score = () => {
   const number = Wave.number[arena], intermission = Wave.intermission[arena], lead = isBossWave(number) ? 0 : score.waveLead(number, intermission, seasonOfWave(number + 1));
   return { hold: lead === undefined, lead, victory: score.waitingForVictory };
 };
+// Nobody else is waiting, and something is at stake.
+const stops = () => mode === "playing" && !party.online && !gathering();
 document.addEventListener("visibilitychange", () => {
   party.sleep(document.hidden);
-  if (document.hidden && mode === "playing" && !party.online) ui("paused");
+  if (document.hidden && stops()) ui("paused");
   else syncMedia();
 });
 window.addEventListener("pagehide", keep);
-window.addEventListener("blur", () => { if (mode === "playing" && !party.online) ui("paused"); });
+window.addEventListener("blur", () => { if (stops()) ui("paused"); });
 
 // ---- A frame
 let last = performance.now();
@@ -493,8 +506,7 @@ function draw(dt: number) {
   else if (farewell) {
     farewell.update(dt);
     if (farewell.over && mode === "dying") ui("dead");
-  } else if (study.near && mode === "playing") study.frame();
-  else if (dt) cameraman.follow(subject(), dt);
+  } else if (dt) cameraman.follow(subject(), dt);
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle);
   meadow?.update(middle, clock, camera);
@@ -502,11 +514,13 @@ function draw(dt: number) {
   stage.trees.breathe(clock, camera.position);
   dawn?.bedBlade();
   stage.footprints.update(clock);
-  show.drawFairies(dt, { around: dawn && !dawn.walking ? dawn.grip : undefined, watch: !farewell && !dawn });
+  const waiting = gathering();
+  show.drawFairies(dt, { around: dawn && !dawn.walking ? dawn.grip : undefined, watch: !farewell && !dawn, gathering: waiting });
 
   // The page over the picture.
-  const me = show.me!, waiting = gathering();
-  if (waiting) { party.open(); party.wait(); } else if (party.waiting) { party.close(); canvas.focus(); }
+  const me = show.me!, choosing = party.waiting;
+  party.frame(waiting);
+  if (choosing && !party.waiting) canvas.focus();
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
   hud.drawPartner(farewell || dawn ? undefined : show.mate, party.partnerName, waiting);
@@ -545,16 +559,15 @@ async function prepare() {
   reset(false);
   await prepareShaders(stage, show);
   // An invitation, a place in a room and an address that asks for certain land
-  // all come before the run that was left here.
-  const left = !coop() ? waiting : !seedOverride && !party.invited && party.again === "Continue" ? runStore.best("pair") : undefined;
+  // all come before the run that was left here. The first two lead straight to
+  // the clearing.
+  const expected = coop() && party.expected, left = expected ? undefined : !coop() ? waiting : !seedOverride ? runStore.best("pair") : undefined;
   if (!left || !pickUp(left, "menu")) {
     frame(last = performance.now());
-    ui("ready");
+    ui(expected ? "playing" : "ready");
   }
   // The first whole picture belongs to the loading screen too.
   await stage.resolve.pace.drawn();
   stage.renderer.setAnimationLoop(frame);
-  // A page that reloads in the middle of a game goes straight back to it.
-  if (coop() && party.interrupted) rejoin();
 }
 export const combatReady = prepare();

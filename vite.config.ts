@@ -48,6 +48,13 @@ export default defineConfig({
         export const size = ${statSync(path).size};` : "export const url = undefined, size = 0;";
     },
   }, {
+    // The samples of the fighter's face. A build has it among its models.
+    name: "hero-face",
+    resolveId(source) { if (source === "virtual:hero-face") return "\0" + source; },
+    load(source) {
+      if (source === "\0virtual:hero-face") return `export default "${building ? "" : readFileSync(import.meta.dirname + "/src/heroFace.bin", "base64")}";`;
+    },
+  }, {
     name: "bake-speech",
     resolveId(source) { if (speeches.has(source)) return "\0" + source; },
     load(source) {

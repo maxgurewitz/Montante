@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
 
-let server, readFace, dressFace, heroMesh;
+let server, Figure, dress;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
-  ({ readFace } = await server.ssrLoadModule("/src/heroFace.ts"));
-  ({ dressFace } = await server.ssrLoadModule("/src/livery.ts"));
-  const file = readFileSync(new URL("../src/heroFace.bin", import.meta.url));
-  heroMesh = () => readFace(new DataView(file.buffer, file.byteOffset, file.byteLength));
+  ({ Figure } = await server.ssrLoadModule("/src/figures.ts"));
+  ({ dress } = await server.ssrLoadModule("/src/livery.ts"));
 });
 after(() => server?.close());
+const faceOf = fighter => fighter.root.getObjectByName("head").children[0];
 
-test("the new face has two open eyes, level with each other, and fits the old head", () => {
-  const { attributes: { center, finish } } = heroMesh().geometry, eyes = [[], []];
+test("the fighter's face has two open eyes, level with each other, and fits under his hair", () => {
+  const { attributes: { center, finish } } = faceOf(new Figure(false, 0)).geometry, eyes = [[], []];
   let wide = 0, front = 0, low = 1;
   for (let i = 0; i < center.count; i++) {
     const x = center.getX(i), y = center.getY(i);
@@ -28,8 +26,8 @@ test("the new face has two open eyes, level with each other, and fits the old he
 });
 
 test("the second fighter keeps the eyes, and gets fair skin and brown hair", () => {
-  const mesh = heroMesh(), before = mesh.geometry.attributes;
-  dressFace(mesh, "bone");
+  const fighter = new Figure(false, 0), mesh = faceOf(fighter), before = mesh.geometry.attributes;
+  dress(fighter, "bone");
   const { pigment, finish } = mesh.geometry.attributes;
   let brighter = 0, skin = 0;
   for (let i = 0; i < finish.count; i++) {

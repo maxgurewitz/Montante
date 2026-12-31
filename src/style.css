@@ -531,7 +531,7 @@ small {
   display: none;
 }
 
-#game[data-mode="dead"] .menu :is(h1, .ornament) { display: none; }
+#game[data-mode="dead"]:not([data-company]) .menu :is(h1, .ornament) { display: none; }
 #game[data-returning] :is(header,#pads,#desktop-controls,.speech,#boss-hud) {
   opacity:0;
   pointer-events:none;
@@ -719,58 +719,72 @@ small {
 #partner-vitals .bar { width:clamp(88px,12vw,180px); height:7px; margin-top:4px; border-color:color-mix(in srgb,var(--partner) 55%,transparent); }
 #partner-vitals .bar i { background:var(--partner); transform:scaleX(var(--partner-fill,1)); }
 #partner-vitals[data-state="away"] { opacity:.6; }
-#waiting-room {
-  position:absolute; left:50%; bottom:max(5vh,env(safe-area-inset-bottom)); translate:-50% 0; width:min(560px,94vw);
-  padding:16px 18px; background:#1a1416d9; border:1px solid #a38d6c70; color:#eadbc2; text-align:center;
-}
+/* The clearing is the waiting room. Its choices stand on a dark edge of the
+   picture, and never on the place where the partner walks in. */
+#waiting-room { position:absolute; inset:0; pointer-events:none; }
+#waiting-room, #game[data-company] .menu { color:#dccdb1; font:15px/1.4 Georgia,"Times New Roman",serif; }
 #waiting-room[hidden], #waiting-room [hidden] { display:none; }
-#waiting-room .places { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px; }
-.place { display:grid; justify-items:center; align-content:start; gap:4px; min-height:92px; padding:12px 8px; border:1px dashed #a38d6c70; }
-.place[data-taken="true"] { border-style:solid; border-color:var(--partner); }
-.place i { width:9px; height:9px; rotate:45deg; background:var(--partner); opacity:.35; }
-.place[data-taken="true"] i { opacity:1; box-shadow:0 0 12px var(--partner); }
-.place strong { font:normal 17px Georgia,serif; }
-.place span { color:#c9b99f; font:12px/1.35 Georgia,serif; }
-#waiting-room button { min-height:40px; padding:0 18px; border:1px solid #b08d64; background:#241c1c; color:#f1e3c8; cursor:pointer; }
-#waiting-room button:disabled { opacity:.42; cursor:default; }
-.place .ways { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:4px; }
-#waiting-room .ways button { padding:0 12px; }
-#waiting-code { display:flex; align-items:center; gap:10px; margin-top:4px; }
-#waiting-code output { font:600 22px/1 ui-monospace,Menlo,monospace; letter-spacing:.16em; user-select:all; }
-#waiting-join { display:flex; justify-content:center; align-items:center; gap:8px; margin-bottom:12px; font:14px Georgia,serif; }
-#waiting-join input {
-  min-height:40px; padding:0 8px; border:1px solid #b08d64; background:#120d0e; color:#f1e3c8; text-align:center;
-  font:600 16px ui-monospace,Menlo,monospace; letter-spacing:.12em; text-transform:uppercase;
+#waiting-room :is(button,input) { font-family:inherit; letter-spacing:normal; text-transform:none; }
+#waiting-room button {
+  pointer-events:auto; cursor:pointer; min-height:52px; padding:8px 16px; border:1px solid #b08d64; background:#241c1ce6; color:#f6ead2;
+  text-align:left; font-size:17px; font-weight:400; line-height:1.25; touch-action:manipulation;
 }
-#waiting-word { margin:0 0 12px; color:#e6c79a; font:14px/1.35 Georgia,serif; }
-#waiting-server { margin:0 0 12px; color:#c9b99f; font:12px/1.35 Georgia,serif; overflow-wrap:anywhere; }
-#game[data-gathering] :is(#combat-footer,.fairy-hint) { display:none; }
-/* Nothing is at stake yet, so the panel can have the room the tallies use. */
-#game[data-gathering] :is(.vitals,.tally .eyebrow,#kills) { visibility:hidden; }
-@media (pointer:coarse) { #waiting-room { bottom:auto; top:max(12px,env(safe-area-inset-top)); } }
-@media (pointer:coarse) and (orientation:portrait) { #waiting-room { top:calc(62px + env(safe-area-inset-top)); } }
-/* A phone on its side: everything in two short rows, clear of both thumbs. */
-@media (max-height:460px) and (orientation:landscape) {
-  #waiting-room {
-    display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:10px 24px;
-    width:min(620px,76vw); padding:10px 14px;
+#waiting-room button.main { border-color:#e9d2a2; background:#e9d2a2; color:#22191a; text-align:center; font-size:19px; }
+#waiting-room button.plain { text-align:center; }
+#waiting-room button.link { justify-self:center; min-height:44px; border:0; background:none; color:#e6d6b6; text-align:center; text-decoration:underline; text-underline-offset:4px; font-size:15px; }
+#waiting-room button small { display:block; max-width:none; color:#cdbd9f; font:400 13px/1.35 Georgia,serif; letter-spacing:normal; text-transform:none; }
+#waiting-room :is(button,input):focus-visible { outline:3px solid #8fc4f2; outline-offset:2px; }
+#waiting-room button#waiting-back {
+  position:absolute; top:max(14px,env(safe-area-inset-top)); left:max(14px,env(safe-area-inset-left)); min-height:44px; padding:6px 16px 6px 11px; font-size:16px;
+}
+/* The menu of a run for two is a sheet like those in the clearing. */
+#waiting-sheet, #game[data-company] .menu {
+  position:absolute; inset:auto 0 0; display:grid; justify-content:center; grid-template-columns:minmax(0,430px); max-height:100%; overflow-y:auto; touch-action:pan-y;
+  padding:88px max(18px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
+  background:linear-gradient(#1a141600,#1a1416d9 76px,#1a1416f5 62%);
+}
+#waiting-sheet { translate:0 calc(-1 * var(--keyboard,0px)); }
+#waiting-title, #game[data-company] h1 { margin:0 0 4px; color:#fbf0d9; font:400 23px/1.25 Georgia,serif; letter-spacing:normal; text-align:left; text-shadow:0 1px 8px #140d0d; outline:none; }
+#waiting-note, #game[data-company] #subtitle { margin:0; color:inherit; font:inherit; letter-spacing:normal; text-align:left; text-transform:none; overflow-wrap:anywhere; text-shadow:0 1px 6px #140d0d; }
+#game[data-company] #overlay { display:block; padding:0; background:none; }
+#game[data-company] #overlay[hidden], #game[data-company] :is(.ornament,#hint,#pads) { display:none; }
+#game[data-company] .menu-actions { display:grid; justify-content:stretch; gap:8px; margin:12px 0 4px; }
+#game[data-company] .menu-actions button { min-height:52px; padding:8px 16px; border-color:#b08d64; background:#241c1ce6; color:#f6ead2; font:400 17px/1.25 Georgia,serif; letter-spacing:normal; text-transform:none; }
+#game[data-company] .menu-actions #action { border-color:#e9d2a2; background:#e9d2a2; color:#22191a; font-size:19px; }
+#game[data-company] .menu-actions button:focus-visible { outline:3px solid #8fc4f2; outline-offset:2px; }
+#game[data-company] .menu-preferences button { min-height:44px; letter-spacing:.02em; text-transform:none; font-size:15px; }
+#waiting-sheet[data-sheet="spelled"] #waiting-note { user-select:all; -webkit-user-select:all; }
+#waiting-ways { display:grid; gap:8px; margin-top:12px; }
+#waiting-ways:empty { display:none; }
+#waiting-code { margin:10px 0 0; text-align:center; font-size:15px; }
+#waiting-code output { margin-left:4px; color:#fbf0d9; font:600 18px/1 ui-monospace,Menlo,monospace; letter-spacing:.14em; user-select:all; -webkit-user-select:all; }
+#waiting-server { margin:10px 0 0; color:#c9b99f; font-size:13px; text-align:center; overflow-wrap:anywhere; }
+#waiting-join { display:grid; gap:12px; margin-top:12px; }
+#waiting-join label { position:relative; display:block; pointer-events:auto; }
+#waiting-join span { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; }
+#waiting-join i { display:grid; place-items:center; height:54px; border:1px solid #b08d64; background:#120d0e; color:#fbf0d9; font:600 24px ui-monospace,Menlo,monospace; }
+#waiting-join input:focus + span i[data-next] { border-color:#8fc4f2; box-shadow:0 0 0 2px #8fc4f2; }
+/* The letters stand in the boxes. The field itself lies over them, unseen. */
+#waiting-join input { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; font-size:16px; }
+/* News, for whoever can't see it. */
+#waiting-heard { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+/* Nothing is at stake yet. Only the clearing and the choices matter. */
+#game[data-gathering] :is(header,#pads,#combat-footer,#desktop-controls,.fairy-hint) { display:none; }
+/* A phone on its side: the choices stand beside the clearing. */
+@media (max-height:500px) and (orientation:landscape) {
+  #waiting-sheet, #game[data-company] .menu {
+    inset:0 0 0 auto; width:min(56vw,430px); align-content:center; grid-template-columns:minmax(0,1fr);
+    padding:12px max(18px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) 84px;
+    background:linear-gradient(90deg,#1a141600,#1a1416d9 72px,#1a1416f5 60%);
   }
-  #waiting-room .places { flex:1 0 100%; grid-template-columns:.55fr 1.45fr; gap:10px; margin:0; }
-  .place { min-height:80px; padding:8px 6px; }
-  #waiting-room .ways button { padding:0 9px; }
-  #waiting-join, #waiting-word, #waiting-server { margin:0; }
-  #waiting-word, #waiting-server { flex:1 0 100%; }
+  #waiting-room button, #game[data-company] .menu-actions button { min-height:46px; padding-block:5px; }
+  #waiting-ways { gap:6px; margin-top:8px; }
+  #waiting-title, #game[data-company] h1 { font-size:21px; }
+  #waiting-join { gap:8px; }
+  #waiting-join i { height:46px; }
 }
-#face-tools:not([hidden]) {
-  position:absolute; z-index:4; left:50%; transform:translateX(-50%); top:calc(1rem + env(safe-area-inset-top));
-  display:flex; background:#1a1519c9; border:1px solid #cfbb9870;
+@media (prefers-reduced-motion:no-preference) {
+  #waiting-sheet > * { transition:opacity .16s; }
+  @starting-style { #waiting-room:not([hidden]) #waiting-sheet { opacity:0; } }
+  #waiting-sheet { transition:opacity .3s; }
 }
-#face-tools button {
-  width:auto; min-width:0; min-height:36px; margin:0; padding:0 clamp(5px,1.8vw,16px); border:0; background:none;
-  color:#efe1c3; cursor:pointer; font:small-caps clamp(12px,3vw,16px) Georgia,serif; letter-spacing:.04em; white-space:nowrap;
-}
-#face-tools button + button { border-left:1px solid #cfbb985e; }
-#face-tools button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
-#face-tools :focus-visible { outline:2px solid #ffdea2; outline-offset:2px; }
-#game[data-face] .wave { visibility:hidden; }
-@media (max-width:740px) { #face-tools:not([hidden]) { top:calc(5.6rem + env(safe-area-inset-top)); } }

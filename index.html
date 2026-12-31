@@ -69,12 +69,6 @@
         <label>Change <input id="season-moment" type="range" min="0" max="20" step="0.05"> <output id="season-seconds" for="season-moment"></output></label>
         <button id="frame-cost" type="button">Measure</button> <output id="frame-costs" for="frame-cost"></output>
       </section>
-      <div id="face-tools" role="group" aria-label="New face for the fighter" hidden>
-        <button id="face-new" aria-pressed="true" title="The new face, or the old one">New face</button>
-        <button id="face-view" title="Switch the camera">Face</button>
-        <button id="face-turn" title="Turn the camera an eighth of a turn">Turn</button>
-        <button id="face-enemies" aria-pressed="false">Enemies</button>
-      </div>
       <section id="fight-tools" aria-label="The fight" hidden>
         <label>Fight <select id="fight-foe"></select></label>
         <label id="fight-many">How many <select id="fight-count"></select></label>
@@ -133,7 +127,6 @@
           <a id="reload-game" href="">Reload game</a>
           <div class="menu-actions">
             <button id="action">New game</button>
-            <button id="rejoin" hidden>Rejoin</button>
             <button id="new-run" hidden>New game</button>
             <button id="main-menu" hidden>Main menu</button>
           </div>
@@ -142,25 +135,23 @@
         </div>
       </div>
       <div id="reward-choices" aria-label="Boss rewards"></div>
-      <section id="waiting-room" aria-label="Waiting room" hidden>
-        <div class="places">
-          <div class="place" id="place-1"><i></i><strong></strong><span></span></div>
-          <div class="place" id="place-2"><i></i><strong></strong><span></span>
-            <div class="ways">
-              <button id="waiting-invite" type="button" hidden>Invite a friend</button>
-              <button id="waiting-find" type="button" hidden>Find a game</button>
-              <button id="waiting-companion" type="button">AI companion</button>
-            </div>
-            <div id="waiting-code" hidden><output aria-label="Invite code"></output><button id="waiting-copy" type="button">Copy link</button></div>
-          </div>
+      <section id="waiting-room" aria-label="The clearing" hidden>
+        <button id="waiting-back" type="button"><span aria-hidden="true">‹</span> Back</button>
+        <div id="waiting-sheet">
+          <h2 id="waiting-title" tabindex="-1"></h2>
+          <p id="waiting-note" hidden></p>
+          <form id="waiting-join" hidden>
+            <label>
+              <input name="code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Code, five letters">
+              <span aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            </label>
+            <button class="main">Join them</button>
+          </form>
+          <div id="waiting-ways"></div>
+          <p id="waiting-code" hidden>Or tell them the code: <output></output></p>
+          <p id="waiting-server" hidden></p>
         </div>
-        <form id="waiting-join" hidden><label>Have a code? <input name="code" maxlength="5" size="7" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Game code"></label><button>Join</button></form>
-        <p id="waiting-word" role="status" hidden></p>
-        <p id="waiting-server" hidden></p>
-        <div class="menu-actions">
-          <button id="waiting-begin" type="button" disabled>Begin</button>
-          <button id="waiting-leave" type="button">Leave</button>
-        </div>
+        <p id="waiting-heard" role="status"></p>
       </section>
       <div id="giant-speech" class="speech" role="status" aria-label="The Mistaken Cyclops" aria-atomic="true" hidden></div>
       <div id="grizzly-speech" class="speech" role="status" aria-label="The Hungry Bear" aria-atomic="true" hidden></div>

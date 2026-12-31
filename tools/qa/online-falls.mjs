@@ -21,7 +21,7 @@ try {
   const told = () => both(g => g.page.textContent("#subtitle")), pressable = () => both(g => g.page.isEnabled("#action"));
   await guest.page.click("#action");
   await o.until("the host to hear of it", async () => /wants to play again/.test((await told())[0]), 5);
-  assert.match((await told())[1], /Waiting for your partner/);
+  assert.match((await told())[1], /Waiting for your friend/);
   assert.deepEqual(await pressable(), [true, false]);
   await shoot("asked");
   await o.step(300);
@@ -41,6 +41,7 @@ try {
   await shoot("again");
   assert.equal(await o.faults(), 0);
   for (const g of o.pair) assert.deepEqual(g.errors, []);
+  assert.equal(await guest.page.textContent("#main-menu"), "Choose someone else");
   console.log("they fall, and start again together", Math.round(host.time) + " s played");
 } catch (error) {
   for (const p of o.pair) console.log(p.name, JSON.stringify(await p.state()).slice(0, 700), JSON.stringify(await o.room(p)), p.errors.slice(0, 3));

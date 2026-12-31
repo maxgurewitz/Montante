@@ -20,7 +20,8 @@ const { degToRad } = T.MathUtils;
 
 // The two lifts and what lies on their cloths. The player's own opens the
 // ground, lights the clearing and has gifts to press. The partner's is ghostly:
-// it can be seen, but it leaves no mark and takes no presses.
+// it comes up through solid ground and takes no presses. Only its cloth weighs
+// on the grass, so that anyone can see what the partner bends down for.
 export class LiftView {
   private readonly own: BossRewards;
   private ghost?: BossRewards;
@@ -72,7 +73,8 @@ export class LiftView {
       if (!Lift.has(visit)) {
         lift.close();
         lift.root.removeFromParent();
-        if (lift === this.own && this.staged) this.lower();
+        if (lift !== this.own) this.stage.partnerCloth.z = 0;
+        else if (this.staged) this.lower();
         continue;
       }
       if (!lift.root.parent) this.stage.scene.add(lift.root);
@@ -80,7 +82,11 @@ export class LiftView {
       if (lift.slots.some(({ id }) => id === "dog-collar")) this.stage.sound.expectHound();
       this.snowUnder(lift);
       lift.show(Lift, visit, moment.dt, collecting, behind(moment));
-      if (lift !== this.own) continue;
+      if (lift !== this.own) {
+        const { x, z } = lift.root.localToWorld(this.mark.set(0, 0, clothCenterZ));
+        this.stage.partnerCloth.set(x, z, lift.canvasCoverage, lift.root.rotation.y);
+        continue;
+      }
       if (!this.staged) this.raise();
       this.stage.liftOpening.w = lift.soilRise;
       this.stage.clothClearing.z = lift.canvasCoverage;
@@ -135,6 +141,7 @@ export class LiftView {
   }
   clear() {
     if (this.staged) this.lower();
+    this.stage.partnerCloth.z = 0;
     for (const lift of [this.own, this.ghost]) { lift?.close(); lift?.root.removeFromParent(); }
   }
   cancel() { this.cancelPress(); }

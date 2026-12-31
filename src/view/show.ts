@@ -1,4 +1,4 @@
-import { type Mesh, Triangle, type Vector3 } from "three";
+import { MathUtils, Triangle, type Vector3 } from "three";
 import type { Undo } from "../cueLog";
 import { Beacon, fairyLight, Vigil } from "../fairyLight";
 import type { Hands } from "../hands";
@@ -13,6 +13,7 @@ import { watchPoses } from "../rules/posing";
 import { arena, Away, chimera, Downed, fighterAt, grizzly, GrizzlyMind, Hound, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
 import { now } from "../rules/time";
 import type { CueName, Effects } from "../rules/effects";
+import { partnersPlace, ringClosed } from "../rules/gathering";
 import { everyFighter, isHere, recallStance } from "../rules/fighter";
 import type { Entity } from "../rules/ecs";
 import type { Controls } from "../input";
@@ -73,17 +74,8 @@ export class Show implements Screen {
     this.field = new FieldView(stage, this.views, dirt, this.remains, this.sweeps, who => this.isMine(who));
     this.lifts = new LiftView(stage, this.views, guide.dialogue, () => this.me, gift => hands.push({ k: "take", gift }));
   }
-  // The new face of the fighters, which comes once a fixture asks for it.
-  private face?: Mesh;
-  async wearFaces(on: boolean) {
-    this.newFaces = on;
-    if (on) this.face ??= await (await import("../heroFace")).heroFace();
-    for (const view of this.views) view.wearFace(this.newFaces ? this.face : undefined);
-  }
-  private newFaces = false;
   prepareSecond() {
     if (this.views.length < 2) this.views.push(new FighterView(this.stage, 1));
-    if (this.newFaces) this.views[1].wearFace(this.face);
     this.lifts.prepareGhost();
     return this.views[1];
   }
@@ -198,10 +190,16 @@ export class Show implements Screen {
     stage.ears.copy(this.mine.at);
   }
   // The fairies fly by the camera's side of things, after it has moved.
-  drawFairies(dt: number, { around, watch = true }: { around?: Vector3; watch?: boolean } = {}) {
+  // How far the ring around the partner's place has closed on this screen.
+  private ring = 0;
+  drawFairies(dt: number, { around, watch = true, gathering = false }: { around?: Vector3; watch?: boolean; gathering?: boolean } = {}) {
     for (const [view, f] of this.bodies()) view.fly(f, dt, view === this.mine ? around : undefined);
     const fallen = watch && this.views.length > 1 ? everyFighter().find(f => Downed.has(f) && isHere(f)) : undefined;
-    this.vigil.update(dt, !!fallen, fallen ? this.view(fallen).at : this.mine.at, fallen ? Downed.revival[fallen] : 0, !!fallen && seatOf(fallen) === 1);
+    // Before a run for two, the same light marks where the partner will stand.
+    const wanted = gathering ? ringClosed() : 0;
+    this.ring = gathering ? this.ring + MathUtils.clamp(wanted - this.ring, -3 * dt, 3 * dt) : 0;
+    if (gathering) this.vigil.update(dt, true, partnersPlace, this.ring, true);
+    else this.vigil.update(dt, !!fallen, fallen ? this.view(fallen).at : this.mine.at, fallen ? Downed.revival[fallen] : 0, !!fallen && seatOf(fallen) === 1);
     const mate = watch ? this.mate : undefined;
     this.beacon.update(dt, this.stage.camera, this.mine.at, mate && isHere(mate.f)
       ? { at: mate.view.at, amber: mate.view.fairy.amber, down: Downed.has(mate.f), away: Away.has(mate.f) } : undefined);

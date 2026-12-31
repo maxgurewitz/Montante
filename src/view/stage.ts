@@ -47,6 +47,7 @@ export class Stage {
   // World XZ, cut radius and vertical displacement of the turf over the lift.
   readonly liftOpening = new T.Vector4(0, 0, 0, 0);
   readonly clothClearing = new T.Vector3();
+  readonly partnerCloth = new T.Vector4();
   readonly ground: ReturnType<typeof createGround>;
   readonly trees: TreeField;
   readonly shadows: FigureShadows;
@@ -88,7 +89,7 @@ export class Stage {
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     const { scene, camera } = this;
     this.syncLights = addWorldLighting(scene);
-    this.ground = createGround(scene, seed, fairyLight.value.position, this.liftOpening, this.clothClearing);
+    this.ground = createGround(scene, seed, fairyLight.value.position, this.liftOpening, this.clothClearing, this.partnerCloth);
     const { sampleSurface, material } = this.ground;
     this.trees = new TreeField(scene, groundY);
     this.ground.update(0, 0);

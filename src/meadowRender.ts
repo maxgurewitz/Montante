@@ -189,7 +189,7 @@ void main(){
   #include <fog_fragment>
 }`;
 
-export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClearing:T.Vector3) {
+export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClearing:T.Vector3,partnerCanvas:T.Vector4) {
   const canopyLight=new T.DataTexture(bakedBytes("meadow",2*canopySize**2),canopySize,canopySize,T.RGFormat);
   canopyLight.minFilter=canopyLight.magFilter=T.LinearFilter;
   canopyLight.needsUpdate=true;
@@ -199,7 +199,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     fog:true,
     side:T.DoubleSide,
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
-      liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},stainOpacity:{value:1},
+      liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},partnerCanvas:{value:partnerCanvas},stainOpacity:{value:1},
       fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},...yearUniforms,snowCover:winter.cover,seasonTurn:winter.turn,time:{value:0},focus:{value:new T.Vector2()}},
     vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+seasonShader+yearShader+grassFallShader+stalkShader+/*glsl*/`
     #include <fog_pars_vertex>
@@ -268,7 +268,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       // temporarily without changing their underlying cut or trampled state.
       if(liftOpening.w>0. && distance(root,liftOpening.xy)<liftOpening.z){
         p.y+=liftOpening.w;
-      }else if(canvasClearing.z>0.){
+      }else if(canvasLies()){
         // Taller plumes can lean or project over the cloth from farther
         // away. Taper their full silhouette, including the wind offset.
         float press=canvasPress(root,.23+.78*size);

@@ -11,7 +11,7 @@ import { fairyLight } from "../fairyLight";
 import type { Slide } from "../footprints";
 import { Figure } from "../figures";
 import { GroundDirt } from "../groundDirt";
-import { dress, dressCape, dressFace, type Livery } from "../livery";
+import { dress, dressCape, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
 import { RidingCape } from "../ridingCape";
@@ -244,29 +244,6 @@ export class FighterView {
     if (on) figure.injuries!.cover(figure.root.getObjectByName("cape")!);
     this.blood.dress();
   }
-  // The new face takes the place of the old one, for as long as a fixture shows it.
-  private faces?: { old: T.Mesh; fresh: T.Mesh };
-  wearFace(shape: T.Mesh | undefined) {
-    const { head, blood } = this;
-    if (!shape && !this.faces) return;
-    // Nothing on the old skin may stay on it, or come along.
-    blood.reset();
-    if (!this.faces) {
-      const old = head.children[0] as T.Mesh, fresh = shape!.clone(), worn = old.material as T.ShaderMaterial, material = worn.clone();
-      // It moves, heals and is wounded as the old one is.
-      material.uniforms = { ...worn.uniforms };
-      material.defines.FINE_FACE = 1;
-      fresh.traverse(part => { if (part instanceof T.Mesh) part.material = material; });
-      dressFace(fresh, this.livery);
-      this.faces = { old, fresh };
-    }
-    const next = shape ? this.faces.fresh : this.faces.old, [now] = head.children;
-    if (now === next) return;
-    head.children[0] = next;
-    now.parent = null;
-    next.parent = head;
-    blood.dress();
-  }
   // The cloak and the hair have a life of their own. The rules know nothing of it.
   settleCloth(speed: number, glide?: number, roll?: number) {
     const { figure, clock } = this;
@@ -334,7 +311,7 @@ export class FighterView {
     belt.update(dt, now, flying.bombs.list().filter(e => Bomb.by[e] === f).map(e => ({ slot: Bomb.slot[e], from: Bomb.from.at(e),
       target: Bomb.target.at(e), thrownAt: Bomb.thrownAt[e], duration: Bomb.duration[e] })));
     pistol?.show(now, Drawing.has(f) ? drawOf(f) : undefined, wood.projectileContact, Gait.grasp[f],
-      Study.handling[arena] ? { knockedAt: Gait.knockedAt[f], knockOut: Gait.knockOut[f], slip: Gait.slip[f] } : undefined);
+      Study.handling[arena] ? { knockedAt: Gait.knockedAt[f], knockOut: Gait.knockOut[f], slip: Gait.slip[f], sweep: Gait.sweep[f] } : undefined);
     pistol?.update(now);
     const wave = Wave.has(f) ? { center: Wave.center.at(f), radius: Wave.radius[f], age: Wave.age[f], strike: Wave.strike[f] } : undefined;
     this.slamWave.show(wave, behind(moment), (center, distance, radius) => this.dirt.waveCrest(center, distance, radius));

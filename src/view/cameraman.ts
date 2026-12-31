@@ -7,10 +7,11 @@ import { cyclopsFalling, cyclopsLives } from "../rules/cyclops";
 import { centipedeIn, centipedeLives } from "../rules/centipede";
 import { chimeraLives } from "../rules/chimera";
 import { grizzlyLives } from "../rules/grizzly";
+import { partnersPlace } from "../rules/gathering";
 import type { Entity } from "../rules/ecs";
 import { liftOf, mateOf, owns } from "../rules/fighter";
 import type { View } from "../rules/input";
-import { chimera, Downed, Dying, GiftWalk, grizzly, GrizzlyDying, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
+import { chimera, Downed, Dying, Entering, GiftWalk, grizzly, GrizzlyDying, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
 import { bossFalling } from "../rules/waves";
 import type { FieldView } from "./fieldView";
 import type { LiftView } from "./liftView";
@@ -22,6 +23,9 @@ const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gamepla
 // Past the farthest useful view the camera returns to its own fighter, and an
 // arrow at the edge of the picture shows the way to the partner.
 const pairReach = 18, widestPair = 1.66;
+// How far somebody can stroll from the middle of the clearing before the view
+// comes along, while they wait for a partner.
+const strollReach = 4;
 
 const primaryTouch = matchMedia("(pointer: coarse)"), reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -32,8 +36,9 @@ export interface Subject {
   partner?: { at: T.Vector3 };
   lift: LiftView;
   field: FieldView;
-  // A panel covers the lower part of the picture.
-  gathering: boolean;
+  // The clearing is the waiting room, and its choices cover this much of the
+  // picture, from the bottom or from the right.
+  covered?: { below: number; beside: number };
 }
 
 const closeFrame = { height: 4.2, back: 4.2, aim: .9, lead: 1.2 };
@@ -162,8 +167,13 @@ export class Cameraman implements Eyes {
     }
     const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.close ? closeFrame : gameplayFrame;
     const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
-    // Lift the pair above the waiting room's panel.
-    if (subject.gathering) { pair.x += 1.5 * sin; pair.z += 1.5 * cos; }
+    // Move the pair to the middle of what the choices leave of the picture.
+    if (subject.covered) {
+      const { below, beside } = subject.covered, half = keeperRange * pair.range * Math.tan(degToRad(camera.fov / 2)) / camera.zoom;
+      const down = below * half * keeperRange / (height - aim), right = beside * half * camera.aspect;
+      pair.x += down * sin + right * cos;
+      pair.z += down * cos - right * sin;
+    }
     const lift = leaping && Leaping.arc.feathered[me] ? .94 * Math.max(0, at.y - .95) : 0;
     desired.set(at.x + pair.x + away * sin, (height - .35 * sprint) * pair.range + .85 * lift, at.z + pair.z + away * cos);
     let followRate = 7, aimRate = 10;
@@ -193,8 +203,22 @@ export class Cameraman implements Eyes {
     camera.rotateZ(.5 * much * Math.sin(clock * 59 + 4));
   }
   // Favor the local fighter and back away until the partner fits as well.
-  private framePair({ at, partner }: Subject, sin: number, cos: number, dt: number) {
-    const { frame, stage: { camera } } = this, dx = partner ? partner.at.x - at.x : 0, dz = partner ? partner.at.z - at.z : 0;
+  private framePair({ me, at, partner, covered }: Subject, sin: number, cos: number, dt: number) {
+    const { frame, stage: { camera } } = this, tangent = Math.tan(degToRad(camera.fov / 2)) / camera.zoom;
+    const open = (across: number, into: number) => Math.max(across / (.80 * tangent * camera.aspect), .79 * into / (.72 * tangent)) / keeperRange;
+    if (covered) {
+      // The clearing holds still while the partner walks in, unless whoever
+      // looks at it walks out of the picture.
+      frame.x = partnersPlace.x - .8 - at.x;
+      frame.z = partnersPlace.z - at.z;
+      const far = Math.hypot(frame.x, frame.z), much = Entering.has(me) || far < strollReach ? 1 : strollReach / far;
+      frame.x *= much;
+      frame.z *= much;
+      frame.range = clamp(open(2.75, 2.75) / (1 - Math.max(covered.below, covered.beside) * .35), 1, widestPair);
+      this.pair = 1;
+      return frame;
+    }
+    const dx = partner ? partner.at.x - at.x : 0, dz = partner ? partner.at.z - at.z : 0;
     const together = !!partner && Math.hypot(dx, dz) < (this.pair > .5 ? pairReach + 2.5 : pairReach);
     this.pair = partner ? damp(this.pair, together ? 1 : 0, 2.1, dt) : 0;
     const lean = .43 * this.pair;
@@ -202,9 +226,7 @@ export class Cameraman implements Eyes {
     frame.z = lean * dz;
     // Partner's offset from the new center, across the screen and into it.
     const across = Math.abs((1 - lean) * (dx * cos - dz * sin)) + 1.1, into = Math.abs((1 - lean) * (dx * sin + dz * cos)) + 1.1;
-    const tangent = Math.tan(degToRad(camera.fov / 2)) / camera.zoom;
-    const fit = Math.max(across / (.80 * tangent * camera.aspect), .79 * into / (.72 * tangent)) / keeperRange;
-    frame.range = 1 + this.pair * (clamp(fit, 1, widestPair) - 1);
+    frame.range = 1 + this.pair * (clamp(open(across, into), 1, widestPair) - 1);
     return frame;
   }
 }
