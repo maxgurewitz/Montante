@@ -21,6 +21,7 @@ import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
 import type { ReturnSite } from "../worldSeed";
 import type { Wilds } from "../wild/wilds";
+import { Sharpness } from "./sharpness";
 
 // The ponds bring large textures, so they load beside everything else.
 const pondAssets = import("../ponds");
@@ -314,26 +315,13 @@ export class Stage {
   }
 
   // ---- The size of the picture
-  private renderScale = 1;
-  private sampled = 0;
-  private samples = 0;
+  private readonly sharpness = new Sharpness();
   // Trade sharpness for speed when the frames come late, and take it back.
-  adapt(elapsed: number) {
-    if (elapsed >= 2) return;
-    this.sampled += elapsed;
-    this.samples++;
-    if (this.sampled < 2) return;
-    const average = this.sampled / this.samples;
-    const next = average > .032 ? Math.max(.58, this.renderScale - .1) : average < .019 ? Math.min(1, this.renderScale + .05) : this.renderScale;
-    this.sampled = this.samples = 0;
-    if (next === this.renderScale) return;
-    this.renderScale = next;
-    this.resize();
-  }
+  adapt(elapsed: number) { if (this.sharpness.frame(elapsed)) this.resize(); }
   // True when the shape of the picture has changed, and not only its size.
   resize() {
     const { canvas, camera, renderer } = this, w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
-    renderer.setPixelRatio(this.renderScale * Math.min(devicePixelRatio, 1.4, Math.sqrt(1100000 / (w * h))));
+    renderer.setPixelRatio(this.sharpness.scale * Math.min(devicePixelRatio, 1.4, Math.sqrt(1100000 / (w * h))));
     renderer.setSize(w, h, false);
     const changed = camera.aspect !== w / h;
     camera.aspect = w / h;
