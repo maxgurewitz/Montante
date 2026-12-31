@@ -30,23 +30,33 @@ function setup() {
   const cameraman = { yaw: 0, project: v => v.set(place.x / 500, -place.y / 250, 0) };
   new Pointer(canvas, { reset() {} }, hands, cameraman, { open: () => true, locked: () => false, at: () => ({ x: 0, y: 0, z: 0 }), resized() {} });
   const send = (type, button, buttons, x = 800, y = 250) =>
-    canvas["on" + type]({ pointerId: 1, pointerType: "mouse", button, buttons, clientX: x, clientY: y, timeStamp: 0 });
+    canvas["on" + type]({ type, pointerId: 1, pointerType: "mouse", button, buttons, clientX: x, clientY: y, timeStamp: 0 });
   return { told, traced, place, cameraman, send };
 }
 
-test("only the left button counts, whatever the others do meanwhile", () => {
+test("the left button fires whatever the right one does, and the right one turns the view when the left one is up", () => {
   const { told, cameraman, send } = setup();
   send("pointerdown", 2, 2);
   send("pointermove", -1, 2, 700);
   send("pointerup", 2, 0);
   assert.deepEqual(told, []);
-  assert.equal(cameraman.yaw, 0);
+  assert.ok(Math.abs(cameraman.yaw - .8) < 1e-9);
+  send("pointermove", -1, 0, 500);
+  assert.ok(Math.abs(cameraman.yaw - .8) < 1e-9);
+  cameraman.yaw = 0;
   // The browser reports a second button only as a move.
   send("pointerdown", 0, 1);
   send("pointermove", 2, 3);
+  send("pointermove", -1, 3, 700);
   assert.deepEqual(told, ["press"]);
-  send("pointermove", 0, 2);
+  assert.equal(cameraman.yaw, 0);
+  send("pointermove", 0, 2, 700);
   assert.deepEqual(told, ["press", "fire"]);
+  assert.equal(cameraman.yaw, 0);
+  send("lostpointercapture", -1, 2, 700);
+  // The right one is still down, and takes over from here without a jump.
+  send("pointermove", -1, 2, 690);
+  assert.ok(Math.abs(cameraman.yaw - .08) < 1e-9);
   send("pointermove", 0, 3);
   send("pointermove", 2, 1);
   assert.deepEqual(told, ["press", "fire", "press"]);

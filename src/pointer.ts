@@ -16,8 +16,8 @@ interface Host {
   resized(): void;
 }
 // The mouse and the fingers on the picture itself: the left button draws the
-// blade's path around the fighter, and a finger anywhere else turns the view. The
-// other buttons of the mouse do nothing.
+// blade's path around the fighter, a finger or the right button turns the view.
+// While both buttons are down, the left one has the mouse to itself.
 export class Pointer {
   private looking = -1;
   private lookX = 0;
@@ -48,28 +48,39 @@ export class Pointer {
     canvas.oncontextmenu = e => e.preventDefault();
     canvas.onpointerdown = e => {
       if (!host.open()) return;
-      if (e.pointerType === "mouse") { if (e.button === 0) this.begin(e); }
+      if (e.pointerType === "mouse" && e.button === 0) this.begin(e);
       // The newest finger turns the view, in case the end of the last one never came.
-      else if (!host.locked()) {
-        this.looking = e.pointerId;
-        this.lookX = e.clientX;
-        canvas.setPointerCapture(e.pointerId);
-      }
+      else if (!host.locked() && (e.pointerType !== "mouse" || e.button === 2)) this.look(e);
     };
     canvas.onpointermove = e => {
       if (!host.open()) return;
-      // While another button is down, the browser tells of the left one here.
+      // While one button is down, the browser tells of the others here.
       if (e.pointerType === "mouse" && e.button === 0) {
         if (!(e.buttons & 1)) this.end(e);
         else if (this.striking === -1) this.begin(e);
-      } else if (e.pointerId === this.striking && (e.buttons & 1)) this.drag(e);
-      else if (e.pointerId === this.looking) {
+      } else if (e.pointerType === "mouse" && e.button === 2) {
+        if (!(e.buttons & 2)) this.looking = -1;
+        else if (!host.locked()) this.look(e);
+      }
+      if (e.pointerId === this.striking && (e.buttons & 1)) {
+        this.drag(e);
+        this.lookX = e.clientX;
+      } else if (e.pointerId === this.looking) {
         if (!host.locked()) cameraman.yaw -= (e.clientX - this.lookX) * (window.visualViewport?.scale ?? 1) * .008;
         this.lookX = e.clientX;
       }
     };
-    canvas.onpointerup = e => { if (e.button === 0) this.end(e); };
+    canvas.onpointerup = e => {
+      if (this.looking === e.pointerId) this.looking = -1;
+      if (e.button === 0) this.end(e);
+    };
     canvas.onpointercancel = canvas.onlostpointercapture = e => {
+      // Letting go of one button may end the capture while the other is still down.
+      const held = this.striking === e.pointerId ? 1 : 2;
+      if (e.type === "lostpointercapture" && e.pointerType === "mouse" && (e.buttons & held)) {
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       if (this.looking === e.pointerId) this.looking = -1;
       if (this.striking === e.pointerId) { this.striking = -1; hands.lift(false); }
     };
@@ -104,6 +115,11 @@ export class Pointer {
     const at = this.offset(e), { x, y } = this.turn.move(this.cursor, this.stand, this.stick);
     this.hands.trace(x / 40, y / 40, e.timeStamp, at);
     return at;
+  }
+  private look(e: PointerEvent) {
+    this.looking = e.pointerId;
+    this.lookX = e.clientX;
+    this.canvas.setPointerCapture(e.pointerId);
   }
   private begin(e: PointerEvent) {
     const { hands, canvas } = this;
