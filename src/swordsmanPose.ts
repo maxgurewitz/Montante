@@ -137,7 +137,7 @@ const ontoGrip=(sweep:number)=>smootherstep(sweep,.74,1);
 // The left shoulder follows that arm, from the front to far behind.
 const sweptTurn=(sweep:number,coil:number)=>{
   const round=aroundBack(sweep), down=ontoGrip(sweep), turn=(front:number,back:number,waits:number)=>lerp(lerp(front,back,round),waits,down);
-  return {...bigTurn,hipWaits:turn(-.24,.38,bigTurn.hipWaits)+.16*coil,chestWaits:turn(-.42,.64,bigTurn.chestWaits)+.34*coil,headWaits:turn(.56,-.95,bigTurn.headWaits)-.45*coil};
+  return {...bigTurn,hipWaits:turn(-.24,.38,.42)+.20*coil,chestWaits:turn(-.42,.50,.22)+.10*coil,headWaits:turn(.56,-.80,-.60)-.28*coil};
 };
 const bigTurn={hipWaits:.30,chestWaits:.44,headWaits:-.76,hipAims:-.48,chestAims:-.78,lean:-.27,twist:.30,rock:.30};
 export function poseSwordsman(rig: HeroRig, time: number, speed: number, swing: number, side: number, hurt: number, gait?: RunPose) {
@@ -1334,7 +1334,9 @@ function swordsmanPose(
       support.copy(wrist).addScaledVector(bladeInChest,-handSpacing).lerp(onto,draw);
       // On its way to or from the sword it goes round the ribs.
       support.add(inRoot(-.34*Math.sin(Math.PI*draw)*out*aroundBack(sweep),0,0));
-      leftElbow.lerp(inRoot(-1.2,.15,.85).lerp(inRoot(-.35,-1,.25),out),draw*(1-reach));
+      // It trails the arm on the way round. At the grip it stays behind the chest,
+      // however far that has turned, or it would bend the wrong way.
+      leftElbow.lerp(new Vector3(-.60,-.10,1).lerp(inRoot(-Math.cos(way),-.9,Math.sin(way)),out),draw*(1-reach));
       if(slip)support.add(inRoot(.07*Math.sin(37*time),.05*Math.sin(43*time),.09*Math.sin(31*time)).multiplyScalar(slip*draw*(1-reach)));
       if(knock){
         support.lerp(inRoot(-.86,.16,.42*knockWay!).setLength(.97*span).add(shoulder),knock);

@@ -7,7 +7,8 @@ export class FighterInjuries {
   private readonly materials:T.ShaderMaterial[]=[];
   private readonly source=new T.Vector3();
   constructor(private fighter:Figure) {
-    for(const {node} of fighter.bones) this.cover(node);
+    // The Feather cloak shows no wounds. The riding cape does.
+    for(const {node} of fighter.bones) if(node.name!=="cape") this.cover(node);
   }
   // Wounds show on whatever this bone wears now.
   cover(node:T.Object3D) {

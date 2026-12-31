@@ -19,7 +19,7 @@ const ease=T.MathUtils.smootherstep;
 const seatedAt=.76;
 const drawnDepth=1.4;
 // How far the wound up arm has pulled it off its hook, seen from there.
-const coiled=new T.Vector3(0,.20,.20);
+const coiled=new T.Vector3(0,.12,.10);
 const {cockBefore,coilSeconds}=pistolStats;
 
 // A single camera-facing ribbon, brightest along the bore. Its soft edges
