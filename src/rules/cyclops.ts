@@ -78,21 +78,26 @@ export const cyclopsTempo = {
   sweep: { windup: .9, strike: .45, recover: .9 },
   stampede: { windup: 1.3, strike: 1.1, recover: 1.2 },
   // He runs for up to this long, and then throws himself at them.
-  rush: { windup: .7, strike: 2, recover: 1.35 },
+  rush: { windup: .9, strike: 2, recover: 1.35 },
 };
 // How a rush goes. He is a little faster than a sprint, so that running away
-// only puts it off, and so does a steady course to the side. But the faster he goes
-// the less he can turn, so a late cut away from his open hand leaves him behind.
+// only puts it off. But the faster he goes the less he can turn, and near them
+// not at all, so whoever goes away from his open hand, early or late, is left behind.
 export const cyclopsRush = {
-  speed: 9.5, turn: 2.6, turnAtSpeed: 1.2,
+  speed: 8.8, turn: 2.4, turnAtSpeed: 1,
   // He leads them by `ahead` seconds, but takes `late` to notice a new course.
   late: .5, ahead: .36,
+  // From here on he keeps to his line, whatever they do.
+  commit: 4.5,
   // How near he throws himself at them, for how long, and how far away they
   // have to be for him to give up instead.
   lungeFrom: 2.8, lunge: .3, giveUp: 5,
-  // How far his hand reaches around itself, and past his middle.
-  hand: 1.05, inside: .75,
+  // How far his hand reaches around itself, past his middle, and out from it.
+  hand: .95, inside: .6, outside: 1.5,
 };
+// How the quick one goes: he reaches ahead of whoever is on the move, with a long
+// step. Whoever turns back at the last moment, or gets out of reach, is not there.
+export const cyclopsGrab = { lead: .7, most: .5, turn: 2.6, step: 1.3, hand: 1 };
 export const jumpLock = .6, holdSeconds = 1.6, strokesToBreak = 3;
 export const cyclopsReach = { grab: 4.2, sweep: 4.2, sweepArc: 100 * PI / 180, underFists: 1.45, underfoot: 2.3, ring: 5 };
 const crouchSeconds = 2.2, riseSeconds = 1.9, clutchSeconds = 3, stunnedSeconds = 3, reelSeconds = 1.25, throwSeconds = .75, throwAt = .36;
@@ -268,7 +273,7 @@ export function suitableMoves(distance: number, off: number, blind: boolean, las
     return distance >= near && distance <= far && off <= turn && (move !== "stampede" || blind) && (move !== "rush" || !blind) && !(move === last && streak >= 2);
   });
 }
-export function beginMove(move: CyclopsMove, mark: Vector3) {
+export function beginMove(move: CyclopsMove, mark: Vector3, prey?: Entity) {
   Cyclops.streak[c] = Cyclops.last.of(c) === move ? Cyclops.streak[c] + 1 : 1;
   Cyclops.last.set(c, move);
   Cyclops.move.set(c, move);
@@ -276,6 +281,11 @@ export function beginMove(move: CyclopsMove, mark: Vector3) {
   Cyclops.spoiled[c] = Cyclops.lungeAt[c] = Cyclops.pace[c] = 0;
   const off = delta(Facing.yaw[c], bearing(Position.at(c), mark));
   Cyclops.arm[c] = abs(off) > .12 ? Number(off < 0) : Number(roll(c) < .5);
+  if (move === "grab" && prey && !Cyclops.blind[c]) {
+    // With the hand that they are running into.
+    const yaw = Facing.yaw[c], across = Runner.velocity.x[prey] * cos(yaw) - Runner.velocity.y[prey] * sin(yaw);
+    if (abs(across) > 1) Cyclops.arm[c] = Number(across * sideOf(1) > 0);
+  }
   Cyclops.aim.at(c).copy(mark).setY(0);
   Cyclops.from.at(c).copy(move === "rush" ? lean.set(0, 0, 0) : Position.at(c));
   enter("attack");
@@ -298,7 +308,7 @@ function roam(prey: Entity, dt: number) {
   const able = suitableMoves(distance, abs(off), Cyclops.blind[c] === 1, Cyclops.last.of(c), Cyclops.streak[c]);
   if (!able.length) return;
   let pick = roll(c) * able.reduce((sum, move) => sum + suits[move][2], 0);
-  beginMove(able.find(move => (pick -= suits[move][2]) <= 0) ?? able[0], mark);
+  beginMove(able.find(move => (pick -= suits[move][2]) <= 0) ?? able[0], mark, prey);
 }
 function turn(off: number, rate: number, dt: number) { Facing.yaw[c] += clamp(off * (1 - exp(-6 * dt)), -rate * dt, rate * dt); }
 function walk(mark: Vector3, speed: number, dt: number) {
@@ -376,10 +386,12 @@ function attack(prey: Entity, dt: number) {
   const move = moveOf(), { windup, strike, recover } = cyclopsTempo[move], age = Cyclops.age[c], aim = Cyclops.aim.at(c), at = Position.at(c);
   const mark = markOf(prey), u = (age - windup) / strike, yaw = Facing.yaw[c];
   // He follows them through most of a warning, and then he is committed.
-  const follows = age < windup * (move === "jump" ? 1 : move === "stampede" ? .7 : move === "grab" ? .92 : .8);
+  const follows = age < windup * (move === "jump" ? 1 : move === "stampede" ? .7 : .8);
   if (follows) {
     aim.copy(mark).setY(0);
-    turn(delta(yaw, bearing(at, aim)), move === "sweep" ? .9 : 1.7, dt);
+    // His hand goes to where they will be when it gets there, if they go on as they do.
+    if (move === "grab" && !Cyclops.blind[c]) aim.add(lean.set(Runner.velocity.x[prey], 0, Runner.velocity.y[prey]).multiplyScalar(cyclopsGrab.lead * min(cyclopsGrab.most, windup + .6 * strike - age)));
+    turn(delta(yaw, bearing(at, aim)), move === "sweep" ? .9 : move === "grab" ? cyclopsGrab.turn : 1.7, dt);
   }
   if (passes(windup, dt)) {
     Cyclops.from.at(c).copy(at);
@@ -391,7 +403,7 @@ function attack(prey: Entity, dt: number) {
   switch (move) {
     case "grab":
       // A step goes into the reach.
-      if (u > 0 && u <= 1) { stepInto(1.3, 2.3, dt / strike); grasp(u); }
+      if (u > 0 && u <= 1) { stepInto(cyclopsGrab.step, 2.2, dt / strike); grasp(u); }
       return;
     case "fists":
       if (u > 0 && u <= 1) stepInto(1.2, 2.7, dt / strike);
@@ -428,7 +440,7 @@ function grasp(u: number) {
     const to = Position.at(f), distance = flat(at, to);
     // The palm runs along the grass, so a leap doesn't clear it.
     if (!open(f) || (dodging(f) && !Leaping.has(f)) || Knocked.has(f) || to.y > 1.9 || distance > cyclopsReach.grab + bodyRadius) continue;
-    if (abs(delta(yaw, bearing(at, to))) > .95 || flat(palm, to) > 1.12) continue;
+    if (abs(delta(yaw, bearing(at, to))) > .95 || flat(palm, to) > cyclopsGrab.hand) continue;
     seize(f);
     return;
   }
@@ -439,7 +451,7 @@ function grasp(u: number) {
 // runs them down, and scoops them up as he goes by.
 const lungeEnds = () => Cyclops.lungeAt[c] + cyclopsRush.lunge;
 function rush(prey: Entity, dt: number) {
-  const { windup, strike, recover } = cyclopsTempo.rush, { speed, late, ahead: lead, turn: nimble, turnAtSpeed, lungeFrom, lunge, giveUp } = cyclopsRush;
+  const { windup, strike, recover } = cyclopsTempo.rush, { speed, late, ahead: lead, turn: nimble, turnAtSpeed, lungeFrom, lunge, giveUp, commit } = cyclopsRush;
   const age = Cyclops.age[c], at = Position.at(c), aim = Cyclops.aim.at(c), mark = markOf(prey), lungedAt = Cyclops.lungeAt[c];
   if (!lungedAt) {
     // He runs for where they will be, if they go on as they have been going.
@@ -447,7 +459,7 @@ function rush(prey: Entity, dt: number) {
     going.lerp(lean.set(velocity.x, 0, velocity.y), 1 - exp(-dt / late));
     aim.copy(mark).addScaledVector(going, lead);
     const pace = Cyclops.pace[c];
-    turn(delta(Facing.yaw[c], bearing(at, aim)), lerp(nimble, turnAtSpeed, smooth(pace, .3 * speed, speed)), dt);
+    if (age < windup || flat(at, mark) > commit) turn(delta(Facing.yaw[c], bearing(at, aim)), lerp(nimble, turnAtSpeed, smooth(pace, .3 * speed, speed)), dt);
     if (age < windup) return;
     if (passes(windup, dt)) fx.cyclopsVoice("effort", mouth());
     Cyclops.pace[c] += (speed - pace) * (1 - exp(-6 * dt));
@@ -487,7 +499,7 @@ function scoop(u: number) {
     const to = Position.at(f), dx = to.x - at.x, dz = to.z - at.z;
     if (!open(f) || (dodging(f) && !Leaping.has(f)) || Knocked.has(f) || to.y > 1.9) continue;
     const across = (dx * cos(yaw) - dz * sin(yaw)) * side, ahead = dx * sin(yaw) + dz * cos(yaw);
-    if (across < -cyclopsRush.inside || ahead < .2 || flat(palm, to) > cyclopsRush.hand) continue;
+    if (across < -cyclopsRush.inside || across > cyclopsRush.outside || ahead < .2 || flat(palm, to) > cyclopsRush.hand) continue;
     seize(f);
     return;
   }

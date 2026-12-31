@@ -276,7 +276,7 @@ test("no blow folds an arm behind his back, whatever he is doing", async () => {
     blow?.();
     return Array.from({ length: 36 }, () => { play(1 / 60); return poses(); });
   };
-  for (const [move, at] of [[undefined, .1], ["grab", .8], ["grab", 1.5], ["fists", .9], ["sweep", .7], ["sweep", 1.1], ["jump", 1.2], ["rush", .5], ["rush", 1]]) {
+  for (const [move, at] of [[undefined, .1], ["grab", .8], ["grab", 1.5], ["fists", .9], ["sweep", .7], ["sweep", 1.1], ["jump", 1.2], ["rush", .7], ["rush", 1.2]]) {
     const still = film(move, at);
     for (const part of ["shins", "upperArms", "forearms", "hands", "spine"]) for (const from of [0, 2.1, 4.2]) {
       const struck = film(move, at, () => { for (let n = 0; n < 2; n++) hit(part, 1, "sword", from + n); });
@@ -485,15 +485,16 @@ function rushed(distance, arm, plan) {
   }, () => r.Held.has(f) || state() !== "attack");
   return r.Held.has(f);
 }
-test("he runs down whoever stands, flees or bolts too soon, and a late cut away from his hand leaves him behind", () => {
+test("he runs down whoever stands, flees or cuts into his hand, and leaves behind whoever goes the other way, early or late", () => {
   for (const arm of [0, 1]) for (const distance of [5, 7, 10]) {
     const what = `${distance} m, hand ${arm}`;
     assert.ok(rushed(distance, arm, () => undefined), what + ": stands");
-    assert.ok(rushed(distance, arm, (t, _, run) => t > .4 ? run(0) : undefined), what + ": flees");
+    if (distance < 10) assert.ok(rushed(distance, arm, (t, _, run) => t > .4 ? run(0) : undefined), what + ": flees");
+    assert.ok(!rushed(distance, arm, (t, _, run) => t > .4 ? run(-1) : undefined), what + ": sets off away from his hand as he calls");
+    if (distance === 5) continue;
     let cut = false;
     assert.ok(rushed(distance, arm, (_, near, run) => (cut ||= near < 5.5) ? run(1) : undefined), what + ": into his hand");
-    if (distance === 5) continue;
-    for (const from of [6, 5]) {
+    for (const from of [6, 5, 4.3]) {
       cut = false;
       assert.ok(!rushed(distance, arm, (_, near, run) => (cut ||= near < from) ? run(-1) : undefined), `${what}: cuts away at ${from}`);
     }
@@ -501,7 +502,23 @@ test("he runs down whoever stands, flees or bolts too soon, and a late cut away 
     assert.equal(state(), "roam");
     assert.ok(age() < .1);
   }
-  assert.ok(rushed(9, 0, (t, _, run) => t > .15 ? run(-1) : undefined), "too soon");
+});
+test("his quick grab gets whoever stands or runs on, and not who turns back or backs off in time", () => {
+  for (const distance of [2.4, 3.2, 4]) for (const side of [-1, 1]) for (const [what, before, after, at, caught] of
+    [["stands", 0, 0, 0, true], ["runs on", 1, 1, 0, true], ["turns back", 1, -1, .7, false], ["backs off", 0, 2, .3, false]]) {
+    lay();
+    const f = face(distance), c = r.cyclops, to = r.Position.at(f), him = r.Position.at(c), away = () => Math.atan2(to.x - him.x, to.z - him.z);
+    const go = way => { const a = away() + (way === 2 ? 0 : side * way * Math.PI / 2); return way ? { ...r.idle(), x: Math.sin(a), z: Math.cos(a) } : r.idle(); };
+    if (before) {
+      // Already on the run as he begins.
+      play(.5, () => go(before));
+      const yaw = r.Facing.yaw[c] = away();
+      to.set(him.x + distance * Math.sin(yaw), 0, him.z + distance * Math.cos(yaw));
+    }
+    r.beginMove("grab", to, f);
+    play(1.5, t => go(t >= at ? after : before), () => r.Held.has(f));
+    assert.equal(r.Held.has(f), caught, `${distance} m, side ${side}: ${what}`);
+  }
 });
 test("he skids on after a miss, stands stunned at an oak, and a slam breaks his rush off", () => {
   lay();
