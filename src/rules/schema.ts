@@ -129,6 +129,8 @@ export const Study = component("Study", group({
   // The pistol is handled in a new way: bigger poses, no swing at the empty air,
   // and a sign of what broke off the draw.
   handling: flag(),
+  // In the study of horns they stand and are looked at.
+  still: flag(true),
   // The enemies have a temper, and act on it between their attacks.
   wits: flag(),
   // Nobody comes, for as long as this is set.

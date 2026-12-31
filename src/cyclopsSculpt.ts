@@ -5,6 +5,7 @@ import { CyclopsHair } from "./cyclopsHair";
 import { cyclopsFinish, hideUniforms } from "./cyclopsSurface";
 import { Sculpt, type TubeRing } from "./enemySurface";
 import { forearmRoll } from "./cyclopsPosture";
+import { growAlong } from "./hornSurface";
 import { prepareSkinCells } from "./skinCells";
 import { skinOf } from "./skeleton";
 import { baked } from "./baked";
@@ -163,10 +164,14 @@ function insideJaw(s:Carving) {
 }
 // One whole and curling, on his left. The other was snapped off long ago.
 function tusks(s:Carving) {
-  s.form([[.19,.09,.36,.055,.055],[.235,.05,.52,.068,.068],[.30,-.015,.655,.068,.068],[.40,-.06,.765,.062,.062],[.515,-.045,.835,.052,.052],
-    [.605,.035,.86,.040,.040],[.645,.135,.85,.027,.027],[.64,.22,.825,.012,.012],[.632,.25,.815,.003,.003]],ivory,cyclopsFinish.horn,26,84);
+  const whole:TubeRing[]=[[.19,.09,.36,.055,.055],[.235,.05,.52,.068,.068],[.30,-.015,.655,.068,.068],[.40,-.06,.765,.062,.062],[.515,-.045,.835,.052,.052],
+    [.605,.035,.86,.040,.040],[.645,.135,.85,.027,.027],[.64,.22,.825,.012,.012],[.632,.25,.815,.003,.003]];
+  s.form(whole,ivory,cyclopsFinish.horn,26,84);
+  growAlong(s.splats,"horn",whole,t=>smooth(t,.35,1));
+  const first=s.splats.length;
   s.form([[-.19,.09,.36,.055,.055],[-.235,.05,.52,.068,.068],[-.29,-.005,.63,.068,.068],[-.345,-.035,.70,.062,.066],[-.365,-.04,.72,.045,.05]],
     ivory,cyclopsFinish.horn,26,36);
+  growAlong(s.splats.slice(first),"horn",[[-.19,.09,.36],[-.29,-.005,.63],[-.365,-.04,.72]],t=>.25*t);
   for(let i=0;i<7;i++){const a=i*.9;s.bead([-.36+.03*cos(a),-.04+.032*sin(a),.715+.018*sin(i*4)],[.02,.024,.022],i%2 ? 0x8c7450 : 0xb6a27a,cyclopsFinish.horn);}
 }
 function eye(s:Carving){const r=cyclopsLimbs.eye;s.bead([0,0,0],[r,r,r],0xffffff,.1);}

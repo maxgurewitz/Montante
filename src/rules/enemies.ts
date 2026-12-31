@@ -11,7 +11,7 @@ import { bodyOf, isPosed, poseEnemies, poseEnemy, spitYawOf } from "./bodies";
 import { push } from "./columns";
 import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
-import { bossKinds, formOf, isBoss } from "./fixtures";
+import { bossKinds, type Foe, formOf, horned, hornsYaw, isBoss } from "./fixtures";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
 import { drawBlood } from "./gifts";
@@ -72,7 +72,7 @@ export interface EnemyCues extends ShotCues, AcidCues {
 // ---- A tick
 export function stepEnemies(dt: number) {
   // The ranks that a pistol is tried on hold still until they are shaken.
-  if (now >= Wave.ranksHoldUntil[arena]) {
+  if (now >= Wave.ranksHoldUntil[arena] && !heldStill()) {
     chooseTargets(dt);
     stepTempers(dt);
     sizeUp(dt);
@@ -189,6 +189,21 @@ export function spawnPistolRanks() {
   }
   Wave.ranksHoldUntil[arena] = now + pistolStats.holdSeconds + 5;
   Wave.intermission[arena] = 0;
+}
+
+// In the study of horns and teeth nobody moves until they are told to.
+export const heldStill = () => Study.still[arena] === 1 && !!fixture().horns;
+// One of each kind in an arc, or one kind from the front, the side and behind.
+// Of one too large to come in company there is one.
+export function spawnHorned() {
+  const at = Position.at(fighterAt(0)), foe = Study.foe.of(arena), asked = isBoss(foe) ? undefined : foe;
+  const kind = asked && bestiary[formOf(asked)], many = kind && "liveLimit" in kind ? Math.min(3, kind.liveLimit) : 3;
+  const cast: readonly Foe[] = asked ? Array<Foe>(many).fill(asked) : horned, middle = (cast.length - 1) / 2, away = asked ? 4.6 : 6.2;
+  return cast.filter((kind, i) => {
+    const bearing = hornsYaw - (i - middle) * (asked ? .42 : .33), e = addEnemy(formOf(kind), at.x - away * Math.sin(bearing), at.z - away * Math.cos(bearing));
+    if (e) Facing.yaw[e] += asked && many > 1 ? [.35, Math.PI / 2, Math.PI - .35][i] : .55 * Math.sign(i - middle);
+    return e;
+  }).length;
 }
 
 // ---- Taking a blow

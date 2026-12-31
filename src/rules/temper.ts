@@ -99,9 +99,11 @@ function takePlaces(prey: Entity, dt: number) {
   for (const [i, e] of mine.entries()) Temper.place[e] = damp(Temper.place[e], mine.length > 1 ? reach * (2 * i / (mine.length - 1) - 1) : clamp(side.get(e)!, -2, 2), 3, dt);
   let free = 2 - mine.filter(e => Attacking.has(e) || actOf(e) === "feint").length;
   const worth = (e: Entity) => eagerness(e, prey) - .22 * distanceTo(e, prey) + .5 * Temper.called[e];
+  // The second comes from another side than the first.
+  const busy = mine.filter(e => Attacking.has(e) || actOf(e) === "feint"), beside = (e: Entity) => busy.some(other => Math.abs(turnTo(side.get(e)!, side.get(other)!)) < 1.1);
   const able = mine.filter(e => !Attacking.has(e) && !Acting.has(e) && !Reeling.has(e) && Enemy.timer[e] < .75).sort((a, b) => worth(b) - worth(a) || a - b);
   for (const e of mine) Temper.called[e] = 0;
-  for (const e of able) if (free-- > 0) Temper.called[e] = 1;
+  for (const near of [false, true]) for (const e of able) if (free > 0 && !Temper.called[e] && (near || !beside(e))) { free--; Temper.called[e] = 1; busy.push(e); }
 }
 // Which way somebody comes from who arrives while the fighter runs, or nothing.
 export const arrival = (prey: Entity, dice: () => number) => {
