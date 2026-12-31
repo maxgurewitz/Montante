@@ -28,6 +28,8 @@ export const winter = {
   turn: { value: new Vector4() },
   // How deep the untrodden snow is laid here. Snow tells it.
   laid: undefined as ((x: number, z: number) => number) | undefined,
+  // Whether ice lies here instead of soil.
+  iced: undefined as ((x: number, z: number) => boolean) | undefined,
 };
 // How much of spring and of autumn there is in the look of the land. None of
 // either is summer. It is also what lies under the snow, and the look of the open
@@ -80,8 +82,9 @@ export function snowLies(x: number, z: number) {
   return turn.w > 0 ? age > 1.9 : age < .6;
 }
 
-// Bare patches stay soil all winter, however much snow lies around them.
-export function snowCovers(x: number, z: number) { return !winter.laid || winter.laid(x, z) > 0; }
+// Bare patches stay soil all winter, however much snow lies around them. Off
+// swept ice a boot scrapes something white, too.
+export function snowCovers(x: number, z: number) { return !winter.laid || winter.laid(x, z) > 0 || !!winter.iced?.(x, z); }
 
 // How high things rest above the soil that lie on the snow.
 // The oaks hear of the winter ahead of the snow, and tell their own seconds. The

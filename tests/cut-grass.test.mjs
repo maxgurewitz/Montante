@@ -43,3 +43,12 @@ test("many cuts never need more than the pool, and the oldest sink before their 
   assert.equal(geometry.instanceCount, 224);
   assert.equal(hasty, 0);
 });
+
+test("a head that comes down on a pond floats", () => {
+  const heads = new CutHeads(new ShaderMaterial()), { stain } = heads.mesh.geometry.attributes;
+  heads.wet = x => x > 10;
+  heads.add(head, 1);
+  heads.add({ ...head, x: 20 }, 1);
+  assert.equal(stain.getW(0), 0);
+  assert.ok(stain.getW(1) > .1);
+});

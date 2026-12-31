@@ -339,12 +339,14 @@ test("only the grass that shows above the snow is drawn in winter, and all of it
 
 test("boots throw up soil from a bare patch and powder only from snow", async () => {
   const { winter } = await server.ssrLoadModule("/src/season.ts"), { GroundDirt } = await server.ssrLoadModule("/src/groundDirt.ts"), { Group } = await server.ssrLoadModule("three");
-  const { laid } = winter, dirt = new GroundDirt(new Group()), from = dirt.mesh.geometry.getAttribute("v0");
-  // Snow lies to the east only.
+  const { laid, iced } = winter, dirt = new GroundDirt(new Group()), from = dirt.mesh.geometry.getAttribute("v0");
+  // Snow lies to the east only, and ice far in the west.
   winter.laid = x => x > 0 ? .1 : 0;
+  winter.iced = x => x < -9;
   try {
     dirt.powder(-3, 0, 1, 0, .5, 6);
     dirt.powder(3, 0, 1, 0, .5, 6);
-    assert.deepEqual(Array.from({ length: 12 }, (_, i) => from.getW(i)), [...Array(6).fill(0), ...Array(6).fill(1)]);
-  } finally { winter.laid = laid; }
+    dirt.powder(-12, 0, 1, 0, .5, 6);
+    assert.deepEqual(Array.from({ length: 18 }, (_, i) => from.getW(i)), [...Array(6).fill(0), ...Array(12).fill(1)]);
+  } finally { Object.assign(winter, { laid, iced }); }
 });

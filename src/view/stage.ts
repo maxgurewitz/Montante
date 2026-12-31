@@ -136,6 +136,7 @@ export class Stage {
         this.meadow = grass ? new Meadow(ground, seed, shadows) : undefined;
         if (this.meadow) scene.add(this.meadow.root);
       }
+      if (this.meadow?.heads) this.meadow.heads.wet = this.ponds?.wet;
       this.dressGrass();
       this.sound.setMeadow(!!this.meadow);
       this.snow.settle(seed, this.ponds?.layout, this.snowfall);

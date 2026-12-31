@@ -14,6 +14,8 @@ const most = 224, wisps = 3;
 // Air slows a head within half a second, and it falls no faster than this allows.
 const drag = .5, gravity = 9.8;
 const lies = { least: 5, more: 3 };
+// The water of the ponds stands this far above the soil.
+const waterTop = .105;
 // So many of the oldest go early, to make room for new ones.
 const makeRoom = 56, leaves = .9;
 
@@ -74,7 +76,7 @@ const vertexShader = /* glsl */`
   attribute vec4 plant;  // height of the stalk, phase, ripeness, a random number
   attribute vec4 pressed; // how far it was pressed over, when it goes, its turns in the air
   attribute vec4 bloom;  // color of a flower spike, and whether it is one
-  attribute vec3 stain;  // blood load, height on the stalk, arrival
+  attribute vec4 stain;  // blood load, height on the stalk, arrival, and how high what it lands on stands
   varying vec4 splash;
   varying vec3 irradiance;
   varying vec2 tex;
@@ -107,7 +109,7 @@ const vertexShader = /* glsl */`
     centre.x+=.30*t*t;
     float fallen=(thrown.y+GRAVITY*DRAG)*eased(t)-GRAVITY*DRAG*t;
     float whole=(thrown.y+GRAVITY*DRAG)*eased(land)-GRAVITY*DRAG*land;
-    float u=t/land, rest=SOIL+.030;
+    float u=t/land, rest=SOIL+.030+stain.w;
     centre.y+=fallen+(rest-from.y-whole)*u*u;
     // A light thing hardly bounces.
     centre.y+=.045*abs(sin(9.*lying))*exp(-7.*lying);
@@ -146,7 +148,7 @@ const vertexShader = /* glsl */`
     p-=trail*size*reach*reach*1.5*loose*(1.-smoothstep(0.,.16,lying));
     p+=outward*side*wide;
     // Something round lies on the ground, flattened a little.
-    p.y=max(p.y,SOIL+.010+.012*abs(side));
+    p.y=max(p.y,SOIL+.010+stain.w*smoothstep(.8,1.,u)+.012*abs(side));
     p.y-=.10*going;
 
     if(part>3.5){
@@ -215,6 +217,8 @@ const vertexShader = /* glsl */`
 export class CutHeads {
   readonly mesh: T.Mesh<T.InstancedBufferGeometry, T.ShaderMaterial>;
   private readonly fields: Record<"born" | "thrown" | "plant" | "pressed" | "bloom" | "stain", T.InstancedBufferAttribute>;
+  // Heads float where this finds water.
+  wet?: (x: number, z: number) => boolean;
   private next = 0;
   private expires = 0;
 
@@ -226,7 +230,7 @@ export class CutHeads {
       return made;
     };
     this.fields = { born: attribute("born", 4), thrown: attribute("thrown", 4), plant: attribute("plant", 4),
-      pressed: attribute("pressed", 4), bloom: attribute("bloom", 4), stain: attribute("stain", 3) };
+      pressed: attribute("pressed", 4), bloom: attribute("bloom", 4), stain: attribute("stain", 4) };
     this.mesh = new T.Mesh(geometry, new T.ShaderMaterial({
       name: "Cut grass heads", defines: { ROOTED: 1 }, fog: true, side: T.DoubleSide, uniforms: field.uniforms, fragmentShader,
       vertexShader: daylightShader + cloudShader + fairyLightShader + gustShader + seasonShader + yearShader + stalkShader + vertexShader,
@@ -245,12 +249,13 @@ export class CutHeads {
     // It comes down flat with the tip behind or in front, after a turn or more.
     const turns = Math.PI * (Math.random() < .55 ? .5 : 1.5);
     born.setXYZW(i, head.x, head.z, head.at, now);
-    thrown.setXYZW(i, head.throwX * speed + Math.random() - .5, up, head.throwZ * speed + Math.random() - .5, land);
+    const vx = head.throwX * speed + Math.random() - .5, vz = head.throwZ * speed + Math.random() - .5, far = drag * (1 - Math.exp(-land / drag));
+    thrown.setXYZW(i, vx, up, vz, land);
     plant.setXYZW(i, head.size, head.phase, head.gold, Math.random());
     pressed.setXYZW(i, head.bendX, head.bendZ, now + land + lies.least + lies.more * Math.random(), turns);
     // Its root is kept, as on the stalks.
     bloom.setXYZW(i, Math.sqrt(flower?.r ?? 0), Math.sqrt(flower?.g ?? 0), Math.sqrt(flower?.b ?? 0), Number(!!flower));
-    stain.setXYZ(i, head.blood, head.bloodAt, head.bloodSince);
+    stain.setXYZW(i, head.blood, head.bloodAt, head.bloodSince, this.wet?.(head.x + vx * far + .3 * land * land, head.z + vz * far) ? waterTop : 0);
     // The one whose turn comes soon starts to go, so that nothing vanishes in sight.
     const old = (i + makeRoom) % most;
     if (pressed.getZ(old) > now + leaves) pressed.setZ(old, now + leaves);
