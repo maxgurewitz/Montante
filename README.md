@@ -230,6 +230,8 @@ Choose **Dog collar combat** to have the keeper offer you the collar. Take it, a
 
 Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take successive hits to hear the battle cries and see steam rise as your rage builds. Evade further hits until the rage fades. For now the armbands come only with this fixture. [Open the combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=berserker-armbands).
 
+Choose **Bigger heads on the enemies** to see how well their faces can be read from the usual height. **Heads** goes from the size they have now to twice that, or to the size that is suggested for each kind, and **Hold still** makes them stand and wait. The crocodile keeps its head. The suggested sizes are in `src/bestiary.ts`. [Open the heads fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=heads).
+
 The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.

@@ -415,3 +415,11 @@ export function attackTravel(form: number, cycle: number) {
   }
   return (beat + drive) / count;
 }
+
+// ---- A study of larger heads
+// From above, a face is only a few dots wide. These are the sizes that suit each
+// of them. The head of the crocodile is large enough as it is.
+const suitedHeads: Partial<Record<typeof bestiary[number]["species"], number>> = {
+  "folk-goat": 1.5, "folk-wolf": 1.6, "folk-hyena": 1.7, "folk-monkey": 1.6, bull: 1.15, jackal: 1.2, "turkey-vulture": 1.5,
+};
+export const headSizeOf = (form: number, asked: number) => form === crocForm ? 1 : asked || (suitedHeads[bestiary[form].species] ?? 1);
