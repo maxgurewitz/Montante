@@ -3,13 +3,13 @@ import { after, before, test } from "node:test";
 import { Scene, Triangle, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, scene, trees, readRow, dayNight, winter, bladeBlow;
+let r, scene, trees, readRow, dayNight, winter, bladeBlow, season;
 before(async () => {
   r = await openRules();
   const { TreeField } = await r.load("/src/trees.ts");
   ({ readRow } = await r.load("/src/rules/columns.ts"));
   ({ dayNight } = await r.load("/src/dayNight.ts"));
-  ({ winter } = await r.load("/src/season.ts"));
+  ({ winter } = season = await r.load("/src/season.ts"));
   ({ bladeBlow } = await r.load("/src/sever.ts"));
   trees = new TreeField(scene = new Scene(), 0);
   trees.update(new Vector3());
@@ -76,6 +76,24 @@ test("a bare oak shows all of its twigs, and a full one leaves most of them out"
   try { trees.breathe(5, eye); } finally { winter.cover.value = 0; }
   assert.equal(model.geometry.instanceCount, model.leafStart);
   assert.ok(full < model.leafStart, `${full} of ${model.leafStart}, ${model.twigs} twigs`);
+});
+
+test("an oak is bare before the change of season is over, however far off it stands", () => {
+  const turn = new season.SeasonTurn();
+  turn.settle("autumn");
+  try {
+    turn.begin("winter", 0, 0);
+    for (const reach of [0, 5, 9, 14, 40, 70]) {
+      turn.hold(0);
+      assert.ok(season.leafFallAge(reach, 0) <= 0, "none has fallen when it begins");
+      turn.hold(season.turnSeconds);
+      assert.ok(season.leafFallAge(reach, 0) > 12.4, String(season.leafFallAge(reach, 0)));
+    }
+    // Every gust is felt, and the air is still again at the end.
+    for (const at of season.fallGusts) assert.ok(season.fallGust(at + .55) > .55);
+    assert.ok(season.fallGust(12) < .001);
+  } finally { turn.reset(); }
+  assert.ok(season.fallGust(season.leafFallAge(0, 0)) < .001);
 });
 
 test("the crown comes down with the tree, and the old oaks come back unharmed", () => {
