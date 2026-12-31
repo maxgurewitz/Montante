@@ -75,6 +75,40 @@ export function feints(e: Entity, prey: Entity) {
 
 // ---- What it feels
 const pack: Entity[] = [];
+// ---- Where each belongs
+// The pack has a ring of places round a fighter, that turns with the way they
+// run. The first is right behind them, the others go forwards on both sides,
+// and straight ahead there is always a way out.
+//
+// Places are dealt out in the order in which everybody stands already, so that
+// nobody has to cross anybody else. Two are called in to strike. The rest hold
+// their places until it is their turn.
+const topSpeed = 6.3, foremost = 2.55;
+function takePlaces(prey: Entity, dt: number) {
+  const { course, observed } = Runner, x = observed.x[prey], z = observed.y[prey], speed = hypot(x, z);
+  if (speed > 1.2) course[prey] += clamp(turnTo(course[prey], atan2(z, x)), -3.5 * dt, 3.5 * dt);
+  const mine = pack.filter(e => Enemy.has(e) && Enemy.prey[e] === prey), back = course[prey] + PI;
+  const side = new Map(mine.map(e => {
+    let off = turnTo(back, atan2(Position.z[e] - Position.z[prey], Position.x[e] - Position.x[prey]));
+    // Straight ahead is both the first and the last of the ring. It stays on its side.
+    if (Math.abs(off) > 2.4 && off * Temper.place[e] < 0) off += off < 0 ? 2 * PI : -2 * PI;
+    return [e, off];
+  }));
+  mine.sort((a, b) => side.get(a)! - side.get(b)! || a - b);
+  const reach = min(foremost, .62 * mine.length);
+  for (const [i, e] of mine.entries()) Temper.place[e] = damp(Temper.place[e], mine.length > 1 ? reach * (2 * i / (mine.length - 1) - 1) : clamp(side.get(e)!, -2, 2), 3, dt);
+  let free = 2 - mine.filter(e => Attacking.has(e) || actOf(e) === "feint").length;
+  const worth = (e: Entity) => eagerness(e, prey) - .22 * distanceTo(e, prey) + .5 * Temper.called[e];
+  const able = mine.filter(e => !Attacking.has(e) && !Acting.has(e) && !Reeling.has(e) && Enemy.timer[e] < .75).sort((a, b) => worth(b) - worth(a) || a - b);
+  for (const e of mine) Temper.called[e] = 0;
+  for (const e of able) if (free-- > 0) Temper.called[e] = 1;
+}
+// Which way somebody comes from who arrives while the fighter runs, or nothing.
+export const arrival = (prey: Entity, dice: () => number) => {
+  if (!hasWits() || hypot(Runner.observed.x[prey], Runner.observed.y[prey]) < 2.5 || dice() > .75) return;
+  const way = Runner.course[prey] + 1.7 * (dice() - .5);
+  return atan2(cos(way), sin(way));
+};
 export function stepTempers(dt: number) {
   if (!hasWits()) return;
   pack.length = 0;
@@ -88,6 +122,7 @@ export function stepTempers(dt: number) {
     else if (!busy && hasTemper(e)) consider(e, prey);
     carry(e, prey, dt);
   }
+  for (const f of living.fighters) takePlaces(f, dt);
 }
 function goOn(e: Entity, dt: number) {
   const kind = Acting.act.of(e), before = actShare(e);
@@ -153,7 +188,7 @@ function consider(e: Entity, prey: Entity) {
     if (clear && !pack.some(other => actOf(other) === "sniff")) { act(e, "sniff"); return; }
   }
   const { observed } = Runner, comes = ((Position.x[e] - Position.x[prey]) * observed.x[prey] + (Position.z[e] - Position.z[prey]) * observed.y[prey]) / max(.1, d);
-  if (Temper.shyIn[e] <= 0 && d < 3.3 && comes > 2 && offFront(prey, e) < .5 && !weak(prey) && Temper.roused[e] <= 0) {
+  if (Temper.shyIn[e] <= 0 && d < 4.4 && comes > 2 && offFront(prey, e) < .5 && !weak(prey) && Temper.roused[e] <= 0) {
     Temper.shyIn[e] = 4 + 2 * roll(e);
     act(e, "shy");
     return;
@@ -194,33 +229,21 @@ export function witness(x: number, z: number, fallen: Entity) {
   }
 }
 
+// One that you have outrun gives up the chase, and comes again from where you
+// are going. A wounded one stays, so that nobody heals like that.
+export const slippedAway = (e: Entity) => !Acting.has(e) && !Attacking.has(e) && !Reeling.has(e) && Health.left[e] === Health.most[e] &&
+  hypot(Runner.observed.x[Enemy.prey[e]], Runner.observed.y[Enemy.prey[e]]) > 2.5;
+
 // ---- Which way it goes
 export interface Move { x: number; z: number; pace: number; quick: number }
 const move: Move = { x: 0, z: 0, pace: 1, quick: 4 };
-// Away from the nearest of the pack, round the fighter. Above nought is one way
-// round, below it the other.
-function spread(e: Entity, prey: Entity) {
-  const bearing = (o: Entity) => atan2(Position.z[o] - Position.z[prey], Position.x[o] - Position.x[prey]), mine = bearing(e);
-  let push = 0;
-  for (const o of pack) {
-    if (o === e || !Enemy.has(o) || Enemy.prey[o] !== prey || distanceTo(o, prey) > 9) continue;
-    const off = turnTo(bearing(o), mine), near = max(0, 1.5 - Math.abs(off));
-    push += (off < 0 ? -1 : 1) * near;
-  }
-  return clamp(push, -1.4, 1.4);
-}
 // How far it is squared up to its prey, or turned the way it prowls.
 export const prowlTurn = (e: Entity) => isWolf(e) && !Acting.has(e) ? -.62 * Temper.stalk[e] * Temper.round[e] * smoothstep(Enemy.timer[e], .2, .7) : 0;
 export const facesAway = (e: Entity) => { const kind = actOf(e); return kind === "bolt" || (kind === "sniff" && Acting.age[e] <= 0); };
-// Those without a temper of their own only take care to come from every side.
-export function spreadOut(e: Entity, prey: Entity, velocity: { x: number; z: number }) {
-  const d = max(.1, distanceTo(e, prey)), push = .55 * spread(e, prey), rx = Position.x[e] - Position.x[prey], rz = Position.z[e] - Position.z[prey];
-  velocity.x -= push * rz / d;
-  velocity.z += push * rx / d;
-}
-export function planMove(e: Entity, prey: Entity, range: number, waits: boolean): Move | undefined {
-  const wolf = isWolf(e), kind = actOf(e);
-  if (!wolf && !isHyena(e)) return;
+export function planMove(e: Entity, prey: Entity, range: number): Move | undefined {
+  const wolf = isWolf(e), hyena = isHyena(e), kind = actOf(e);
+  // The others have their own way of closing in, once it is their turn.
+  if (!wolf && !hyena && Temper.called[e]) return;
   const dx = Position.x[prey] - Position.x[e], dz = Position.z[prey] - Position.z[e], d = max(.05, hypot(dx, dz)), ux = dx / d, uz = dz / d;
   const go = (radial: number, round: number, pace: number, quick = 4) => {
     move.x = ux * radial + uz * round; move.z = uz * radial - ux * round; move.pace = pace; move.quick = quick;
@@ -238,18 +261,26 @@ export function planMove(e: Entity, prey: Entity, range: number, waits: boolean)
     }
     return go(0, 0, kind === "cackle" ? .25 : 0, 9);
   }
-  const roused = Temper.roused[e] > 0 ? 1.15 : 1, comes = Enemy.timer[e] < .75 && !waits, apart = spread(e, prey);
-  if (wolf) {
-    const at = comes ? .78 * range : 4.4;
-    // It keeps going round one way until another of them is there.
-    if (Math.abs(apart) > .5) Temper.round[e] = Math.sign(apart);
-    const near = 1 - smoothstep(d, at + 1.2, at + 3);
-    return go(clamp((d - at) * .8, -1, 1), near * (comes ? .25 * Temper.round[e] : .62 * Temper.round[e] + .35 * apart), roused * (comes ? 1.25 : 1 - .5 * near), comes ? 6 : 4);
-  }
-  // Behind you, and in short runs with a stop to see whether you have noticed.
-  const back = Facing.yaw[prey], behind = turnTo(atan2(-dz, -dx), atan2(cos(back), sin(back)));
-  const at = comes ? .8 * range : 3.6, near = 1 - smoothstep(d, at + 1.5, at + 3.5);
-  const beat = now / 1.02 + .37 * (Enemy.variant[e] % 17), runs = comes || beat - floor(beat) < .56;
-  return go(clamp((d - at) * .9, -1, 1), near * (comes ? .4 : 1) * clamp(-.9 * behind - .5 * apart, -1.1, 1.1), roused * (comes ? 1.5 : near > .5 ? runs ? 1.6 : .06 : 1.1), 15);
+  const roused = Temper.roused[e] > 0 ? 1.15 : 1, comes = Temper.called[e] === 1, { observed } = Runner;
+  const runs = hypot(observed.x[prey], observed.y[prey]), chased = smoothstep(runs, 1.5, 4.5);
+  // Whoever has a place in front or at the side goes to where you are going to be.
+  const wide = smoothstep(Math.abs(Temper.place[e]), .5, 1.6), ahead = comes ? .3 : (.25 + .95 * wide) * smoothstep(d, 2, 6);
+  const lx = Position.x[e] - Position.x[prey] - ahead * observed.x[prey], lz = Position.z[e] - Position.z[prey] - ahead * observed.y[prey], far = max(.05, hypot(lx, lz));
+  const beat = now / 1.02 + .37 * (Enemy.variant[e] % 17), prowls = .30 * sin(.9 * now + 1.7 * (Enemy.variant[e] % 11));
+  const hold = wolf ? 4.5 : hyena ? 3.9 : range + 1.6, off = turnTo(atan2(lz, lx), Runner.course[prey] + PI + Temper.place[e] + prowls * (1 - chased));
+  // It comes straight in from its own side, and goes round in a wide arc to reach another.
+  const at = comes ? (wolf ? .78 : .8) * range : hold + 1.1 * min(1, Math.abs(off) / 1.6), round = comes ? .3 * clamp(off, -.8, .8) : clamp(1.5 * off, -1.25, 1.25);
+  const radial = clamp((far - at) * .8, -1, 1), rx = lx / far, rz = lz / far;
+  move.x = -rx * radial - rz * round; move.z = -rz * radial + rx * round;
+  if (!comes && Math.abs(off) > .12) Temper.round[e] = Math.sign(off);
+  // It is never as fast as you are, but it cuts the corner.
+  const lost = smoothstep(far * min(1.6, Math.abs(off)) + max(0, far - at), 1, 5), burst = min(topSpeed / Enemy.pace[e], 1 + 1.25 * lost * chased);
+  const still = (1 - lost) * (1 - chased);
+  // In its place the wolf prowls to and fro, and the hyena runs a little and stops.
+  const idles = wolf ? 1 - .5 * still : hyena && still > .5 ? (beat - floor(beat) < .56 ? 1.5 : .06) : 1;
+  move.pace = roused * (comes ? (wolf ? 1.25 : hyena ? 1.5 : 1) * max(1, .8 * burst) : idles * burst);
+  move.pace = min(move.pace, topSpeed / Enemy.pace[e]);
+  move.quick = hyena ? 12 : comes ? 6 : 4;
+  return move;
 }
 export const actCycle = (e: Entity) => actOf(e) === "feint" ? cycled(actShare(e)) : -1;

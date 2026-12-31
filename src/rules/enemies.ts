@@ -22,7 +22,7 @@ import { cameraOf, viewOf } from "./input";
 import { giveLuck, roll } from "./luck";
 import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
   SpawnBag, Spit, Study, Sword, Temper, Velocity, Wave, Wounded, type AttackKind } from "./schema";
-import { stepTempers, witness } from "./temper";
+import { arrival, stepTempers, witness } from "./temper";
 import type { ShotCues, ShotKind } from "./shots";
 import { now } from "./time";
 import { fixture } from "./waves";
@@ -120,13 +120,13 @@ export function spawnEnemy(): boolean {
   bounds.radius = 3.6 * size;
   // Come for any fighter who can still fight, from outside every view.
   const able = living.standing.list();
-  const prey = Position.at(able.length > 1 ? able[Math.floor(dice() * able.length)] : able[0] ?? living.fighters.first);
+  const hunted = able.length > 1 ? able[Math.floor(dice() * able.length)] : able[0] ?? living.fighters.first, prey = Position.at(hunted);
   const views = everyFighter().map((f, i) => {
     const { projectionMatrix, matrixWorldInverse } = cameraOf(seatOf(f));
     return frusta[i].setFromProjectionMatrix(projection.multiplyMatrices(projectionMatrix, matrixWorldInverse));
   });
   for (let attempt = 0; attempt < 32; attempt++) {
-    const bearing = drill !== undefined ? Math.PI : dice() * Math.PI * 2, dx = Math.sin(bearing), dz = Math.cos(bearing);
+    const bearing = drill !== undefined ? Math.PI : arrival(hunted, dice) ?? dice() * Math.PI * 2, dx = Math.sin(bearing), dz = Math.cos(bearing);
     // Walk outwards until this bearing leaves every viewport. Stay
     // inside the 35-unit despawn range even on ultrawide screens.
     for (let distance = 7 + dice() * 2; distance < 32; distance += 1.5) {

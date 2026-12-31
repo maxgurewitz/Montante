@@ -82,6 +82,8 @@ export interface BeastMemory {
   readonly stride: Columns<typeof beastStride>;
   readonly archer: Columns<typeof archerBow>;
   e: number;
+  // It runs as fast as it can, and is not in the middle of a leap.
+  runs?: boolean;
 }
 export interface Recoil {
   readonly x: number;
