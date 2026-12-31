@@ -3,6 +3,7 @@ import { orbitalSculpt } from "./chimeraEyes";
 import { sculptSamples, type SculptLayout } from "./creatureSculpt";
 import { keepLionCheek, sculptLionMouth } from "./lionMouth";
 import { splatGeometry, type Splat } from "./splats";
+import { baked } from "./baked";
 import study from "./grizzly-study.json";
 
 // The Hungry Bear, carved piece by piece.
@@ -306,4 +307,4 @@ function carve() {
   };
 }
 // Carved once, for the rules and the screen alike.
-export const grizzlyModel = () => model ??= carve();
+export const grizzlyModel = () => model ??= baked("grizzly", carve);

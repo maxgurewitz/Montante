@@ -4,7 +4,7 @@ import { sculptLayout } from "./creatureSculpt";
 import { beastDimensions, buildEnemyPart, type EnemyPart } from "./enemySurface";
 import { buildHeroPart, type HeroPart } from "./heroSurface";
 import { prepareSkinCells } from "./skinCells";
-import { cloud } from "./splats";
+import { bakedCloud } from "./splats";
 import { clayPart } from "./claySkin";
 
 export type V = [number, number, number];
@@ -29,7 +29,7 @@ function make({ kind, side, index, form, key }: PartShape) {
     (kind === "head" && (form === vultureForm || form === jackalForm || form === 0)) ||
     (kind === "jaw" && form === 0)
   );
-  const mesh = isFolk(form) ? clayPart(buildEnemyPart(kind as EnemyPart, form, index, side)) : cloud(beast ? buildEnemyPart(kind as EnemyPart, form, index, side, layoutOf({ kind, side, form }))
+  const mesh = isFolk(form) ? clayPart("part/" + key, () => buildEnemyPart(kind as EnemyPart, form, index, side)) : bakedCloud("part/" + key, () => beast ? buildEnemyPart(kind as EnemyPart, form, index, side, layoutOf({ kind, side, form }))
     : buildHeroPart(kind as HeroPart, side), kind !== "weapon" && !detailedFace, beast);
   if (beast) prepareSkinCells(mesh.geometry);
   // Reserve one reference for each loaded bestiary part. The keys only depend

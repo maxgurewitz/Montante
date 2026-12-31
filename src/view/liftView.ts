@@ -47,15 +47,15 @@ export class LiftView {
   // Its lamp changes the shaders of everything around it, so let them be
   // built with the lift in the picture: first without the cabin, which hides
   // down its shaft and takes the lamp with it, and then with it risen.
-  async rehearse(build: () => Promise<unknown>) {
+  async rehearse(build: (part: 0 | 1) => Promise<unknown>) {
     const { own: { root, cabin } } = this, shaft = cabin.parent!;
     this.stage.scene.add(root);
     const hide = reveal(root);
     try {
       cabin.removeFromParent();
-      await build();
+      await build(0);
       shaft.add(cabin);
-      await build();
+      await build(1);
     } finally { shaft.add(cabin); hide(); this.own.close(); }
   }
   // Whoever casts a shadow from it, for the shader compiler.

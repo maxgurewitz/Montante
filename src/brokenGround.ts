@@ -1,4 +1,5 @@
 import * as T from "three";
+import { baked } from "./baked";
 import { quakeSpeed } from "./rules/grizzly";
 import { type Crack, patternRadius, patternSize, patternSpan, rupture } from "./rupturePattern";
 import { ruptureShader } from "./groundSurface";
@@ -39,7 +40,7 @@ export class BrokenGround {
   private flung = 0;
 
   constructor(terrain: T.MeshBasicMaterial, private readonly wet: (x: number, z: number) => boolean) {
-    const { map, cracks } = rupture(), half = new Uint16Array(map.length);
+    const { map: { array: map }, cracks } = baked("rupture", () => { const { map, cracks } = rupture(); return { map: new T.BufferAttribute(map, 4), cracks }; }), half = new Uint16Array(map.length);
     for (let i = 0; i < map.length; i++) half[i] = T.DataUtils.toHalfFloat(map[i]);
     this.cracks = cracks;
     const texture = new T.DataTexture(half, patternSize, patternSize, T.RGBAFormat, T.HalfFloatType);

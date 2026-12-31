@@ -1,3 +1,4 @@
+import { baked } from "./baked";
 import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
 import { cloudShader, cloudUniforms, fighterLightShader } from "./cloudLight";
@@ -2838,21 +2839,57 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
   return new THREE.Mesh(geometry, material);
 }
 
-export function cloud(
-  source: Splat[],
-  character = false,
-  beast = false,
-): THREE.Mesh {
-  const splats = metalBrushwork(source);
-  const geometry = splatGeometry(splats);
-  const mesh = splatMesh(geometry, beast);
-  if (!character || geometry.hasAttribute("hairGuide") || splats.length < 160) return mesh;
-  const reduced = reduceSurface(splats, beast ? 0.043 : 0.071);
-  if (reduced.length > splats.length * 0.87) return mesh;
-  return withDistant(mesh, splatGeometry(reduced));
+// Some of the splats of a surface, by where they are.
+export function pickSplats(from: THREE.InstancedBufferGeometry, take: (center: THREE.Vector3) => boolean) {
+  const picked = new THREE.InstancedBufferGeometry().setIndex(from.index), { center, radii } = from.attributes;
+  const at = new THREE.Vector3(), rows: number[] = [], box = new THREE.Box3();
+  for (let i = 0; i < center.count; i++) {
+    if (!take(at.fromBufferAttribute(center, i))) continue;
+    rows.push(i);
+    const reach = 1.12 * Math.max(radii.getX(i), radii.getY(i), radii.getZ(i));
+    box.expandByPoint(at.addScalar(reach)).expandByPoint(at.addScalar(-2 * reach));
+  }
+  for (const [name, all] of Object.entries(from.attributes)) {
+    if (!(all instanceof THREE.InstancedBufferAttribute)) { picked.setAttribute(name, all); continue; }
+    const { itemSize: size, array } = all, some = new Float32Array(rows.length * size);
+    rows.forEach((row, i) => some.set(array.subarray(row * size, (row + 1) * size), i * size));
+    picked.setAttribute(name, new THREE.InstancedBufferAttribute(some, size));
+  }
+  picked.instanceCount = rows.length;
+  picked.boundingBox = box;
+  picked.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+  return picked;
 }
-// The same clothes cut twice, near and far.
-export const cloudPair = (near: Splat[], far: Splat[]) => withDistant(cloud(near), splatGeometry(metalBrushwork(far)));
+
+// One surface, and sometimes a reduced one for farther away.
+interface CloudShapes { near: THREE.BufferGeometry; far?: THREE.BufferGeometry }
+function cloudShapes(source: Splat[], character: boolean, beast: boolean): CloudShapes {
+  const splats = metalBrushwork(source);
+  const near = splatGeometry(splats);
+  if (!character || near.hasAttribute("hairGuide") || splats.length < 160) return { near };
+  const reduced = reduceSurface(splats, beast ? 0.043 : 0.071);
+  return reduced.length > splats.length * 0.87 ? { near } : { near, far: splatGeometry(reduced) };
+}
+function dressCloud({ near, far }: CloudShapes, beast: boolean): THREE.Mesh {
+  const mesh = splatMesh(near, beast);
+  return far ? withDistant(mesh, far) : mesh;
+}
+export const cloudShape = (source: Splat[]) => cloudShapes(source, false, true).near;
+export function cloud(source: Splat[], character = false, beast = false) {
+  return dressCloud(cloudShapes(source, character, beast), beast);
+}
+// For models that are always the same. The build makes them (see baked.ts).
+export function bakedCloud(name: string, source: () => Splat[], character = false, beast = false) {
+  return dressCloud(baked(name, () => cloudShapes(source(), character, beast)), beast);
+}
+// The same clothes cut twice, near and far. Some parts have none.
+export function bakedPair(name: string, near: () => Splat[] | undefined, far: () => Splat[]) {
+  const shapes = baked(name, () => {
+    const splats = near();
+    return splats && { near: splatGeometry(metalBrushwork(splats)), far: splatGeometry(metalBrushwork(far())) };
+  });
+  return shapes && dressCloud(shapes, false);
+}
 function withDistant(mesh: THREE.Mesh, coarse: THREE.BufferGeometry) {
   const { geometry, material } = mesh;
   // The template owns both buffers. Three's native LOD clones only the mesh

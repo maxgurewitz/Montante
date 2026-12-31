@@ -108,6 +108,20 @@ Four things keep the copies identical. Rules must follow them:
 - Everything that matters from one tick to the next lives in a component. A skeleton holds nothing between ticks. `src/view` can read the state, but never writes it.
 - Sights and sounds are cues: `fx.landed(who, travel)`. A cue from a guess can be taken back. Kills, waves and checkpoints wait until the room has confirmed them.
 
+### Baked models
+
+The code in `src` carves every creature, garment, tree and gift. That takes seconds, so a build does it once and packs the finished shapes into one file, which the loading screen downloads. [The publishing workflow](.github/workflows/pages.yml) has a step for it and keeps the file until a source changes. Nothing baked is checked in.
+
+```ts
+const shape = baked("hound", sculptHound);  // from the file, or carved here if there is none
+```
+
+To bake a new model, wrap whatever builds its geometry in `baked` or `bakedCloud`, and have `src/models.ts` build it once. A model that is missing from the file still works, but the console warns about it. Only geometry goes in, never materials. The numbers are rounded the same way with and without the file, so two players always measure the same shapes.
+
+`pnpm bake` makes the file by hand, in about 20 seconds. The dev server uses one that matches the sources, and otherwise carves the models itself. What depends on the seed of a run is always built on the spot.
+
+The rest of the loading screen builds the shaders and draws everything once. `src/pace.ts` hands that to the graphics card in small parts and lets the page breathe in between. Don't read pixels back there: it stops the page until the card is done.
+
 ### Writing fairy dialogue
 
 Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line("…")` and pass it to the fairy. The dev server and both production builds automatically bake the text into a compact MP3 bank. Repeated words keep their invented syllables, while punctuation and delivery shape pauses, stress, and pitch. Item descriptions and control-specific tutorial lines use the same workflow.

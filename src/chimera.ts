@@ -1,6 +1,6 @@
 import * as T from "three";
 import { ChimeraEyes } from "./chimeraEyes";
-import { chimeraModel, type ChimeraStudy } from "./chimeraModel";
+import { chimeraModel, studyLayout, type ChimeraStudy } from "./chimeraModel";
 import { ramJoint, ramLip, ramMesh, ramShoulder } from "./chimeraRam";
 import { ChimeraBend, chimeraParts, chimeraSize, chimeraSkeleton, type ChimeraParts } from "./chimeraRig";
 import type { ChimeraPart } from "./chimeraSkeleton";
@@ -239,8 +239,8 @@ function hide(geometry: T.BufferGeometry, tile: number) {
   uniforms.hideTile = { value: tile };
   return mesh;
 }
-function study(geometry: T.BufferGeometry, { layout }: ChimeraStudy, jaw: boolean) {
-  const mesh = splatMesh(geometry, true), { material } = mesh, { row } = layout;
+function study(geometry: T.BufferGeometry, { row }: ChimeraStudy, jaw: boolean) {
+  const mesh = splatMesh(geometry, true), { material } = mesh, layout = studyLayout(row);
   bindSculpt(material, layout, enemyAtlas("./chimera-study.webp"));
   material.defines.CHIMERA_STUDY = 1;
   if (row === 0) {

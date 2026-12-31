@@ -1,4 +1,5 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Mesh, ShaderMaterial } from "three";
+import { baked } from "./baked";
 import { splatGeometry, splatMesh, type Splat } from "./splats";
 
 // The skin of a body part modelled in clay (carve.ts): one closed surface of
@@ -10,7 +11,7 @@ import { splatGeometry, splatMesh, type Splat } from "./splats";
 //
 // The corners keep the names that splats have, so that a blade, a wound and the
 // hair find the skin the same way on every animal.
-export function clayPart(splats: readonly Splat[]) {
+function clayShape(splats: readonly Splat[]) {
   const skin = splats.filter(s => s.clay), loose = splats.filter(s => !s.clay), numbers = new Map(skin.map((s, i) => [s, i])), geometry = new BufferGeometry();
   const color = new Color(), add = (name: string, size: number, of: (s: Splat) => readonly number[]) => {
     const values = new Float32Array(skin.length * size);
@@ -32,6 +33,10 @@ export function clayPart(splats: readonly Splat[]) {
   const thin = 7, wide = Math.sqrt(thin) * 1.1;
   geometry.userData.shadow = splatGeometry(skin.filter((_, i) => i % thin === 0).map(s => ({ ...s, s: s.s.map(r => r * wide) as [number, number, number] })));
   if (loose.length) geometry.userData.loose = splatGeometry(loose);
+  return geometry;
+}
+export function clayPart(name: string, splats: () => readonly Splat[]) {
+  const geometry = baked(name, () => clayShape(splats()));
   geometry.addEventListener("dispose", () => { geometry.userData.shadow.dispose(); geometry.userData.loose?.dispose(); });
   const mesh = splatMesh(geometry, true);
   Object.assign(mesh.material.defines, { SOLID_SKIN: 1, CLAY_SKIN: 1 });

@@ -35,13 +35,17 @@ import { Guide } from "./view/guide";
 import { Hud } from "./view/hud";
 import { Show } from "./view/show";
 import { Stage, type Country } from "./view/stage";
+import { openPack } from "./baked";
+import { fetchModels } from "./modelPack";
 import { prepareShaders, uploadLate } from "./view/warmup";
 import { seasonOf } from "./season";
 import { nextBoss } from "./bestiary";
 import { isBossWave } from "./waves";
 import { type Landing, nextWorldSeed, returnSite } from "./worldSeed";
 
-await paintLoadingProgress(32);
+const models = await fetchModels();
+if (models) await openPack(models);
+await paintLoadingProgress(50);
 const el = (id: string) => document.getElementById(id)!;
 const page = el("game"), canvas = el("field") as HTMLCanvasElement;
 
@@ -60,7 +64,7 @@ let mode: Mode = "ready";
 
 const stage = new Stage(canvas, seed), { sound } = stage;
 await stage.load();
-await paintLoadingProgress(46);
+await paintLoadingProgress(54);
 // The game on this machine alone. A room's game has copies of its own.
 const home = new Game().enter();
 let session: Session;
@@ -545,6 +549,8 @@ async function prepare() {
     frame(last = performance.now());
     ui("ready");
   }
+  // The first whole picture belongs to the loading screen too.
+  await stage.resolve.pace.drawn();
   stage.renderer.setAnimationLoop(frame);
   // A page that reloads in the middle of a game goes straight back to it.
   if (coop() && party.interrupted) rejoin();

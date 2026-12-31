@@ -33,6 +33,21 @@ export function reveal(root: T.Object3D): () => void {
   return () => { for (const step of undo.reverse()) step(); };
 }
 
+// Everything under this object that is drawn, and a way to draw only a few of
+// it. What stands above them, and the lights, stay as they are.
+export function castOf(root: T.Object3D) {
+  const cast: T.Object3D[] = [], masks: number[] = [];
+  root.traverse(object => { if ((object as Partial<T.Mesh>).geometry) { cast.push(object); masks.push(object.layers.mask); } });
+  return {
+    cast,
+    only(few: readonly T.Object3D[]) {
+      const shown = new Set(few);
+      cast.forEach((object, i) => { object.layers.mask = shown.has(object) ? masks[i] : 0; });
+    },
+    all() { cast.forEach((object, i) => { object.layers.mask = masks[i]; }); },
+  };
+}
+
 // A bare stage with the light and air of the real one. Three builds another
 // program for another number of lights, so an unlit draw prepares nothing.
 export function understudy(scene: T.Scene) {

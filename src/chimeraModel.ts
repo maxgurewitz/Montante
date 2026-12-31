@@ -1,4 +1,5 @@
 import * as T from "three";
+import { baked } from "./baked";
 import { orbitalSculpt } from "./chimeraEyes";
 import { serpentSections } from "./chimeraDynamics";
 import { ramHeadGeometry, ramNeckGeometry } from "./chimeraRam";
@@ -86,12 +87,15 @@ class Sculpt {
 }
 
 export type ChimeraStudy = ReturnType<typeof studyGeometry>;
-function studyGeometry(row:0|2|3) {
-  const study = studies[row === 0 ? "lion" : row === 2 ? "serpent" : "torso"];
-  const [w,h,d] = study.size;
+// How a study of the plate is laid over its part.
+export function studyLayout(row:0|2|3): SculptLayout {
+  const study = studies[row === 0 ? "lion" : row === 2 ? "serpent" : "torso"], [w,h,d] = study.size;
   const local = new T.Matrix4().makeScale(-w,-h,d);
   local.setPosition(w/2,h/2,-d/2);
-  const layout: SculptLayout = { study, row, local, boss: true, form: 5, part: row === 3 ? "spine" : "head", start: 0, end: 1 };
+  return { study, row, local, boss: true, form: 5, part: row === 3 ? "spine" : "head", start: 0, end: 1 };
+}
+function studyGeometry(row:0|2|3) {
+  const layout = studyLayout(row), [w,h,d] = layout.study.size;
   const skull: Splat[] = [], mandible: Splat[] = [];
   for (const sample of sculptSamples(layout)) {
     const [x,y,z] = sample.p;
@@ -111,7 +115,7 @@ function studyGeometry(row:0|2|3) {
   // The lower jaw is modelled around the middle of the skull too, so its skin
   // hangs back from this hinge by as much.
   const hinge = v(0,-h*.16,-d*.04);
-  return { layout, pieces, hinge, jaw:mandible.length ? splatGeometry(mandible) : undefined };
+  return { row, pieces, hinge, jaw:mandible.length ? splatGeometry(mandible) : undefined };
 }
 
 function buildModel() {
@@ -140,5 +144,5 @@ function buildModel() {
 // and corpse physics belong to each rig and never write to these attributes.
 let model:ReturnType<typeof buildModel> | undefined;
 export function chimeraModel() {
-  return model ??= buildModel();
+  return model ??= baked("chimera", buildModel);
 }

@@ -1,11 +1,10 @@
 import { rewardWords } from "./fairyScript";
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
-import { berserkerArmband, buildSwordPoint, galeGlove } from "./heroSurface";
 import { graftSections, pointCenter, swordPoint } from "./greatsword";
 import { type GiftId, giftIds, giftZ, hatchZ, type KeeperVisit, liftHeight, liftRadius, liftRoof, liftSelectable, liftStartsAt,
   liftTremble, liftWaiting, nearEdgeZ, offerReadyAt, packing, unpacking } from "./keeperVisit";
-import { cloud } from "./splats";
+import { bakedArmband, bakedGlove, bakedPoint } from "./giftModels";
 import { displayAmethyst } from "./swordAmethyst";
 import { pistolOnCloth } from "./wheellockModel";
 import { displayCinderBombs } from "./cinderBombs";
@@ -24,7 +23,7 @@ function displayBoots(){
   return pair;
 }
 function displaySwordPoint(){
-  const group=new T.Group(), point=cloud(buildSwordPoint());
+  const group=new T.Group(), point=bakedPoint();
   (point.material as T.ShaderMaterial).defines.GRAFTED_POINT=1;
   point.rotation.x=-Math.PI/2;
   point.position.z=pointCenter;
@@ -34,7 +33,7 @@ function displaySwordPoint(){
 function displayGaleGloves(){
   const pair=new T.Group();
   for(const side of [-1,1]){
-    const glove=cloud(galeGlove(side));
+    const glove=bakedGlove(side);
     glove.rotation.order="YXZ";
     glove.rotation.set(Math.PI/2,side*.22,0);
     glove.position.set(side*.105,.022,.23);
@@ -45,7 +44,7 @@ function displayGaleGloves(){
 function displayBerserkerArmbands(){
   const pair=new T.Group();
   for(const side of [-1,1]){
-    const band=cloud(berserkerArmband(side));
+    const band=bakedArmband(side);
     band.rotation.y=side*.38;
     band.position.set(side*.115,.134,side*.024);
     pair.add(band);

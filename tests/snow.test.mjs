@@ -112,10 +112,10 @@ test("every land has broad regions of light, steady and heavy snow, laid out by 
 test("an oak's shadow tells its leaves from its wood, and a blow in winter brings down snow", async () => {
   const { growTree } = await server.ssrLoadModule("/src/trees.ts"), { FallingLeaves } = await server.ssrLoadModule("/src/treeCanopy.ts");
   const { winter } = await server.ssrLoadModule("/src/season.ts"), { Vector3 } = await server.ssrLoadModule("three");
-  const { shadowSamples, material } = growTree(305, new Vector3());
-  const leafy = shadowSamples.filter(s => s.rough < .8);
-  assert.ok(leafy.length > 500 && leafy.length < shadowSamples.length);
-  assert.ok(leafy.every(s => s.s[2] === .06));
+  const { shadow: { attributes: { finish, radii } }, material } = growTree(305, new Vector3());
+  const leafy = Array.from({ length: finish.count }, (_, i) => i).filter(i => finish.getY(i) < .8);
+  assert.ok(leafy.length > 500 && leafy.length < finish.count);
+  assert.ok(leafy.every(i => Math.abs(radii.getZ(i) - .06) < .001));
   const falling = new FallingLeaves(0).mesh.material.uniforms;
   assert.equal(material.uniforms.snowCover, winter.cover);
   assert.equal(material.uniforms.snowPowder.value, 0);

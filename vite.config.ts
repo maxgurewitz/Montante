@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { defineConfig, normalizePath } from "vite";
 import { cyclopsScript } from "./src/cyclopsScript";
 import { fairyScript } from "./src/fairyScript";
 import { grizzlyScript } from "./src/grizzlyScript";
 import { bakeVoice } from "./tools/bake_fairy_voice.mjs";
+import { modelPath } from "./tools/model_path.mjs";
 
 const speeches = new Map<string, readonly [name: string, script: ReadonlyMap<string, string>]>([
   ["virtual:fairy-speech", ["fairy", fairyScript]], ["virtual:cyclops-speech", ["cyclops", cyclopsScript]],
@@ -20,6 +22,14 @@ const edition = () => {
   for (const name of files) hash.update(name).update(readFileSync(src + name));
   return hash.digest().readUInt32BE();
 };
+// A build bakes the models if nobody has yet. The dev server takes a file that
+// matches the sources, and otherwise the page carves its models itself.
+let building = false;
+const modelFile = () => {
+  const root = import.meta.dirname, path = modelPath(root);
+  if (building && !existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_models.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
+  return existsSync(path) ? path : undefined;
+};
 const transport = process.env.VITE_ROOMS_TRANSPORT;
 if (transport && !["webtransport", "websocket"].includes(transport)) throw Error(`VITE_ROOMS_TRANSPORT is webtransport or websocket, not ${transport}`);
 export default defineConfig({
@@ -27,6 +37,17 @@ export default defineConfig({
   esbuild: { supported },
   optimizeDeps: { esbuildOptions: { supported } },
   plugins: [{
+    name: "bake-models",
+    configResolved({ command }) { building = command === "build"; },
+    resolveId(source) { if (source === "virtual:models") return "\0" + source; },
+    load(source) {
+      if (source !== "\0virtual:models") return;
+      const path = modelFile();
+      return path ? `import url from ${JSON.stringify(normalizePath(path) + "?url")};
+        export { url };
+        export const size = ${statSync(path).size};` : "export const url = undefined, size = 0;";
+    },
+  }, {
     name: "bake-speech",
     resolveId(source) { if (speeches.has(source)) return "\0" + source; },
     load(source) {

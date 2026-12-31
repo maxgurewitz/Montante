@@ -7,8 +7,9 @@ import { Sculpt, type TubeRing } from "./enemySurface";
 import { forearmRoll } from "./cyclopsPosture";
 import { prepareSkinCells } from "./skinCells";
 import { skinOf } from "./skeleton";
+import { baked } from "./baked";
 import { SkinJoints, skinSurfaces, slotOf } from "./solidSkin";
-import { cloud, splatGeometry, splatMesh, type Splat } from "./splats";
+import { cloudShape, splatGeometry, splatMesh, type Splat } from "./splats";
 
 // What the Mistaken Cyclops looks like, in metres. He faces +Z, his left is +X,
 // and every limb hangs down from its joint. cyclopsBody.ts has the shape of his
@@ -313,6 +314,26 @@ function template(name:CyclopsPart,side:number) {
   const key=keyOf(name,side);
   const known=templates.get(key);
   if(known)return known;
+  const {skin,hide,extra,shadow}=baked("cyclops/"+key,()=>carve(name,side,key));
+  prepareSkinCells(skin);
+  const loose=extra ? splatPart(name,key,extra) : undefined;
+  let node=loose;
+  if(hide) {
+    prepareSkinCells(hide);
+    node=splatMesh(hide,true);
+    const material=node.material as T.ShaderMaterial;
+    if(name==="head"||name==="jaw"||name==="neck")material.side=T.DoubleSide;
+    Object.assign(material.defines,{CYCLOPS_HIDE:1,SOLID_SKIN:1,...name.startsWith("trunk") && {CYCLOPS_TRUNK:1}});
+    material.transparent=false;
+    if(loose)node.add(loose);
+    node.userData.shadow=shadow;
+  }
+  node!.name="cyclops-"+key;
+  const made={skin,node:node!};
+  templates.set(key,made);
+  return made;
+}
+function carve(name:CyclopsPart,side:number,key:string) {
   const sculpt=new Carving();
   shapes[name]?.(sculpt);
   // The other side is a mirror image. Reflect the samples and not the mesh.
@@ -323,34 +344,21 @@ function template(name:CyclopsPart,side:number) {
   }
   const loose=sculpt.splats.slice(), hide=skinSurfaces(pigment).get(key);
   if(hide)fleshOf(sculpt,key);
-  const {splats}=sculpt, skin=splatGeometry(splats);
-  prepareSkinCells(skin);
-  const extra=loose.length ? splatPart(name,key,loose) : undefined;
-  let node=extra;
-  if(hide) {
-    prepareSkinCells(hide);
-    node=splatMesh(hide,true);
-    const material=node.material as T.ShaderMaterial;
-    if(name==="head"||name==="jaw"||name==="neck")material.side=T.DoubleSide;
-    Object.assign(material.defines,{CYCLOPS_HIDE:1,SOLID_SKIN:1,...name.startsWith("trunk") && {CYCLOPS_TRUNK:1}});
-    material.transparent=false;
-    if(extra)node.add(extra);
-    // His shadow needs far fewer of them.
-    const thin=8, wide=Math.sqrt(thin)*1.05;
-    node.userData.shadow=splatGeometry([...loose,...splats.slice(loose.length).filter((_,i)=>i%thin===0).map(s=>({...s,s:[s.s[0]*wide,s.s[1]*wide,s.s[2]*wide] as Point}))]);
-  }
-  node!.name="cyclops-"+key;
-  const made={skin,node:node!};
-  templates.set(key,made);
-  return made;
+  const {splats}=sculpt;
+  // His shadow needs far fewer of them.
+  const thin=8, wide=Math.sqrt(thin)*1.05;
+  return {
+    skin:splatGeometry(splats), hide, extra:loose.length ? splatShape(key,loose) : undefined,
+    shadow:hide && splatGeometry([...loose,...splats.slice(loose.length).filter((_,i)=>i%thin===0).map(s=>({...s,s:[s.s[0]*wide,s.s[1]*wide,s.s[2]*wide] as Point}))]),
+  };
 }
 // Whatever is not hide: cloth, horn, his eye, and what is inside him.
-function splatPart(name:CyclopsPart,key:string,splats:Hide[]) {
-  const mesh=cloud(splats,false,true);
+function splatShape(key:string,splats:Hide[]) {
+  const geometry=cloudShape(splats);
   // Where each sample was on him before he moved, and which other joint pulls it.
   const at=bindOf(key), spot=new T.Vector3(), undo=new T.Quaternion(), turned=new T.Quaternion();
   const add=(name:string,size:number,value:(s:Hide)=>readonly number[])=>
-    mesh.geometry.setAttribute(name,new T.InstancedBufferAttribute(Float32Array.from(splats.flatMap(s=>value(s) as number[])),size));
+    geometry.setAttribute(name,new T.InstancedBufferAttribute(Float32Array.from(splats.flatMap(s=>value(s) as number[])),size));
   add("hideAt",4,({hide,p})=>hide ?? (at ? [...spot.fromArray(p).applyQuaternion(at.turn).add(at.at).toArray(),1] : [p[0]+3.7*key.length,p[1],p[2],1]));
   // How fast that pull changes across the sample, along either side of it.
   add("jointFollow",4,({follow,q})=>{
@@ -360,7 +368,10 @@ function splatPart(name:CyclopsPart,key:string,splats:Hide[]) {
     spot.set(...follow.slope).applyQuaternion(undo);
     return [follow.slot,follow.weight,spot.x,spot.y];
   });
-  const {defines}=mesh.material as T.ShaderMaterial;
+  return geometry;
+}
+function splatPart(name:CyclopsPart,key:string,geometry:T.BufferGeometry) {
+  const mesh=splatMesh(geometry,true), {defines}=mesh.material;
   defines.CYCLOPS_HIDE=1;
   mesh.name="cyclops-"+key;
   if(name==="eye")defines.CYCLOPS_EYE=1;

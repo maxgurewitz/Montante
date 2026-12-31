@@ -19,10 +19,11 @@ import type { Stage } from "./stage";
 // Build every shader that a run can ask for while the title is loading, and
 // draw each of them once, so that no first cut, shot or fall has to wait.
 export async function prepareShaders(stage: Stage, show: Show) {
-  const { renderer, scene, camera, impacts, resolve, atmosphere, shadows, trees, ponds } = stage, { mine, field, remains, lifts } = show;
+  const { renderer, scene, camera, impacts, resolve, resolve: { pace }, atmosphere, shadows, trees, ponds } = stage, { mine, field, remains, lifts } = show;
   await paintLoadingProgress(60);
   const thaw = stage.rehearseWinter();
   mine.kit.rehearse();
+  await pace.breathe();
   const wake = new AirWake([0, 1]);
   const programs: Promise<unknown>[] = [
     impacts.prepareBattlefield(mine.figure, trees, ...remains.meshes, ...remains.store.stock()),
@@ -44,46 +45,53 @@ export async function prepareShaders(stage: Stage, show: Show) {
     previews.push(fig);
     surfaces.push(...creatureSurfaces(fig.bones));
     skins.push(...fig.bones.map(({ node }) => node.children[0] as Mesh));
-    await paintLoadingProgress(60 + Math.round(8 * (form + 1) / bestiary.length));
+    loadingProgress(60 + 4 * (form + 1) / bestiary.length);
+    await pace.breathe();
   }
   // The rules' own skeletons share the shapes that were just built.
-  for (const _ of buildRigs());
+  for (const _ of buildRigs()) await pace.breathe();
   const actors = [lion.root, elder.root, giant.root, bear.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
   programs.push(resolve.prepare(scene, scene, camera), resolve.prepare(group, scene, camera),
     impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
     shadows.prepareCreatures(renderer, mine.kit.hound ? [mine.kit.hound.model.mesh] : [], false));
-  group.remove(...actors);
   let prepared = 0;
   await Promise.all(programs.map(async task => {
     await task;
     prepared++;
-    loadingProgress(68 + Math.round(8 * prepared / programs.length));
+    loadingProgress(64 + 8 * prepared / programs.length);
   }));
+  group.remove(...actors);
   // Three defers link diagnostics and uniform lookups until first use, even
   // after compileAsync resolves. Pay that driver cost before the hit frame.
-  const inspect = () => { for (const program of renderer.info.programs ?? []) program.getUniforms(); };
-  inspect();
+  const inspect = async () => {
+    // The first question waits for all that is still being linked.
+    await pace.drawn();
+    for (const program of [...renderer.info.programs ?? []]) {
+      program.getUniforms();
+      await pace.breathe();
+    }
+  };
+  await inspect();
   // Bring the buffers of every surface along, near and far.
   const bodies = [...new Set(surfaces.map(({ geometry }) => geometry))].map(geometry => {
     const { material } = surfaces.find(surface => surface.geometry === geometry)!;
     return new Mesh(geometry, material);
   });
-  for (const done of impacts.rehearse(...actors, ...bodies, ...remains.store.stockSkins(skins))) await paintLoadingProgress(76 + Math.round(8 * done));
-  shadows.rehearse(renderer);
+  await impacts.rehearse([...actors, ...bodies, ...remains.store.stockSkins(skins)], done => loadingProgress(72 + 8 * done));
+  await shadows.rehearse(renderer, pace, done => loadingProgress(80 + 3 * done));
   // His creases must be there when he is first seen. In a run that is a long
   // time from now, so nobody waits for them.
   const creases = hideReady.then(() => renderer.initTexture(hideTexture()!));
   if (boss instanceof Cyclops) await Promise.race([creases, new Promise(done => setTimeout(done, 15000))]);
   ponds?.rehearse(renderer, camera);
   resolve.rehearseWake(wake, camera);
-  await paintLoadingProgress(88);
+  await pace.drawn();
   // The lift adds a spotlight, which also changes the world materials' programs.
-  await lifts.rehearse(async () => {
+  await lifts.rehearse(async part => {
     await resolve.prepare(scene, scene, camera);
-    inspect();
-    resolve.rehearse(scene, camera);
+    await inspect();
+    await resolve.rehearse(scene, camera, done => loadingProgress(83 + 6 * (part + done)));
   });
-  await paintLoadingProgress(94);
   // The previews die as they would in a run, so that the first blow finds the
   // code and the shadows of a falling body as warm as everything else.
   // One at a time, so that they share the parts that have just been drawn.
@@ -92,9 +100,12 @@ export async function prepareShaders(stage: Stage, show: Show) {
     for (let i = 0; i < 30; i++) body.update(1 / 60);
     shadows.update(renderer, mine.figure, show.others, lion, [body]);
     body.dispose();
+    loadingProgress(95 + 4 * (previews.indexOf(fig) + 1) / previews.length);
+    await pace.drawn();
   }
   shadows.update(renderer, mine.figure, show.others, lion);
   thaw();
+  await pace.drawn();
 }
 // A level cut through the chest that nobody sees or hears.
 function cutDown(fig: Figure, store: CorpseStore) {

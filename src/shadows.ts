@@ -4,6 +4,7 @@ import { cloudUniforms, shadowProjection } from "./cloudLight";
 import type { TreeSlot } from "./trees";
 import * as THREE from "three";
 import type { DeathFX, Figure } from "./figures";
+import type { Pace } from "./pace";
 import { reveal } from "./rehearsal";
 import { splatVertexShader } from "./splats";
 
@@ -105,13 +106,13 @@ export class FigureShadows {
   }
 
   // Cast each of them once, now that their programs are linked.
-  rehearse(renderer: THREE.WebGLRenderer) {
-    const staging=new THREE.Scene(), previous=renderer.getRenderTarget();
-    if (this.unseen.length) staging.add(...this.unseen);
-    const hide=reveal(staging);
-    renderer.setRenderTarget(this.mask);
-    try { renderer.render(staging,this.identityView); }
-    finally { hide(); renderer.setRenderTarget(previous); }
+  async rehearse(renderer: THREE.WebGLRenderer, pace: Pace, progress: (done: number) => void) {
+    for await (const few of pace.share(this.unseen,progress)) {
+      const staging=new THREE.Scene().add(...few), previous=renderer.getRenderTarget(), hide=reveal(staging);
+      renderer.setRenderTarget(this.mask);
+      try { renderer.render(staging,this.identityView); }
+      finally { hide(); staging.clear(); renderer.setRenderTarget(previous); }
+    }
     // The programs stay, but not whatever belonged to the models.
     for (const {material} of this.unseen) (material as THREE.ShaderMaterial).uniforms=this.uniforms;
     this.unseen.length=0;
