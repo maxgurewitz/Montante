@@ -22,7 +22,7 @@ interface Body {
 export const folkBuild: Record<number, Body> = {
   [ramFolk]: { shoulder: .262, pelvis: .118, chest: .86, neck: 1.04, nose: -.13, arm: .46, fore: .49, thigh: .66, shin: .60 },
   [wolfFolk]: { shoulder: .402, pelvis: .152, chest: .86, neck: 1.04, nose: -.16, arm: .56, fore: .56, thigh: .72, shin: .60 },
-  [hyenaFolk]: { shoulder: .305, pelvis: .138, chest: .80, neck: 1.00, nose: -.15, arm: .42, fore: .49, thigh: .46, shin: .41 },
+  [hyenaFolk]: { shoulder: .345, pelvis: .138, chest: .80, neck: 1.00, nose: -.15, arm: .42, fore: .49, thigh: .46, shin: .41 },
   [crocForm]: { shoulder: .150, pelvis: .125, chest: .22, neck: .34, nose: 0, arm: .23, fore: .25, thigh: .42, shin: .39 },
   [apeFolk]: { shoulder: .208, pelvis: .112, chest: .56, neck: .655, nose: -.095, arm: .34, fore: .35, thigh: .36, shin: .31 },
 };
@@ -401,7 +401,7 @@ export const eyeballs = ({ place: [x, y, z], normal, radius: r }: Gaze): Splat[]
 // ---- Bodies
 interface Trunk { deep: number; wide: number; waist: number; ribs: number; meat: number; cords: number; belly: number; neckWide: number }
 const trunks: Record<number, Trunk> = {
-  [hyenaFolk]: { deep: .192, wide: .206, waist: .164, ribs: .0110, meat: .56, cords: 1, belly: -.05, neckWide: .108 },
+  [hyenaFolk]: { deep: .198, wide: .226, waist: .202, ribs: .0110, meat: .56, cords: 1, belly: -.05, neckWide: .108 },
   [ramFolk]: { deep: .165, wide: .196, waist: .138, ribs: .0080, meat: .52, cords: 1, belly: -.03, neckWide: .092 },
   [wolfFolk]: { deep: .205, wide: .262, waist: .196, ribs: .0030, meat: 1.15, cords: .35, belly: 0, neckWide: .125 },
   [crocForm]: { deep: .15, wide: .15, waist: .1, ribs: 0, meat: .62, cords: 1, belly: 0, neckWide: .06 },
@@ -440,6 +440,10 @@ function torso(form: number) {
     .add(muscle([[.014, top - .035, -t.deep * .74], [.036, top + .07, nz * .5 - t.neckWide * .72], [.048, ny + .04, nz - .010]], [.009, .014 + .006 * m, .013]), .020);
   // The caps of the shoulders, so that the arm grows out of the trunk.
   const f = haunch[form] ?? fullness[form] ?? 0; if (f) clay.add(egg([w * .90, top - .012, .004], [.088 * f, .080 * f, .078 * f]), .05);
+  // The hyena's are heaped as high as its hump: a thick cap over each joint, and
+  // the slope that ties it to the neck.
+  if (form === hyenaFolk) clay.add(egg([w * .92, top + .020, .010], [.142, .128, .134], 0, .25), .05)
+    .add(muscle([[.075, ny - .04, .010], [w * .55, top + .100, .060], [w * .92, top + .055, .020]], [.055, .078, .064]), .05);
   // The chest, in three bundles that come together under the arm.
   const px = w * .82, py = top * .86, pz = -.045;
   if (form !== apeFolk) for (const [y, z, r] of [[.93, .70, .7], [.84, .82, 1], [.74, .86, .85]]) clay.add(muscle([[.020, top * y, -t.deep * z], [w * .42, top * (y * .72 + .235), -t.deep * (.74 + .06 * m)], [px, py, pz]], [.012 + .010 * m, (.020 + .036 * m * (f ? .66 : 1)) * r, .015 + .016 * m], .62), k);
@@ -565,9 +569,10 @@ function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot",
   const b = folkBuild[form], t = trunks[form], s = folkSkin[form], m = t.meat, ape = form === apeFolk, croc = form === crocForm, wolf = form === wolfFolk || croc, ram = form === ramFolk, clay = new Clay(), nails = new Clay(), add = (l: Parameters<Clay["add"]>[0], k = .03) => clay.add(l, k, false);
   const bulk = part === "shin" && croc ? .92 : part === "thigh" ? haunch[form] ?? fullness[form] ?? 0 : fullness[form] ?? 0, fleshed = bulk > 0, cut = form === ramFolk ? part === "thigh" ? .062 : .022 : ape ? .060 : .030;
   const flesh = (which: "arm" | "forearm" | "thigh" | "shin", L: number, end = 1) => {
-    // A haunch is full at the hip and lean at the knee.
-    const full = (y: number) => which === "thigh" && haunch[form] ? bulk + (.90 - bulk) * step(y, .28, .95) : bulk;
-    for (const m of muscles[which].map(curved)) clay.add(strand(m.map(([x, y, z]): V3 => [side * (which === "arm" ? .04 * y + (x - .04 * y) * bulk : x * full(y)), -L * min(y, end > 0 && y > .85 && which === "forearm" ? end : y), z * full(y)]), m.map(p => p[3] * full(p[1]))), cut, false);
+    // A haunch is full at the hip and lean at the knee, and a hyena's arm is heavy
+    // at the shoulder.
+    const full = (y: number) => which === "arm" && form === hyenaFolk ? bulk + .48 * (1 - step(y, .22, .85)) : which === "thigh" && haunch[form] ? bulk + (.90 - bulk) * step(y, .28, .95) : bulk;
+    for (const m of muscles[which].map(curved)) clay.add(strand(m.map(([x, y, z]): V3 => [side * (which === "arm" ? .04 * y + (x - .04 * y) * full(y) : x * full(y)), -L * min(y, end > 0 && y > .85 && which === "forearm" ? end : y), z * full(y)]), m.map(p => p[3] * full(p[1]))), cut, false);
   };
   let from: V3, to: V3, grain = .0115;
   const nail = ram ? 0x2b211b : wolf ? 0x17130f : ape ? 0x8a6a58 : 0x4a3826;
