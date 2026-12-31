@@ -41,14 +41,11 @@ export interface Subject {
   covered?: { below: number; beside: number };
 }
 
-const closeFrame = { height: 4.2, back: 4.2, aim: .9, lead: 1.2 };
 // One player's view of the game. The rules only hear where it looks.
 export class Cameraman implements Eyes {
   yaw = 0;
   // The pistol is checked against a row of targets that has to fit the picture.
   range = false;
-  // Near enough to see each head of the grass that is cut.
-  close = false;
   private sprint = 0;
   // 1 while a boss or the keeper is in the frame as well.
   private duel = 0;
@@ -165,7 +162,7 @@ export class Cameraman implements Eyes {
       this.tremble();
       return;
     }
-    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.close ? closeFrame : gameplayFrame;
+    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = gameplayFrame;
     const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
     // Move the pair to the middle of what the choices leave of the picture.
     if (subject.covered) {

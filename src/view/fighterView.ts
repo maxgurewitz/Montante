@@ -479,7 +479,7 @@ export class FighterView {
   blade(heel: T.Vector3, tip: T.Vector3, nextHeel: T.Vector3, nextTip: T.Vector3, spin: number, dt: number) {
     const { stage: { meadow, ponds, snow, sound }, clock } = this;
     if (meadow?.root.visible) {
-      const severed = meadow.grid.cut(heel, tip, nextHeel, nextTip, clock, this.stage.newHeads && meadow.heads ? meadow : meadow.chaff);
+      const severed = meadow.grid.cut(heel, tip, nextHeel, nextTip, clock, meadow.heads);
       if (severed && clock >= this.nextRustle) {
         sound.cutGrass(nextTip, severed);
         this.nextRustle = clock + .17;

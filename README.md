@@ -244,8 +244,6 @@ Under a landing or a slam the shock runs outward through tall and short grass, w
 
 Choose **The four seasons** to look at any part of the year without playing up to it. **Season** switches between spring, summer, autumn and winter. **Next season** goes on through the year in its order, so winter comes only after autumn and goes into spring. Each change spreads from where you stand and takes 20 seconds. It crosses the land that the camera shows at a pace that turns about as much of the picture every second. The slider beside the button holds it at any moment. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
 
-Choose [**Cut grass heads**](https://maxgurewitz.github.io/Montante/qa/?fixture=cut-grass) to mow the long grass. **New cut heads** switches between the heads on trial and those of the game, and **Closer** brings the camera down to them.
-
 Choose [**Music of the seasons**](https://maxgurewitz.github.io/Montante/qa/?fixture=season-music) to hear four wave themes for each season. The upper buttons turn the land to a season and the lower ones pick its wave; press the lit wave for silence. A theme repeats unless **Play all four** is ticked, which goes on to the next wave. Drag **Position** to jump. The **Music** volume applies. **Enemies** starts wave two over the music. In the game, each wave plays the theme of its season.
 
 Choose [**Music of the bosses**](https://maxgurewitz.github.io/Montante/qa/?fixture=boss-music) to hear the theme that each boss has in the game. **Fight the boss** sends the one whose theme is lit.

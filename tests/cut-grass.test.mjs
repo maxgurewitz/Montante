@@ -25,7 +25,8 @@ test("a head keeps the stalk it came from, and all of them are gone in the end",
   heads.add(head, 5);
   heads.add({ ...head, flower: new Color(.2, .3, .9) }, 5);
   assert.deepEqual([born.getX(0), born.getY(0), born.getW(0), plant.getY(0)], [2, -3, 5, 4]);
-  assert.deepEqual([bloom.getW(0), bloom.getW(1)], [0, 1]);
+  heads.add({ ...head, bare: true }, 5);
+  assert.deepEqual([bloom.getW(0), bloom.getW(1), bloom.getW(2)], [0, 1, -1]);
   heads.update(5.1);
   assert.ok(heads.mesh.visible);
   heads.update(16);

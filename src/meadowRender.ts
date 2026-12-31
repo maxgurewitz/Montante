@@ -139,10 +139,8 @@ uniform sampler2D silk;
 varying vec2 tex;
 varying vec3 light;
 varying float remaining;
-#ifdef ROOTED
 varying vec4 splash;
 varying vec3 irradiance;
-#endif
 void main(){
   if(remaining<0.)discard;
   vec3 rgb=light;
@@ -164,7 +162,6 @@ void main(){
     fibres=(.34+.82*fiber.r)*(.54+.52*fiber.a)*(.64+.55*tex.y);
     rgb*=fibres;
   }
-#ifdef ROOTED
   if(splash.x!=0.){
     // Coordinates live on the plant, so drops travel with the bent ear.
     // Each splash has a broken edge, a tapering run and smaller flecks.
@@ -184,7 +181,6 @@ void main(){
     float glint=wet*pow(max(0.,1.-abs(edge+.14)*9.),3.)*.16;
     rgb=mix(rgb,irradiance*(ink*(.31+.7*fibres)+glint),coverage);
   }
-#endif
   gl_FragColor=vec4(rgb,1.);
   #include <fog_fragment>
 }`;
@@ -194,7 +190,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
   canopyLight.minFilter=canopyLight.magFilter=T.LinearFilter;
   canopyLight.needsUpdate=true;
   return new T.ShaderMaterial({
-    defines:{ROOTED:1,SHORT_END:meadowRange.shortLeaves.toFixed(1),
+    defines:{SHORT_END:meadowRange.shortLeaves.toFixed(1),
       LEAF_END:meadowRange.tallLeaf.toFixed(1),FIELD_END:meadowRange.horizon.toFixed(1)},
     fog:true,
     side:T.DoubleSide,
@@ -317,61 +313,4 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     }`,
     fragmentShader,
   });
-}
-
-// Recycle the same slots for flying seed heads and thin blade fragments.
-// Ballistic motion is evaluated on the GPU and never enters the physics world.
-export class Chaff {
-  private readonly origin=new T.InstancedBufferAttribute(new Float32Array(224*4),4).setUsage(T.DynamicDrawUsage);
-  private readonly travel=new T.InstancedBufferAttribute(new Float32Array(224*4),4).setUsage(T.DynamicDrawUsage);
-  // The color of a flower spike, and whether it is one.
-  private readonly tint=new T.InstancedBufferAttribute(new Float32Array(224*4),4).setUsage(T.DynamicDrawUsage);
-  private next=0;
-  private expires=0;
-  readonly mesh:T.Mesh<T.InstancedBufferGeometry,T.ShaderMaterial>;
-
-  constructor(field:T.ShaderMaterial){
-    const geo=new T.InstancedBufferGeometry();
-    geo.setIndex([0,1,2,2,1,3]);
-    geo.setAttribute("position",new T.Float32BufferAttribute([-1,0,0,1,0,0,-1,1,0,1,1,0],3));
-    geo.setAttribute("origin",this.origin);geo.setAttribute("travel",this.travel);geo.setAttribute("tint",this.tint);
-    geo.instanceCount=0;
-    this.mesh=new T.Mesh(geo,new T.ShaderMaterial({
-      side:T.DoubleSide,uniforms:field.uniforms,fragmentShader,
-      vertexShader:daylightShader+/*glsl*/`
-      attribute vec4 origin,travel,tint;
-      uniform float time;
-      varying vec2 tex;
-      varying vec3 light;
-      varying float remaining;
-      void main(){
-        float age=time-origin.w;
-        float t=clamp(age,0.,1.);
-        float a=travel.w+6.*sin(travel.w)*t;
-        vec3 p=origin.xyz+travel.xyz*t*(1.-.38*t)+vec3(.69*t*t,-5.4*t*t,0.);
-        bool ear=travel.w>0.;
-        float width=ear?.065+.030*tint.a:.013;
-        tex=ear?vec2(.5+.5*position.x+2.*tint.a,position.y):vec2(-1.);
-        remaining=min(1.-age,p.y);
-        vec4 pos=viewMatrix*vec4(p,1.);
-        pos.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*vec2(position.x*width,(position.y-.5)*.29);
-        light=(ear?mix(vec3(.65,.54,.34),tint.rgb,tint.a):vec3(.25,.21,.065))*(daylight.ambient+.68*daylight.direct);
-        gl_Position=projectionMatrix*pos;
-      }`,
-    }));
-    this.mesh.frustumCulled=false;
-    this.mesh.visible=false;
-  }
-
-  emit(x:number,y:number,z:number,vx:number,vz:number,time:number,ear:boolean,flower?:T.Color){
-    const i=this.next;
-    this.next=(i+1)%this.origin.count;
-    this.origin.setXYZW(i,x,y,z,time);
-    this.tint.setXYZW(i,flower?.r ?? 0,flower?.g ?? 0,flower?.b ?? 0,Number(!!flower));
-    this.travel.setXYZW(i,vx+Math.random()*2-1,1+Math.random()*2.2,vz+Math.random()*2-1,(ear?1:-1)*Math.random()*6.28);
-    this.mesh.geometry.instanceCount=Math.max(this.mesh.geometry.instanceCount,i+1);
-    this.expires=time+1;
-    this.origin.needsUpdate=this.travel.needsUpdate=this.tint.needsUpdate=true;
-  }
-  update(time:number){ this.mesh.visible=time<this.expires; }
 }

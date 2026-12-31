@@ -60,8 +60,6 @@ export class Stage {
   readonly sound: GameSound;
   ponds?: InstanceType<PondModule["Ponds"]>;
   meadow?: Meadow;
-  // The heads that are on trial in a fixture.
-  newHeads = false;
   lawn?: Lawn;
   readonly snow: Snow;
   readonly season = new SeasonTurn();
@@ -136,7 +134,7 @@ export class Stage {
         this.meadow = grass ? new Meadow(ground, seed, shadows) : undefined;
         if (this.meadow) scene.add(this.meadow.root);
       }
-      if (this.meadow?.heads) this.meadow.heads.wet = this.ponds?.wet;
+      if (this.meadow) this.meadow.heads.wet = this.ponds?.wet;
       this.dressGrass();
       this.sound.setMeadow(!!this.meadow);
       this.snow.settle(seed, this.ponds?.layout, this.snowfall);

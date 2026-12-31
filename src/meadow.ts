@@ -6,7 +6,7 @@ import { springAt } from "./season";
 import { bentNow, letFall, risen, tallGive } from "./grassFall";
 import { CutHeads } from "./cutGrass";
 import { groundY, type createGround } from "./world";
-import { Chaff, meadowMaterial, meadowRange, stalkGeometry } from "./meadowRender";
+import { meadowMaterial, meadowRange, stalkGeometry } from "./meadowRender";
 import { meadowDensity, noise, stalkHeight } from "./soil";
 import type { Clearing } from "./worldSeed";
 
@@ -136,11 +136,8 @@ class MeadowTile {
   }
 }
 
-// The new heads are only in builds that have fixtures.
-const trial=import.meta.env.DEV || import.meta.env.MODE==="qa";
 const tint=new T.Color();
 type Touch=(tile:MeadowTile,i:number,dx:number,dz:number,d2:number)=>void;
-type Clippings=Pick<Chaff,"emit"> & { heads?:Pick<CutHeads,"add"> };
 
 export class MeadowGrid {
   readonly tiles:MeadowTile[]=[];
@@ -338,7 +335,7 @@ export class MeadowGrid {
   // Rasterize each substep of the actual swept steel into the planting grid.
   // Sampling both axes also handles vertical and edge-on blade paths whose
   // projection onto the ground has zero triangle area.
-  cut(a:T.Vector3,b:T.Vector3,c:T.Vector3,d:T.Vector3,now:number,clippings:Clippings){
+  cut(a:T.Vector3,b:T.Vector3,c:T.Vector3,d:T.Vector3,now:number,heads:Pick<CutHeads,"add">){
     if(Math.min(a.y,b.y,c.y,d.y)>1.7)return 0;
     const steps=Math.max(1,Math.ceil(Math.max(a.distanceTo(c),b.distanceTo(d))/.11));
     const samples=Math.max(1,Math.ceil(Math.max(a.distanceTo(b),c.distanceTo(d))/.11));
@@ -358,16 +355,10 @@ export class MeadowGrid {
       if(before>=ear && height<ear){
         const x=plant.getX(i),z=plant.getY(i);
         const spring=this.flowers && springAt(x,z)>.5, flower=spring && tile.bloom.getW(i)>0;
-        // A cut spike drops where it stood.
-        const {heads}=clippings;
-        if(heads && (flower || !spring)){
-          const {pigment}=tile, [bendX,bendZ]=bentNow(track,tile.fall,i,now,tallGive);
-          heads.add({x,z,size:plant.getZ(i),phase:plant.getW(i),gold:pigment.getX(i),at:Math.min(.95,height/plant.getZ(i)),
-            bendX,bendZ,throwX:tx*thrust,throwZ:tz*thrust,flower:flower ? readFlower(tile.bloom,i,tint) : undefined,
-            blood:pigment.getY(i),bloodAt:pigment.getZ(i),bloodSince:pigment.getW(i)},now);
-        }else if(flower)clippings.emit(x,y+groundY,z,tx*thrust*.25,tz*thrust*.25,now,true,readFlower(tile.bloom,i,tint));
-        else if(!spring)clippings.emit(x,y+groundY,z,tx*thrust,tz*thrust,now,true);
-        if(!heads && before-height>.37)clippings.emit(x,y+groundY,z,tx*thrust*.73,tz*thrust*.73,now,false);
+        const {pigment}=tile, [bendX,bendZ]=bentNow(track,tile.fall,i,now,tallGive);
+        heads.add({x,z,size:plant.getZ(i),phase:plant.getW(i),gold:pigment.getX(i),at:Math.min(.95,height/plant.getZ(i)),
+          bendX,bendZ,throwX:tx*thrust,throwZ:tz*thrust,flower:flower ? readFlower(tile.bloom,i,tint) : undefined,bare:spring && !flower,
+          blood:pigment.getY(i),bloodAt:pigment.getZ(i),bloodSince:pigment.getW(i)},now);
         severed++;
       }else if(before<ear && before-height>.035)severed++;
       track.setW(i,height);
@@ -392,8 +383,7 @@ export class MeadowGrid {
 export class Meadow {
   readonly root=new T.Group();
   readonly grid:MeadowGrid;
-  readonly chaff:Chaff;
-  readonly heads?:CutHeads;
+  readonly heads:CutHeads;
   private readonly material:T.ShaderMaterial;
   private readonly view=new T.Frustum();
   private readonly projection=new T.Matrix4();
@@ -403,12 +393,8 @@ export class Meadow {
     this.grid=new MeadowGrid(seed,site);
     this.root.name="Silver grass";
     this.root.position.y=groundY;
-    this.chaff=new Chaff(this.material);
-    this.root.add(this.chaff.mesh);
-    if(trial){
-      this.heads=new CutHeads(this.material);
-      this.root.add(this.heads.mesh);
-    }
+    this.heads=new CutHeads(this.material);
+    this.root.add(this.heads.mesh);
   }
   fadeBlood(amount:number) {
     const opacity=this.material.uniforms.stainOpacity;
@@ -426,7 +412,6 @@ export class Meadow {
     }
     opacity.value=1-amount;
   }
-  emit(...clipping:Parameters<Chaff["emit"]>){ this.chaff.emit(...clipping); }
   update(player:T.Vector3,time:number,camera:T.PerspectiveCamera){
     if(!this.root.visible)return;
     camera.updateMatrixWorld();
@@ -435,14 +420,12 @@ export class Meadow {
     this.grid.draw(this.root,this.material,player.x,player.z,this.view);
     this.material.uniforms.focus.value.set(player.x,player.z);
     this.material.uniforms.time.value=time;
-    this.chaff.update(time);
-    this.heads?.update(time);
+    this.heads.update(time);
   }
   dispose(){
     this.root.removeFromParent();
     for(const tile of this.grid.tiles)tile.geometry.dispose();
-    this.heads?.dispose();
-    this.chaff.mesh.geometry.dispose();this.chaff.mesh.material.dispose();
+    this.heads.dispose();
     this.material.uniforms.silk.value.dispose();
     this.material.uniforms.canopyLight.value.dispose();
     this.material.dispose();

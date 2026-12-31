@@ -30,6 +30,8 @@ export interface CutHead {
   throwX: number; throwZ: number;
   // The color of a flower spike.
   flower?: T.Color;
+  // In spring a stalk without one ends in nothing.
+  bare?: boolean;
   // Blood on it: how much, how high up and since when.
   blood: number; bloodAt: number; bloodSince: number;
 }
@@ -75,7 +77,7 @@ const vertexShader = /* glsl */`
   attribute vec4 thrown; // velocity, seconds until it lands
   attribute vec4 plant;  // height of the stalk, phase, ripeness, a random number
   attribute vec4 pressed; // how far it was pressed over, when it goes, its turns in the air
-  attribute vec4 bloom;  // color of a flower spike, and whether it is one
+  attribute vec4 bloom;  // color of a flower spike, and 1 if it is one or -1 if the stalk is bare
   attribute vec4 stain;  // blood load, height on the stalk, arrival, and how high what it lands on stands
   varying vec4 splash;
   varying vec3 irradiance;
@@ -183,6 +185,7 @@ const vertexShader = /* glsl */`
       ear=fibre;
     }
     remaining=part>3.5 ? 5.-age : pressed.z-time;
+    if(bloom.a<0. && ear)remaining=-1.;
 
     // The colors and the light of the stand that it came from.
     vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
@@ -190,7 +193,7 @@ const vertexShader = /* glsl */`
     float sun=cloudSun(p)*(1.-texture2D(figureMask,shadowUV).r*opacity);
     float gold=clamp(plant.z+.19*leafAxis.x,0.,1.);
     vec3 leaf,head;
-    stalkTones(h,phase,size,gold,season,bloom,1.,spike,leaf,head);
+    stalkTones(h,phase,size,gold,season,bloom,yearLook.x,spike,leaf,head);
     vec3 tone=(ear ? head : leaf*1.12)*(.81+.19*leafAxis.y+.18*surge);
     vec3 view=normalize(cameraPosition-p);
     float back2=pow(max(0.,dot(-view,daylight.direction)),3.);
@@ -232,7 +235,7 @@ export class CutHeads {
     this.fields = { born: attribute("born", 4), thrown: attribute("thrown", 4), plant: attribute("plant", 4),
       pressed: attribute("pressed", 4), bloom: attribute("bloom", 4), stain: attribute("stain", 4) };
     this.mesh = new T.Mesh(geometry, new T.ShaderMaterial({
-      name: "Cut grass heads", defines: { ROOTED: 1 }, fog: true, side: T.DoubleSide, uniforms: field.uniforms, fragmentShader,
+      name: "Cut grass heads", fog: true, side: T.DoubleSide, uniforms: field.uniforms, fragmentShader,
       vertexShader: daylightShader + cloudShader + fairyLightShader + gustShader + seasonShader + yearShader + stalkShader + vertexShader,
     }));
     this.mesh.name = "Cut grass heads";
@@ -254,7 +257,7 @@ export class CutHeads {
     plant.setXYZW(i, head.size, head.phase, head.gold, Math.random());
     pressed.setXYZW(i, head.bendX, head.bendZ, now + land + lies.least + lies.more * Math.random(), turns);
     // Its root is kept, as on the stalks.
-    bloom.setXYZW(i, Math.sqrt(flower?.r ?? 0), Math.sqrt(flower?.g ?? 0), Math.sqrt(flower?.b ?? 0), Number(!!flower));
+    bloom.setXYZW(i, Math.sqrt(flower?.r ?? 0), Math.sqrt(flower?.g ?? 0), Math.sqrt(flower?.b ?? 0), flower ? 1 : head.bare ? -1 : 0);
     stain.setXYZW(i, head.blood, head.bloodAt, head.bloodSince, this.wet?.(head.x + vx * far + .3 * land * land, head.z + vz * far) ? waterTop : 0);
     // The one whose turn comes soon starts to go, so that nothing vanishes in sight.
     const old = (i + makeRoom) % most;

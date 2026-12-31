@@ -49,8 +49,6 @@ export class StudyTools {
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly handling = input("handling-new");
-  private readonly newHeads = input("heads-new");
-  private readonly closer = input("heads-close");
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -107,8 +105,6 @@ export class StudyTools {
     };
     this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
     this.handling.onchange = () => { this.handling.blur(); this.tell(); };
-    this.newHeads.onchange = () => { this.newHeads.blur(); this.mow(); };
-    this.closer.onchange = () => { this.closer.blur(); this.mow(); };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
@@ -226,7 +222,7 @@ export class StudyTools {
   // Before a fixture is laid out, everything goes back to how it starts.
   reset(fixture: FixtureId | undefined) {
     // Nobody disturbs the music until they are asked to.
-    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music && !fixtureOf(fixture).mowing;
+    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.scene = fixtureOf(fixture);
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     const { scene } = this;
@@ -241,13 +237,6 @@ export class StudyTools {
     this.applySnow();
     this.stage.syncLighting();
     this.cameraman.range = devFixtures && this.pistol;
-    this.mow();
-  }
-  // The new heads are on trial in their own fixture.
-  private mow() {
-    if (!devFixtures) return;
-    this.stage.newHeads = !!this.scene.mowing && this.newHeads.checked;
-    this.cameraman.close = !!this.scene.mowing && this.closer.checked;
   }
   private applySeason() { this.stage.setSeason(this.picked!); }
   // The year goes round in its order, out from where the fighter stands.
@@ -294,7 +283,6 @@ export class StudyTools {
     game.toggleAttribute("data-music", !!this.scene.music);
     el("season-music").hidden = !this.scene.music;
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
-    for (const node of document.querySelectorAll<HTMLElement>(".for-mowing")) node.hidden = !this.scene.mowing;
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
   }
