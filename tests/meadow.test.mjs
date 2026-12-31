@@ -163,7 +163,7 @@ test("rustle strength drops in a trampled track, recovers with the stalks and st
   assert.ok(fresh>.8);
   assert.ok(step(1.1)<fresh*.62);
   assert.equal(step(10),fresh);
-  const cut=(y,time)=>grid.cut(v(-1,y,-1),v(-1,y,1),v(1,y,-1),v(1,y,1),time,{emit(){}});
+  const cut=(y,time)=>grid.cut(v(-1,y,-1),v(-1,y,1),v(1,y,-1),v(1,y,1),time,{add(){}});
   assert.ok(cut(groundY+.52,20)>0);
   assert.equal(cut(groundY+.71,21),0);
   assert.ok(cut(groundY+.11,22)>0,"cutting stems below a previous cut is audible");
@@ -172,7 +172,7 @@ test("rustle strength drops in a trampled track, recovers with the stalks and st
 
 test("splashes follow the strike, stay on the cut stalks as they bend, and clear on tile reuse",()=>{
   const grid=field(),p=v(0,.98,0);
-  grid.cut(v(-1,.56,-1),v(-1,.56,1),v(1,.56,-1),v(1,.56,1),1,{emit(){}});
+  grid.cut(v(-1,.56,-1),v(-1,.56,1),v(1,.56,-1),v(1,.56,1),1,{add(){}});
   grid.stain(p,v(1,0,0),3,true);
   const marks=()=>nearby(grid,0,0,3).filter(({tile,i})=>tile.pigment.getY(i)>0);
   const hit=marks();
@@ -214,14 +214,14 @@ test("a moving contact bends the trail forward across tile seams, then lighter c
   assert.ok(inside.every(({tile,i,dx,dz})=>tile.track.getX(i)*dx+tile.track.getY(i)*dz>0));
 });
 
-test("the swept blade cuts at its actual height, emits once per stem, and leaves stubble across adjacent tiles",()=>{
+test("the swept blade cuts at its actual height, frees each head once, and leaves stubble across adjacent tiles",()=>{
   const grid=field(),heads=[];
-  const debris={emit:(...args)=>{if(args.at(-1))heads.push(args);}};
+  const debris={add:head=>heads.push(head)};
   const swipe=(y,t)=>grid.cut(v(-1,y,-1),v(-1,y,1),v(1,y,-1),v(1,y,1),t,debris);
   swipe(2,1);
   assert.equal(heads.length,0);
   swipe(groundY+.57,2);
-  assert.ok(heads.length>90 && heads.every(h=>h[3]>0));
+  assert.ok(heads.length>90 && heads.every(h=>h.throwX>0 && h.at>0 && h.at<=.95));
   const count=heads.length;
   swipe(groundY+.75,3);
   assert.equal(heads.length,count);
@@ -234,7 +234,7 @@ test("the swept blade cuts at its actual height, emits once per stem, and leaves
 });
 
 test("vertical strokes leave narrow cuts, and high swings pass over pressed grass",()=>{
-  const grid=field(),debris={emit(){}};
+  const grid=field(),debris={add(){}};
   grid.press(v(0,0,0),0,4,1,1,1);
   grid.cut(v(-1,.72,0),v(1,.72,0),v(-1,.72,.3),v(1,.72,.3),1.2,debris);
   assert.ok(nearby(grid,0,0,.25).every(s=>s.cut===2));

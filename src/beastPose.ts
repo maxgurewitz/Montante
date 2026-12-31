@@ -115,6 +115,8 @@ export interface BeastMoment extends BeastMemory {
   butt?: Butt;
   // How large its head is, next to how it was made.
   headSize?: number;
+  // How far above level it looks between its blows, so that its face is seen.
+  gaze?: number;
 }
 // With opposite feet half a stride apart, each integer is a new plant.
 export const stepCount = ({ stride, e }: BeastMemory, rhythm: number) => Math.floor(2 * stride.step[e] + rhythm / Math.PI);
@@ -124,8 +126,19 @@ const weighs = (look: number) => look === ramFolk || look === wolfFolk || look =
 const inPlace: Butt = { distance: 0, missed: false };
 export function poseBeast(rig: BeastRig, m: BeastMoment) {
   strikePose(rig, m);
+  if (m.gaze) lookUp(rig, m, m.gaze);
   // It grows out of the neck, with all that hangs from it.
   if (m.headSize) rig.head.scale.multiplyScalar(m.headSize);
+}
+// The camera is high up, and sees little but the skull of a head held level. A
+// strike has its own use for the head, and so has a blow that it takes.
+const ahead = new Vector3(), facing = new Quaternion();
+function lookUp({ head, form }: BeastRig, { cycle, throwPhase, recoil }: BeastMoment, gaze: number) {
+  const { phase } = strikeBeat(form, Math.max(cycle, throwPhase, 0)), begins = form === ramForm ? 0 : .12;
+  const calm = 1 - smooth(phase, begins, begins + .2) * (1 - smooth(phase, .82, 1)), hurt = recoil ? smooth(recoil.phase, 0, .15) * (1 - smooth(recoil.phase, .65, 1)) : 0;
+  const level = Math.asin(clamp(ahead.set(0, 0, -1).applyQuaternion(head.getWorldQuaternion(facing)).y, -1, 1));
+  // It still nods as it walks.
+  head.rotateX(.8 * Math.max(0, gaze - level) * calm * (1 - hurt));
 }
 function strikePose(rig: BeastRig, m: BeastMoment) {
   const { stride, e, time, throwPhase: throwing } = m, { bow, handStone } = rig;

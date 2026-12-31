@@ -5,7 +5,7 @@ import { forgetPose, poseBeast } from "../beastPose";
 import { Centipede } from "../centipede";
 import { Cyclops as Giant } from "../cyclops";
 import { BrokenGround } from "../brokenGround";
-import { snowLies, snowTop } from "../season";
+import { snowTop } from "../season";
 import { LooseEarth } from "../looseEarth";
 import { ScreamWind } from "../screamWind";
 import { FallingShadow } from "../fallingShadow";
@@ -246,9 +246,9 @@ export class FieldView {
     this.broken.show(grizzlySlamGround(), dt, {
       pebble: (x, z, force) => {
         if (stage.ponds?.wet(x, z)) stage.ponds.field.disturb(x, z, .16, .10 * force);
-        else this.earth.pebble(x, z, force, snowLies(x, z));
+        else this.earth.pebble(x, z, force, snowTop(x, z) > 0);
       },
-      clod: (x, z, dx, dz, force) => { if (!stage.ponds?.wet(x, z)) this.earth.clod(x, z, dx, dz, force, snowLies(x, z) && Math.random() < .5); },
+      clod: (x, z, dx, dz, force) => { if (!stage.ponds?.wet(x, z)) this.earth.clod(x, z, dx, dz, force, snowTop(x, z) > 0 && Math.random() < .5); },
       dust: (x, z, dx, dz, force) => { if (!stage.ponds?.wet(x, z)) dirt.puff(x, z, dx, dz, force); },
       sway: (x, z, dx, dz, weight) => { stage.press(this.point.set(x, 0, z), 3 * dx, 3 * dz, .95, weight); },
       part: (from, to, width) => { stage.cleave(this.point.set(from.x, 0, from.z), this.end.set(to.x, 0, to.z), width); },

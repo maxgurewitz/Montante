@@ -26,9 +26,6 @@ const foeNames: Record<Foe, string> = {
   cyclops: "The Mistaken Cyclops", grizzly: "The Hungry Bear",
 };
 
-// What can be tried on the enemies. Nought is another size for each kind.
-const headSizes = [["Suggested for each", 0], ["As they are now", 1], ["A quarter larger", 1.25], ["Half as large again", 1.5], ["Three quarters larger", 1.75], ["Twice as large", 2]] as const;
-
 // The switches and sliders that come with some of the fixtures. What the rules
 // have to know about them is written in the game's Study row.
 export class StudyTools {
@@ -52,8 +49,6 @@ export class StudyTools {
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly handling = input("handling-new");
-  private readonly heads = el("heads-size") as HTMLSelectElement;
-  private readonly still = input("heads-still");
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -110,9 +105,6 @@ export class StudyTools {
     };
     this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
     this.handling.onchange = () => { this.handling.blur(); this.tell(); };
-    this.heads.replaceChildren(...headSizes.map(([label, size]) => new Option(label, String(size))));
-    this.heads.value = String(headSizes.find(([, size]) => String(size) === query.get("heads"))?.[1] ?? 0);
-    for (const choice of [this.heads, this.still]) choice.onchange = () => { choice.blur(); this.showFight(); this.tell(); };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
@@ -130,8 +122,6 @@ export class StudyTools {
     const { foe, count, point } = this, asks = new URL(location.href);
     el("fight-many").hidden = isBoss(foe.value as Foe);
     el("fight-handling").hidden = !this.scene.handling;
-    for (const node of document.querySelectorAll<HTMLElement>(".for-heads")) node.hidden = !this.scene.heads;
-    if (this.scene.heads) asks.searchParams.set("heads", this.heads.value); else asks.searchParams.delete("heads");
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
@@ -217,7 +207,6 @@ export class StudyTools {
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
       handling: !!this.scene.handling && this.handling.checked,
-      heads: this.scene.heads ? Number(this.heads.value) : 1, still: !!this.scene.heads && this.still.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }

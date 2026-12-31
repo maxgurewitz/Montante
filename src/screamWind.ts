@@ -135,7 +135,7 @@ export class ScreamWind {
         if (clear === Infinity && sheltered(x, z)) clear = r - .8;
         position.setXYZ(k, x, groundY + .10 + snowTop(x, z), z);
         way.setXYZ(k, r, across, clear === Infinity ? 99 : clear);
-        cover.setXY(k, Number(wet(x, z)), Number(snowLies(x, z)));
+        cover.setXY(k, Number(wet(x, z)), Number(snowTop(x, z) > 0));
       }
     }
     position.needsUpdate = way.needsUpdate = cover.needsUpdate = true;

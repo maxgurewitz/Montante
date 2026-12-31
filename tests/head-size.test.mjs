@@ -1,58 +1,59 @@
 import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
-import { Plane, Scene, Texture, TextureLoader, Triangle, Vector3 } from "three";
+import { Plane, Quaternion, Scene, Texture, TextureLoader, Triangle, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, cast, bestiary, headSizeOf, bodyOf, poseEnemy, momentOf, Figure, DeathFX, CorpseStore;
+let r, cast, bestiary, headSizeOf, gazeOf, poseBeast, bodyOf, poseEnemy, momentOf, Figure, DeathFX, CorpseStore;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
-  ({ cast, bestiary, headSizeOf } = await r.load("/src/bestiary.ts"));
+  ({ cast, bestiary, headSizeOf, gazeOf } = await r.load("/src/bestiary.ts"));
   ({ bodyOf, poseEnemy, momentOf } = await r.load("/src/rules/bodies.ts"));
+  ({ poseBeast } = await r.load("/src/beastPose.ts"));
   ({ Figure, DeathFX } = await r.load("/src/figures.ts"));
   ({ CorpseStore } = await r.load("/src/corpseStore.ts"));
 });
 after(async () => { mock.restoreAll(); await r?.close?.(); });
 const smallHeaded = ["folk-goat", "folk-wolf", "folk-monkey", "folk-hyena"];
-const lay = (fixture, study = {}) => {
-  const game = new r.Game().enter();
+const lay = () => {
+  new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture, study: { alone: true, ...study } });
-  return game;
+  r.layRun({ seed: 5, players: 1, study: { alone: true } });
 };
-const headOf = (form, heads) => {
-  if (heads !== undefined) r.Study.heads[r.arena] = heads;
+const headOf = form => {
   for (const e of r.living.enemies.list()) r.destroy(e);
   const e = r.addEnemy(form, 6, -6);
   poseEnemy(e);
   return { e, head: bodyOf(e).head };
 };
 
-test("heads are as they were made in the game, and larger where that is tried", () => {
-  lay("answers");
-  for (const form of cast) assert.equal(headOf(form).head.scale.x, 1, bestiary[form].species);
-  lay("heads", { heads: 0 });
+test("those with small faces have a larger head than they were made with", () => {
+  lay();
   for (const form of cast) {
-    const { species } = bestiary[form];
-    assert.equal(headSizeOf(form, 1), 1);
-    const own = headOf(form, 0).head.scale.x, twice = headOf(form, 2).head.scale.x;
-    assert.ok(!smallHeaded.includes(species) ? own === 1 && twice === 1 : own > 1 && own < 2 && twice === 2, `${species}: ${own}, ${twice}`);
+    const { species } = bestiary[form], size = headOf(form).head.scale.x;
+    assert.equal(size, headSizeOf(form));
+    assert.ok(smallHeaded.includes(species) ? size > 1 && size < 1.7 : size === 1, `${species}: ${size}`);
   }
 });
 
-test("they hold still until they are let loose", () => {
-  const game = lay("heads", { still: true });
-  r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
-  const e = r.addEnemy(cast.at(-1), 4, -4), from = r.Position.at(e).toArray(), step = n => { for (let i = 0; i < n; i++) { game.enter(); r.advance([r.idle()]); } };
-  step(120);
-  assert.deepEqual(r.Position.at(e).toArray(), from);
-  r.Study.still[r.arena] = 0;
-  step(60);
-  assert.notDeepEqual(r.Position.at(e).toArray(), from);
+test("they look up, but a strike keeps its own way with the head", () => {
+  const pitch = ({ head }) => Math.asin(new Vector3(0, 0, -1).applyQuaternion(head.getWorldQuaternion(new Quaternion())).y);
+  lay();
+  for (const form of cast) {
+    const { species } = bestiary[form], own = headOf(form), up = pitch(own);
+    if (["jackal", "folk-crocodile"].includes(species)) { assert.equal(gazeOf(form), 0); continue; }
+    assert.ok(up > .15 && up < .6, `${species}: ${up}`);
+    // The vulture spits. The hyena is between two of its swipes then.
+    if (["turkey-vulture", "folk-hyena"].includes(species)) continue;
+    r.Attacking.add(own.e, { cycle: .5, before: .5 });
+    r.Melee.add(own.e, {});
+    const strike = gaze => { const rig = bodyOf(own.e); rig.bones.rest(); poseBeast(rig, { ...momentOf(own.e), gaze }); return pitch(rig); };
+    assert.ok(Math.abs(strike(gazeOf(form)) - strike(0)) < 1e-6, `${species} strikes elsewhere`);
+  }
 });
 
 test("a large head stays large on the dead", () => {
-  lay("heads", { heads: 1.5 });
+  lay();
   for (const form of cast) {
     if (!smallHeaded.includes(bestiary[form].species)) continue;
     const { e } = headOf(form), scene = new Scene(), store = new CorpseStore(scene), fig = new Figure(true, form), up = new Vector3(0, 1, 0);

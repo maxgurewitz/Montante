@@ -466,6 +466,7 @@ export class Snow {
       bedShader, { mapCenter: { value: map.center }, groundCover: { value: ground.cover.texture }, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, iceMap: { value: this.ice } });
     this.root.name = "Snow";
     winter.laid = this.laidAt.bind(this);
+    winter.iced = (x, z) => !!this.ponds?.wet(x, z);
     this.material = new T.ShaderMaterial({
       fog: true,
       uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...ground.lampUniforms,
