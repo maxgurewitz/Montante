@@ -96,8 +96,6 @@ export function dress(fighter: Figure, livery: Livery) {
 export function dressCape(parts: readonly T.Mesh[], livery: Livery) {
   if (livery === "bone") for (const part of parts) recolor(part, outfit);
 }
-// The Feather cloak hides the woolen one, so it has to be as pale.
-export function bleach(cloak: T.Mesh) { recolor(cloak, wool); }
 
 // The second fighter's dog is as blond as he is, and darker along its back and
 // on its ears. What is white on the black one stays white, and so do nose, eyes

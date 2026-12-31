@@ -109,7 +109,7 @@ export class Figure {
   callGape = 0;
   // Animals of a kind breathe and step out of time with each other.
   private readonly rhythm: number;
-  // The woolen cloak that they were made with, and whatever hangs there now.
+  // The Feather cloak that they were made with, and whatever hangs there now.
   cloak?: { surface: THREE.Mesh; cloth: CapeCloth };
   cloth?: Drape;
   cape?: RidingCape;
@@ -408,7 +408,7 @@ export class Figure {
     this.animal!.root.rotation.copy(this.root.rotation);
     advanceBeastFeet(this.animal!, { ...this.memory!, move: this.act.move }, distance, dt, lateral, forward, this.rhythm);
   }
-  // Hang the riding cape from their shoulder, or the cloak on their back again.
+  // Hang the riding cape from their shoulder, or the Feather cloak from both of them again.
   wearCape(cape?: RidingCape) {
     if (cape === this.cape) return;
     this.cape?.show(false);
