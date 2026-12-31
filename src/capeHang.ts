@@ -33,6 +33,11 @@ export class CapeHang implements Drape {
   private readonly local = this.grid.rest.map(() => new T.Vector3());
   // How far the cloth has been drawn in, because it had turned inside out.
   private drawn = 0;
+  // Whether the left arm reaches back, and lifts the cape off his back from below.
+  // Only the fixture of the pistol tries that out.
+  reaching = false;
+  private readonly inside = [0, 1, 2].map(() => new T.Vector3());
+  private readonly under = new T.Vector3();
   private clock = NaN;
   private remainder = 0;
   private readonly anchor = new T.Vector3();
@@ -64,6 +69,21 @@ export class CapeHang implements Drape {
     if (bias) away.addScaledVector(bias, .03);
     away.setLength(r - gap);
     p.add(away);
+  }
+  // An arm that reaches back is always under the cape. Pushing the cloth to
+  // whichever side is nearer would press it into his back once the elbow is past it.
+  private liftOver(p: T.Vector3) {
+    const { inside, under } = this, was = under.copy(p).applyMatrix4(this.inverse).z;
+    for (let k = 0; k < 2; k++) {
+      const a = inside[k], b = inside[k + 1], x = b.x - a.x, y = b.y - a.y;
+      const along = clamp(((under.x - a.x) * x + (under.y - a.y) * y) / Math.max(1e-5, x * x + y * y), 0, 1);
+      const aside = Math.hypot(under.x - a.x - along * x, under.y - a.y - along * y), r = k ? .125 : lerp(.09, .145, smoothstep(along, 0, .45));
+      if (aside < r) under.z = Math.max(under.z, a.z + along * (b.z - a.z) + Math.sqrt(r * r - aside * aside));
+    }
+    const lift = under.z - was;
+    // It slides up over the arm, rather than jumping there.
+    if (lift > 0) p.copy(under.setZ(was + Math.min(lift, .03)).applyMatrix4(this.node.matrixWorld));
+    return lift > 0;
   }
   // The links between the points are as content with a cape that is inside out,
   // so somebody has to look.
@@ -108,6 +128,7 @@ export class CapeHang implements Drape {
     this.forearm.localToWorld(wrist.set(0, -.27, 0));
     this.hip.getWorldPosition(waist);
     this.head.getWorldPosition(neck);
+    [shoulder, elbow, wrist].forEach((joint, i) => this.inside[i].copy(joint).applyMatrix4(inverse));
     legs.forEach(({ a, b }, i) => { this.limbs[i][0].getWorldPosition(a); this.limbs[i][1].getWorldPosition(b); });
     aside.set(-.55, .6, .55).transformDirection(node.matrixWorld);
     // The plate on the shoulder lifts along with the arm, and the cape with the plate.
@@ -140,8 +161,10 @@ export class CapeHang implements Drape {
           const ceiling = neck.y - .06 - lerp(.30, .12, slipstream) * lower;
           if (p.y > ceiling) p.y = ceiling;
           this.clear(p, waist, neck, .20, .20);
-          this.clear(p, shoulder, elbow, cap, .125, aside);
-          this.clear(p, elbow, wrist, .110, .085, aside);
+          if (!this.reaching) {
+            this.clear(p, shoulder, elbow, cap, .125, aside);
+            this.clear(p, elbow, wrist, .110, .085, aside);
+          }
           for (const { a, b } of legs) this.clear(p, a, b, .170, .135);
           // The backplate is flatter than that, and the folds behind it need room.
           if (column < 3 && !wrap) {
@@ -153,6 +176,7 @@ export class CapeHang implements Drape {
           // go round him in a quick turn and stay there.
           const most = lerp(.05 + .45 * lower, .02, this.drawn) + 2 * wrap, far = p.distanceTo(ties[i]);
           if (far > most) p.lerp(ties[i], 1 - most / far);
+          if (this.reaching) this.liftOver(p);
           // Lying on the ground, its folds need room as well.
           p.y = Math.max(p.y, groundY + .035 + .055 * smoothstep(lower, 0, .4));
           // A limb moves the cloth aside, but doesn't throw it.

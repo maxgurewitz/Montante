@@ -211,6 +211,7 @@ export class FighterView {
       this.kit.hound?.draw(f, this.houndTrack, moment, this.clock);
     }
     this.figure.injuries!.setHealth(healthOf(f));
+    if (this.cape) this.cape.hang.reaching = Study.handling[arena] === 1 && Gait.grasp[f] > 0;
     // The Feather cloak needs both shoulders.
     this.wearCape(!owns(f, "feather-cloak") && GiftWalk.gift.of(f) !== "feather-cloak");
     if (!this.dressing(f, moment) && !this.pet(f, moment)) {

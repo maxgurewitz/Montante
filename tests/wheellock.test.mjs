@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Vector3 } from "three";
+import { Vector2, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
 let rules, ringLeft, pistolStats, Wheellock, Figure, skeletons, poseSwordsman, supportPalm, forms;
@@ -858,4 +858,56 @@ test("the arm goes round for the whole of the charge, and is on the grip before 
     }
     assert.ok(sweep[Math.round((holdSeconds-coilSeconds)*60)+1]>.97);
   }
+});
+
+test("while he feels for the grip his elbow stays behind his chest, the way an arm bends",()=>{
+  const g=handled(), rig=rules.rigOf(g.f);
+  let seen=0;
+  for(let i=0;i<150;i++){
+    g.play(1/60,...i ? [g.aim] : g.press);
+    if(rules.Gait.sweep[g.f]<.9 || !rules.Drawing.has(g.f) || rules.Drawing.drawAt[g.f]<=rules.now)continue;
+    rig.root.updateMatrixWorld(true);
+    const own=p=>rig.spine.worldToLocal(p), at=n=>own(n.localToWorld(v()));
+    const elbow=at(rig.forearms[0]), middle=at(rig.arms[0]).add(own(supportPalm(rig,v()))).multiplyScalar(.5);
+    const points=elbow.sub(middle).normalize();
+    assert.ok(points.z>.35,`it points ${points.z.toFixed(2)} back at ${i}`);
+    seen++;
+  }
+  assert.ok(seen>20);
+});
+
+test("the riding cape lies over the arm that reaches back under it",async t=>{
+  const {RidingCape}=await rules.load("/src/ridingCape.ts");
+  const g=handled(), rig=rules.rigOf(g.f), hero=new Figure(false,0), {bones}=hero.hero, cape=new RidingCape(hero);
+  t.after(()=>hero.dispose());
+  hero.wearCape(cape);
+  cape.hang.reaching=true;
+  const node=hero.root.getObjectByName("cape"), {center,rewardChart:chart}=cape.mesh.geometry.attributes, p=v(), q=new Vector2();
+  const cell=p=>Math.round(p.x*40)+","+Math.round(p.y*40);
+  let met=0;
+  for(let i=0;i<150;i++){
+    g.play(1/60,...i ? [g.aim] : g.press);
+    skeletons.writePose(bones,skeletons.readPose(rig.bones,new Float64Array(bones.joints.length*skeletons.poseSize)));
+    hero.root.position.copy(rig.root.position);
+    hero.root.quaternion.copy(rig.root.quaternion);
+    hero.wear();
+    hero.root.updateMatrixWorld(true);
+    cape.hang.update(1+i/60);
+    if(i<90 || i%6 || !rules.Drawing.has(g.f) || rules.Drawing.drawAt[g.f]<=rules.now)continue;
+    const back=new Map();
+    for(let j=0;j<center.count;j+=3){
+      cape.hang.sample(p.fromBufferAttribute(center,j),q.set(chart.getX(j),chart.getY(j)));
+      back.set(cell(p),Math.max(back.get(cell(p)) ?? -Infinity,p.z));
+    }
+    // Along the arm, as thick as the sleeve is.
+    const joints=[hero.arms[0].node,hero.forearms[0].node].map(n=>node.worldToLocal(n.getWorldPosition(v())));
+    joints.push(node.worldToLocal(hero.forearms[0].node.localToWorld(v(0,-.2,0))));
+    for(const k of [0,1])for(let s=.2;s<1;s+=.1){
+      const at=joints[k].clone().lerp(joints[k+1],s), cloth=back.get(cell(at));
+      if(cloth===undefined || at.y>-.08)continue;
+      met++;
+      assert.ok(cloth>at.z+.06,`the arm is ${(at.z+.06-cloth).toFixed(3)} through at ${i}`);
+    }
+  }
+  assert.ok(met>40,`${met} places`);
 });
