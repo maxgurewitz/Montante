@@ -20,7 +20,7 @@ try {
   if (what === "alone") {
     game = await Game.open(browser, server.url, { width: 960, height: 540, patience, storage: { "montante-run": JSON.stringify({ version: 1, seed: 4242, wave: 2, stage: "fight", health: 1, kills: 3, owned: ["feather-cloak"], defeated: [] }) } });
     await game.page.click("#action"); await game.draw(false);
-  } else game = await Game.resume(browser, server.url, { wave: what === "partner" ? 1 : 2, ...weak[what] }, { width: 960, height: 540, patience });
+  } else game = await Game.resume(browser, server.url, weak[what], { width: 960, height: 540, patience });
 
   if (what === "you") {
     s = await until(game, "you to fall", 40, s => s.me.downed);
