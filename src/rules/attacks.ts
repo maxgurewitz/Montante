@@ -1,5 +1,5 @@
 import { MathUtils, Quaternion, Vector2, Vector3 } from "three";
-import { acidReleased, attackOf, attackTravel, bestiary, crocAside, crocCoilsFrom, crocForm, crocStrikes, greatbow, jackalMelee, monkeyThrow, timingOf, ramForm, strikeBeat, turnRate,
+import { acidReleased, attackOf, attackTravel, bestiary, creepTravel, crocAside, crocCoilsFrom, crocCreep, crocForm, windupShare, crocStrikes, greatbow, jackalMelee, monkeyThrow, timingOf, ramForm, strikeBeat, turnRate,
   vultureSpit, type JackalMelee } from "../bestiary";
 import { meleePoints } from "../beastPose";
 import { wolfFolk } from "../beastfolk";
@@ -107,7 +107,9 @@ export function advanceAttacks(dt: number) {
     advance(e, cycle);
     const distance = Attacking.distance[e], stumbles = form === ramForm && !Attacking.hit[e];
     const travel = (at: number) => distance * attackTravel(form, at) + (stumbles ? stumbleTravel(at) : 0);
-    surge(e, Math.max(0, travel(Attacking.cycle[e]) - travel(last)), dt);
+    // It does not creep any nearer than it needs to.
+    const creeps = form === crocForm && !Melee.heavy.of(e) ? MathUtils.smoothstep(near(e), 1.7, 2.5) * (creepTravel(windupShare(form, Attacking.cycle[e])) - creepTravel(windupShare(form, last))) : 0;
+    surge(e, creeps + Math.max(0, travel(Attacking.cycle[e]) - travel(last)), dt);
   }
   for (const e of spits) {
     const last = Attacking.cycle[e], aim = Spit.aim.at(e), prey = Enemy.prey[e], { duration, release, count } = vultureSpit;
@@ -171,8 +173,8 @@ function aimMelee(e: Entity, dt: number) {
   Facing.yaw[e] += clamp(turnTo(Facing.yaw[e], yaw), -limit, limit);
   if (steering) return;
   // Those drawn larger than the old animal strike from farther off.
-  const grown = bestiary[Enemy.form[e]].size / species.size, reach = Math.hypot(dx, dz) - (croc ?? attackOf(form)).reach * grown;
-  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === ramForm ? 1 : form === 4 ? 1.1 : 1.28), .12, (croc ?? species).lunge) * beat.count;
+  const grown = bestiary[Enemy.form[e]].size / species.size, ahead = croc === crocStrikes.lash ? crocCreep - creepTravel(windupShare(form, cycle)) : 0, reach = Math.hypot(dx, dz) - ahead - (croc ?? attackOf(form)).reach * grown;
+  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === ramForm ? 1 : form === 4 ? 1.1 : 1.28), .12, (croc ?? species).lunge - (croc === crocStrikes.lash ? crocCreep : 0)) * beat.count;
 }
 
 // ---- Once the body has its new pose

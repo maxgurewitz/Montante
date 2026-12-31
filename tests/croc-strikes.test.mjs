@@ -3,12 +3,13 @@ import { after, before, mock, test } from "node:test";
 import { Quaternion, Texture, TextureLoader, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, Figure, crocForm, advanceMelee;
+let r, Figure, crocForm, advanceMelee, timingOf, heavyAttacks;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
   ({ Figure } = await r.load("/src/figures.ts"));
-  ({ crocForm, advanceMelee } = await r.load("/src/bestiary.ts"));
+  ({ heavyAttacks } = await r.load("/src/heavyAttack.ts"));
+  ({ crocForm, advanceMelee, timingOf } = await r.load("/src/bestiary.ts"));
 });
 after(async () => { mock.restoreAll(); await r?.close?.(); });
 
@@ -46,6 +47,22 @@ test("the crocodile bites with its back and its shoulders", () => {
   const bite = strike(1).filter(({ cycle }) => cycle < .55);
   assert.ok(range(bite.map(at => at.chest)) > .6 && range(bite.map(({ hip, chest }) => hip - chest)) > .8, "the shoulders come across against the hips");
   assert.ok(range(bite.map(at => at.chestAt.y)) > .25, "and down");
+});
+for (const kind of ["bite", "slam", "coil"]) test(`the crocodile never holds still while it winds up for its ${kind}`, () => {
+  const figure = new Figure(true, crocForm), rig = figure.animal, step = 1 / 60, turn = new Quaternion(), parts = [rig.hip, ...rig.back, rig.spine, ...rig.throat, ...rig.tail], last = parts.map(() => new Quaternion()), speeds = [], swings = [];
+  Object.assign(figure.act, { heavy: kind !== "bite", coils: kind === "coil" });
+  let time = 0, cycle = 0;
+  for (let i = 0; i < 60; i++) figure.animate(time += step, 0, -1, 1, step);
+  while (cycle < timingOf(crocForm).push) {
+    figure.animate(time += step, 0, cycle = advanceMelee(crocForm, cycle, step, heavyAttacks[kind]?.windupExtra ?? 0), 1, step);
+    figure.root.updateMatrixWorld(true);
+    speeds.push(parts.reduce((sum, part, i) => { part.getWorldQuaternion(turn); const angle = turn.angleTo(last[i]); last[i].copy(turn); return sum + angle / step; }, 0) / parts.length);
+    const link = rig.tail[4], d = link.tip.clone().normalize().applyQuaternion(link.getWorldQuaternion(turn)); swings.push(Math.atan2(d.x, d.z));
+  }
+  for (let i = 10; i + 9 <= speeds.length; i += 3) assert.ok(speeds.slice(i, i + 9).reduce((a, b) => a + b) / 9 > .8, `it is all but still ${((i * step)).toFixed(2)}s in: ${speeds.slice(i, i + 9).map(v => v.toFixed(1))}`);
+  let turns = 0, way = 0, from = swings[0];
+  for (const at of swings) if (Math.abs(at - from) > .08) { const now = Math.sign(at - from); if (way && now !== way) turns++; way = now; from = at; } else if (way && Math.sign(at - from) === way) from = at;
+  assert.ok(turns >= 2, `its tail goes from side to side: ${turns}`);
 });
 test("what the crocodile does near its prey can hit it", async () => {
   const { pickFight } = await r.load("/src/rules/waves.ts");

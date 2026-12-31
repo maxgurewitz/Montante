@@ -347,6 +347,18 @@ export function advanceMelee(form:number,previous:number,dt:number,heavyExtra=0)
   return next;
 }
 
+// How much of the warning before a blow has gone by, by the clock. The cycle
+// runs unevenly through it, and slowest at the end.
+export function windupShare(form: number, cycle: number, heavyExtra = 0) {
+  const { plant, push } = timingOf(form), { windup } = attackOf(form), load = bestiary[form].attackTime + Math.max(0, heavyExtra - windup) / push;
+  const at = (a: number) => a * load + Math.max(0, a - plant) * windup / (push - plant);
+  return Math.min(1, Math.max(0, at(Math.min(cycle, push)) / at(push)));
+}
+// The large crocodile creeps up on its prey before it bites, a step or two, and
+// then has as much less to leap. This is how much of that is behind it.
+export const crocCreep = .6;
+export const creepTravel = (share: number) => { const t = Math.min(1, Math.max(0, (share - .06) / .66)); return crocCreep * (t - Math.sin(4 * Math.PI * t) * .7 / (4 * Math.PI)); };
+
 // The ram's rush: a quick push, an even run and an abrupt stop as it hits.
 export function buttDrive(cycle: number) {
   const { contactAt } = bestiary[ramForm], { push } = meleeTiming[ramForm];

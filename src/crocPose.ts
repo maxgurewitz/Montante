@@ -1,6 +1,7 @@
 import { MathUtils, Euler, Quaternion, Vector3 } from "three";
 import type { BeastMemory, BeastRig } from "./beastPose";
-import { bestiary } from "./bestiary";
+import { bestiary, crocForm, windupShare } from "./bestiary";
+import { heavyAttacks } from "./heavyAttack";
 import { bendOf, bodyDials, sinceLast, swingTo } from "./bodyWeight";
 import { groundY } from "./world";
 
@@ -22,12 +23,18 @@ import { groundY } from "./world";
 //   coil    the S closes as far as it goes, low over the ground, and it springs
 //           out of it at full length, rolling
 //
+// It is never still while it winds up. It creeps nearer over one foot and then
+// the other and lashes its tail, ever shorter and faster, before it bites. It
+// heaves itself up twice, leaning on its tail, before it slams. Before it springs
+// it sinks a notch at a time, and ripples run down it to the tip of the tail. It
+// draws breath, begins to tremble, and just before the blow all of it drops back.
+//
 // A blow is drawn as the posture at the end of its windup and at the end of its
 // stroke: where each part of the body points, how it leans and how it rolls. The
 // parts are heavy, and each gets there on a spring of its own, later the further
 // the blow has to travel, and swings a little past. The tail has its springs in
 // beastPose.ts.
-const { clamp, smoothstep, smootherstep: smooth } = MathUtils, { sin, cos, exp, PI } = Math;
+const { clamp, lerp, smoothstep, smootherstep: smooth } = MathUtils, { sin, cos, exp, PI } = Math;
 export const crocSnout = -.70;
 // How far each part leans from upright: the pelvis, three links of the back, the
 // chest, two of the neck. At -1.57 it lies level and points forwards.
@@ -72,11 +79,32 @@ export const crocWave = (time: number, rhythm: number, beat: number, gait: numbe
 const tip = new Vector3(), held = new Quaternion(), level = new Quaternion(), loose = new Quaternion(), angles = new Euler(), aside = new Vector3(1, 0, 0), along = new Vector3(0, 1, 0), ahead = new Vector3(0, 0, -1);
 export interface CrocMoment extends Pick<BeastMemory, "stride" | "e"> { time: number; last: number; rhythm: number; beat: number; gait: number; a: number; side: number; heavy: boolean; coils: boolean }
 
+// The windup, by the clock: nought as it begins and one as it lets go. How far
+// it has closed never comes to rest, and ends with a jolt further back.
+type Kind = keyof typeof strokes;
+const kindOf = ({ heavy, coils }: Pick<CrocMoment, "heavy" | "coils">): Kind => coils ? "coil" : heavy ? "slam" : "bite";
+const extra: Record<Kind, () => number> = { bite: () => 0, slam: () => heavyAttacks.slam.windupExtra, coil: () => heavyAttacks.coil.windupExtra };
+const shareOf = (a: number, kind: Kind) => windupShare(crocForm, a, extra[kind]());
+const cue = (w: number) => smooth(w, .85, .97);
+const tightens: Record<Kind, (w: number) => number> = {
+  bite: w => .52 * smooth(w, 0, .40) + .30 * w + .34 * cue(w),
+  slam: w => .56 * smooth(w, 0, .28) - .20 * smooth(w, .27, .43) + .56 * smooth(w, .42, .80) + .06 * w + .26 * cue(w),
+  coil: w => .32 * smooth(w, 0, .22) + .24 * smooth(w, .27, .46) + .24 * smooth(w, .52, .72) + .10 * w + .26 * cue(w),
+};
+// How much of the windup is on, whatever it does with it.
+const windsUp = (a: number) => (a > 0 ? 1 : 0) * (1 - smooth(a, .345, .39));
+// How it sways meanwhile, seen `behind` the hips: past the shoulders and on into
+// the tail, each part a little after the one before.
+function restless(kind: Kind, a: number, behind: number) {
+  const w = shareOf(a, kind), on = windsUp(a) * smooth(w, 0, .14) * (1 - .85 * cue(w)), T = 2 * PI;
+  return on * (kind === "bite" ? (1 - .45 * w) * sin(T * (.55 * w + 1.35 * w * w) - .42 * behind) : kind === "slam" ? (.75 + .5 * w) * sin(T * (.8 * w + 1.1 * w * w) - .34 * behind) : (.55 + .45 * w) * sin(T * (1.1 * w + 1.0 * w * w) - .86 * behind));
+}
+
 // How far a part has closed for the blow, and how far opened into it.
-function blow(a: number, link: number, heavy: boolean) {
-  const late = .011 * link, end = heavy ? .72 : .53;
+function blow(a: number, link: number, kind: Kind) {
+  const late = .011 * link, end = kind === "bite" ? .53 : .72;
   return {
-    wind: smooth(a, .010 * link, .27 + late) * (1 - smooth(a, .345 + late, .425 + late)),
+    wind: a > 0 ? tightens[kind](Math.max(0, shareOf(a, kind) - .012 * link * (1 - cue(shareOf(a, kind))))) * (1 - smooth(a, .345 + late, .425 + late)) : 0,
     strike: smooth(a, .345 + late, .435 + late) * (1 - smooth(a, end + 1.6 * late, end + .20 + 1.6 * late)),
   };
 }
@@ -91,10 +119,13 @@ const calm = (m: CrocMoment) => 1 - .75 * smoothstep(m.a, 0, .12) * (1 - smooths
 // Where a link of the tail points, seen from the way the whole animal faces, how
 // far it is lifted, and how quickly it follows.
 export function crocTail(m: CrocMoment, i: number) {
-  const { a, side, heavy, coils } = m, stroke = strokes[coils ? "coil" : heavy ? "slam" : "bite"], j = i + 1, at = blow(a, j, heavy), [wound, struck] = stroke.tail;
-  let yaw = crocWave(m.time, m.rhythm, m.beat, m.gait, j) * calm(m) + side * ((stroke.wound.yaw[0] + wound * j) * at.wind + (stroke.struck.yaw[0] + struck * j) * at.strike), quick = Math.max(at.wind * .4, at.strike);
+  const { a, side, heavy, coils } = m, kind = kindOf(m), stroke = strokes[kind], j = i + 1, at = blow(a, j, kind), [wound, struck] = stroke.tail, w = shareOf(a, kind), on = windsUp(a);
+  // The tail lashes about the middle, and goes over to the far side at the last moment.
+  const set = kind === "slam" ? 1 : lerp(.45, 1.1, cue(w));
+  let yaw = crocWave(m.time, m.rhythm, m.beat, m.gait, j) * calm(m) + side * ((stroke.wound.yaw[0] + wound * j) * at.wind * set + restless(kind, a, j) * (kind === "bite" ? .16 + .135 * j : kind === "slam" ? .06 + .06 * j : .12 + .085 * j) + (stroke.struck.yaw[0] + struck * j) * at.strike), quick = Math.max(on * (.45 + .45 * w), at.strike);
   // It comes up as the front goes down, and beats the ground after it.
   let lift = heavy && !coils ? .62 * at.strike * (1 - smooth(a, .47, .54)) - .25 * at.wind : .16 * at.strike;
+  if (kind !== "slam") lift += on * (.10 + (.05 + .012 * j) * Math.abs(restless(kind, a, j + 1.2)));
   if (slaps(m)) {
     const turn = slapTurn(a, .006 + .011 * j);
     yaw += side * turn * (1 + (turn < 0 ? .125 : .16) * j);
@@ -114,26 +145,27 @@ export function crocPivot({ a, side }: CrocMoment, i: number) {
 const parts = 8, chest = 4;
 export function poseCrocTrunk(rig: BeastRig, m: CrocMoment) {
   const { time, rhythm, beat, gait, a, side, heavy: strong, coils, e } = m, { hip, head, root } = rig, links = [hip, ...rig.back, rig.spine, ...rig.throat], jaw = rig.jaw, heavy = strong && !coils;
-  const dt = sinceLast(m), bend = bendOf(m, root.rotation.y, dt), first = e * bodyDials, { wound, struck } = strokes[coils ? "coil" : heavy ? "slam" : "bite"];
-  const breath = sin(time * 1.9 + rhythm), busy = smoothstep(a, 0, .12) * (1 - smoothstep(a, .86, 1)), { wind, strike } = blow(a, 0, strong), last = blow(a, parts - 1, strong), still = calm(m);
+  const dt = sinceLast(m), bend = bendOf(m, root.rotation.y, dt), first = e * bodyDials, kind = kindOf(m), { wound, struck } = strokes[kind];
+  const w = shareOf(a, kind), on = windsUp(a), jolt = on * cue(w), tremor = on * smooth(w, .50, .92) * (1 - .6 * cue(w)), swaying = restless(kind, a, 0), swell = on * (.55 * smooth(w, .04, .50) + .45 * smooth(w, .55, .90));
+  const breath = sin(time * 1.9 + rhythm), busy = smoothstep(a, 0, .12) * (1 - smoothstep(a, .86, 1)), { wind, strike } = blow(a, 0, kind), last = blow(a, parts - 1, kind), still = calm(m);
   // It pulls at the ground until the snout comes free.
   const stuck = heavy ? smooth(a, .50, .53) * (1 - smooth(a, .74, .80)) : 0, tug = stuck * sin(a * 95) * smoothstep(a, .55, .60);
   // What it has between its teeth it shakes.
   const worry = strong ? 0 : smooth(a, .435, .455) * (1 - smooth(a, .515, .56));
   const slap = slaps(m), load = slap ? smooth(a, slapFrom, .62) * (1 - smooth(a, .64, .72)) : 0, sweep = slap ? smooth(a, .64, .73) * (1 - smooth(a, .86, 1)) : 0;
-  const rate = 17 + 27 * Math.max(.35 * wind, strike, .8 * last.strike, .4 * load, .8 * sweep);
+  const rate = 17 + 27 * Math.max(.35 * on, .85 * jolt, strike, .8 * last.strike, .4 * load, .8 * sweep);
   // The weight goes over whichever foot stands, and sinks onto it.
   const over = beat - 1.9, sink = cos(2 * over) * gait;
   const place = [
-    -.060 * cos(over) * gait + (heavy ? 0 : side * (.10 * wind - .08 * strike)) + side * (.09 * sweep - .06 * load),
-    bestiary[rig.look].hip - .02 - .03 * gait - .026 * sink + .006 * breath + (heavy ? .06 : coils ? -.24 : -.17) * wind - (heavy ? .14 : .05) * strike - .13 * load - .10 * sweep,
+    -.060 * cos(over) * gait + (heavy ? 0 : side * (.10 * wind - .08 * strike)) + side * (.09 * sweep - .06 * load) + (kind === "slam" ? .08 : .075) * swaying,
+    bestiary[rig.look].hip - .02 - .03 * gait - .026 * sink + .006 * breath + (heavy ? .06 : coils ? -.36 : -.17) * wind + (heavy ? .02 : -.028) * swaying * swaying - (heavy ? .07 : 0) * jolt - (heavy ? .14 : .05) * strike - .13 * load - .10 * sweep,
     .10 + (heavy ? .12 : coils ? .24 : .18) * wind - (coils ? .26 : .18) * strike - .05 * load + .04 * sweep,
   ];
   hip.position.fromArray(place.map((to, i) => swingTo(m, first + 3 * parts + i, to, rate, .72, dt)));
   let given = .035 * gait * cos(2 * over - .2) + .012 * breath, before = 0;
   held.identity();
   for (let i = 0; i < parts; i++) {
-    const at = blow(a, i, strong), k = first + 3 * i, skull = i === parts - 1, mix = (from: number, name: "yaw" | "roll") => from + side * (wound[name][i] * at.wind + struck[name][i] * at.strike);
+    const at = blow(a, i, kind), k = first + 3 * i, skull = i === parts - 1, mix = (from: number, name: "yaw" | "roll") => from + side * (wound[name][i] * at.wind + struck[name][i] * at.strike);
     // The give of a step arrives higher up a little later. In place it breathes with all of it.
     if (i && !skull) given += gives[i - 1] * (.070 * gait * cos(2 * over - .55 * (i - 1) - .3) + .034 * (1 - gait) * sin(time * 1.25 + rhythm - .5 * (i - 1))) * (1 - .7 * busy) + .02 * tug;
     // Wherever the back goes, the skull stays level and keeps its eyes on you. Now
@@ -141,13 +173,16 @@ export function poseCrocTrunk(rig: BeastRig, m: CrocMoment) {
     const cock = Math.tanh(2.4 * sin(.71 * time + 2 * rhythm) + 1.6 * sin(.43 * time + rhythm)) * (1 - .7 * gait) * (1 - busy);
     const rest = skull ? -.10 : usual[i], lean = skull ? rest + (wound.head - rest) * at.wind + (struck.head - rest) * at.strike + .045 * gait * cos(2 * over - 2.6) + .10 * load
       : rest + (wound.lean[i] - rest) * at.wind + (struck.lean[i] - rest) * at.strike + (closing(i) - rest) * .8 * load + (round[i] - rest) * sweep + given;
+    // The body goes from side to side behind a skull that does not.
+    const sways = restless(kind, a, -i) * (kind === "slam" ? .17 : kind === "coil" ? .20 : .17) * sin(PI * (i + 1.2) / (parts + .6));
     const turn = slap ? side * turns[i] * slapTurn(a, -.007 * i) : 0;
-    const yaw = mix(skull ? 0 : crocWave(time, rhythm, beat, gait, -i) * still + bend * (.32 * i - .5) * (1 - .8 * busy), "yaw") + turn + worry * shaken[i] * sin(74 * (a - .435) - .5 * (i - 7)) + .05 * tug * (i / parts);
-    const roll = mix(skull ? -.20 * cock : .075 * cos(over + .35 - .3 * i) * gait * (1 - busy), "roll") + side * (.30 * sweep - .20 * load) * sin(PI * (i + 1) / (parts + 1)) + .6 * worry * shaken[i] * cos(74 * (a - .435));
+    const yaw = mix(skull ? 0 : crocWave(time, rhythm, beat, gait, -i) * still + bend * (.32 * i - .5) * (1 - .8 * busy), "yaw") + turn + sways + worry * shaken[i] * sin(74 * (a - .435) - .5 * (i - 7)) + .05 * tug * (i / parts);
+    const roll = mix(skull ? -.20 * cock : .075 * cos(over + .35 - .3 * i) * gait * (1 - busy), "roll") + side * (.30 * sweep - .20 * load) * sin(PI * (i + 1) / (parts + 1)) - (skull ? .10 : .22) * swaying * on + .6 * worry * shaken[i] * cos(74 * (a - .435));
     const omega = rate * (1 + .05 * i), zeta = .74 - .022 * i;
-    const p = swingTo(m, k, lean, omega, zeta, dt);
+    // The trembling is in the muscles, over all the rest.
+    const p = swingTo(m, k, lean, omega, zeta, dt) + .010 * tremor * sin(61 * time + 2.1 * i);
     // About the upright, over, and round its own length.
-    level.setFromEuler(angles.set(p, swingTo(m, k + 1, yaw, omega, zeta, dt), 0, "YXZ")).multiply(loose.setFromAxisAngle(skull ? ahead : along, swingTo(m, k + 2, roll, omega, zeta, dt)));
+    level.setFromEuler(angles.set(p, swingTo(m, k + 1, yaw, omega, zeta, dt), 0, "YXZ")).multiply(loose.setFromAxisAngle(skull ? ahead : along, swingTo(m, k + 2, roll, omega, zeta, dt) + .016 * tremor * sin(53 * time + 1.3 * i)));
     if (!skull) { (i ? links[i].quaternion.copy(held.invert().multiply(level)) : hip.quaternion.copy(level)); held.copy(level); before = p; continue; }
     head.quaternion.copy(held.invert().multiply(level));
     // But a neck only turns so far.
@@ -155,7 +190,10 @@ export function poseCrocTrunk(rig: BeastRig, m: CrocMoment) {
     const far = head.quaternion.angleTo(loose);
     head.quaternion.slerp(loose, far > .85 ? 1 - .85 / far : 0);
   }
-  jaw.rotation.x = -(.13 + .035 * breath + .07 * gait + .05 * sink + .62 * last.wind + .34 * strike * (1 - smooth(a, .465, .505)) - .10 * smooth(a, .465, .505) * last.strike + .30 * load + .16 * sweep);
+  jaw.rotation.x = -(.13 + .035 * breath + .07 * gait + .05 * sink + .62 * (1 - smooth(a, .345, .425)) * (a > 0 ? .28 * smooth(w, .06, .20) + .30 * smooth(w, .40, .54) + .44 * smooth(w, .80, .95) : 0) + .03 * tremor * sin(47 * time) + .34 * strike * (1 - smooth(a, .465, .505)) - .10 * smooth(a, .465, .505) * last.strike + .30 * load + .16 * sweep);
+  // It draws in air until the ribs stand out.
+  rig.spine.swell.set(1 + .075 * swell, 1 + .015 * swell, 1 + .10 * swell);
+  rig.back[2]?.swell.set(1 + .035 * swell, 1, 1 + .05 * swell);
   if (heavy && strike > 0) {
     // The snout goes into the ground, and no deeper.
     for (let k = 0; k < 5; k++) {
@@ -173,14 +211,15 @@ const closing = (i: number) => (usual[i] + strokes.bite.wound.lean[i]) / 2;
 // and whichever way the shoulders are flung, the hands trail behind. The shoulder
 // itself slides over the ribs, forward with the blow.
 export function poseCrocArms(rig: BeastRig, m: CrocMoment, lean: number) {
-  const { time, rhythm, beat, gait, a, side, heavy: strong, coils, e, stride: { body } } = m, { wind, strike } = blow(a, chest, strong), heavy = strong && !coils, k = e * bodyDials + 3 * chest;
+  const { time, rhythm, beat, gait, a, side, heavy: strong, coils, e, stride: { body } } = m, kind = kindOf(m), { wind, strike } = blow(a, chest, kind), heavy = strong && !coils, tense = windsUp(a) * smooth(shareOf(a, kind), .35, .95), k = e * bodyDials + 3 * chest;
   const flung = Math.tanh(.13 * body.speed[k + 1]), rolled = Math.tanh(.10 * body.speed[k + 2]), dropped = Math.tanh(.09 * body.speed[k]);
   for (const i of [0, 1]) {
     const sign = i ? 1 : -1, phase = beat + (i ? 0 : PI), drift = .06 * sin(time * 1.9 + rhythm - 2.4 + i), step = -cos(phase - .5) * gait, late = -cos(phase - 1.5) * gait, near = sign === side ? 1 : 0;
     const { x, y, z } = rig.arms[i].shape.at;
     rig.arms[i].position.set(x, y + (near ? .045 : -.02) * strike - .03 * wind + .012 * step, z + .035 * wind * (near ? 1 : -.4) - .05 * strike * (near ? 1 : .3) - .012 * step);
-    rig.arms[i].rotation.set(-lean * .88 + .06 + .26 * step + drift + (heavy ? .30 : -.25 * near) * wind - (heavy ? -.35 : .55) * strike - .5 * dropped, sign * .12 + .25 * rolled,
+    rig.arms[i].rotation.set(-lean * .88 + .06 + .26 * step + drift + .20 * restless(kind, a, -5 + 3 * i) + (heavy ? .30 : -.25 * near) * wind - (heavy ? -.35 : .55) * strike - .5 * dropped, sign * .12 + .25 * rolled,
       sign * (.13 + (heavy ? 1.15 : .60) * wind + .24 * strike + .55 * Math.abs(flung)) - .55 * flung);
-    rig.forearms[i].rotation.set(.62 + .24 * late + drift + (heavy ? .45 : .30) * wind - .34 * strike - .30 * Math.abs(flung) - .35 * dropped, 0, -sign * .14 - .40 * flung);
+    const shiver = .05 * tense * sin(57 * time + 2 * i);
+    rig.forearms[i].rotation.set(.62 + .34 * tense + shiver + .22 * restless(kind, a, -4 + 3 * i) + .24 * late + drift + (heavy ? .45 : .30) * wind - .34 * strike - .30 * Math.abs(flung) - .35 * dropped, 0, -sign * .14 - .40 * flung);
   }
 }
