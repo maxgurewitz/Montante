@@ -244,6 +244,8 @@ export function stepFeet(e: Entity, mx: number, mz: number, distance: number, dt
   const airborne = Melee.has(e) && (form === 3 || form === monkeyForm || (Enemy.form[e] === crocForm && Melee.heavy.of(e) && Attacking.cycle[e] >= timingOf(crocForm).push));
   const memory = { stride: Beast, archer: Archer, e, move: moveOf(e) }, before = stepCount(memory, rhythm);
   const rig = bodyOf(e);
+  // An animal of another size may have worn these joints last, in another game.
+  rig.root.rest();
   rig.root.rotation.set(0, yaw, 0);
   advanceBeastFeet(rig, memory, airborne ? 0 : distance, dt, distance > 0 ? (mx * c - mz * s) / distance : 0,
     distance > 0 ? (-mx * s - mz * c) / distance : 1, rhythm);
