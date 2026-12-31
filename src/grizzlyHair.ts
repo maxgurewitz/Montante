@@ -28,15 +28,17 @@ function grow(name: string, skin: BufferGeometry) {
     const along = new Vector3(0, 1, 0).applyQuaternion(q), out = new Vector3(0, 0, 1).applyQuaternion(q), aside = new Vector3(1, 0, 0).applyQuaternion(q);
     const length = 2 * radii.getY(i), foot = new Vector3().fromBufferAttribute(center, i).addScaledVector(along, -.5 * length);
     if (name === "head" && out.dot(foot) < 0) out.negate();
+    // Whole tufts are lighter or darker, which still shows from far away.
+    const tone = .55 + 1.15 * chance() ** 1.5, pale = chance() < .28;
     for (let n = Math.floor(share + chance()); n > 0; n--) {
       const root = foot.clone().addScaledVector(aside, (chance() - .5) * .055).addScaledVector(along, (chance() - .5) * .055);
       // Under the long guard hairs is a shorter and woollier coat.
-      const wool = chance() < .45, dye = new Color(tint.getX(i), tint.getY(i), tint.getZ(i)).multiplyScalar(.75 + .6 * chance());
-      if (!wool && chance() < .30) dye.lerp(guard[Math.floor(3 * chance())], .35 + .45 * chance());
+      const wool = chance() < .45, dye = new Color(tint.getX(i), tint.getY(i), tint.getZ(i)).multiplyScalar(tone * (.8 + .5 * chance()));
+      if (!wool && chance() < (pale ? .85 : .12)) dye.lerp(guard[Math.floor(3 * chance())], .35 + .45 * chance());
       const lie = along.clone().addScaledVector(aside, (chance() - .5) * .7);
       lie.addScaledVector(out, -lie.dot(out)).normalize();
-      all.push({ follow: 0, root, lie, out: out.clone(), long: length * (wool ? .40 + .3 * chance() : .70 + .45 * chance()), lift: (wool ? .6 : .30) * (.6 + .8 * chance()), seed: chance(), dye, tuft: new Vector3(),
-        grown: { many: 1, lie: [0, 0, 1], long: length, lift: 0, droop: wool ? .2 : .5, wide: wool ? 1.0 : 1.15, clump: wool ? .25 : .5 } });
+      all.push({ follow: 0, root, lie, out: out.clone(), long: length * (wool ? .40 + .3 * chance() : .80 + .55 * chance()), lift: (wool ? .7 : .46) * (.6 + .8 * chance()), seed: chance(), dye, tuft: new Vector3(),
+        grown: { many: 1, lie: [0, 0, 1], long: length, lift: 0, droop: wool ? .2 : .5, wide: wool ? 1.0 : 1.2, clump: wool ? .3 : .75 } });
     }
   }
   const geometry = geometryOf(all, false, chance);
