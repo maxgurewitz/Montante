@@ -512,6 +512,10 @@ function draw(dt: number) {
   meadow?.update(middle, clock, camera);
   lawn?.update(middle, clock, camera);
   stage.trees.breathe(clock, camera.position);
+  if (stage.wilds) {
+    const foes = field.footing(), boss = field.boss?.root.position;
+    stage.wilds.update(live() || mode === "dying" ? dt : 0, clock, camera, [mine.at, ...show.others.map(({ fig }) => fig.root.position), ...foes], boss ? [...foes, boss] : foes);
+  }
   dawn?.bedBlade();
   stage.footprints.update(clock);
   const waiting = gathering();

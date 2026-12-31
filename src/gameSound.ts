@@ -481,6 +481,7 @@ export class GameSound {
   }
   private pistolReport?: AudioBuffer;
   private waveAir?: AudioBuffer;
+  private wingAir?: AudioBuffer;
   // Render once at equip time. A dry snap, pressure pulse and turbulent
   // blast arrive together, followed by much darker, scattered returns.
   prepareWheellock(){
@@ -593,6 +594,28 @@ export class GameSound {
   }
   // A sheet of snow flies off the blade.
   sweepSnow(at:Point,force:number){this.snowClip("combat","drag",at,.26+.46*force,1.18);}
+
+  // A few small birds burst out of the grass.
+  wings(at:Point,many:number){
+    const ctx=this.context;
+    if(!this.active || this.muted || !this.mixer || ctx?.state!=="running")return;
+    const buffer=this.wingAir ??= this.wingSound(ctx);
+    for(let bird=0;bird<Math.min(4,many);bird++)
+      this.mixer.play("ambient",buffer,0,buffer.duration,at,.20+.05*Math.random(),.86+.34*Math.random(),.24*(Math.random()-.5),{after:.06*bird+.05*Math.random()});
+  }
+  private wingSound(ctx:AudioContext) {
+    const rate=22050, buffer=ctx.createBuffer(1,Math.ceil(rate*1.1),rate), data=buffer.getChannelData(0);
+    let low=0, high=0, beat=0;
+    for(let i=0;i<data.length;i++){
+      const t=i/rate, noise=2*Math.random()-1;
+      // Every beat pushes the air, a little slower as the bird gets away.
+      beat+=(25-7*t)/rate;
+      const push=Math.max(0,Math.sin(2*Math.PI*beat))**1.7;
+      low+=(noise-low)*.24; high+=(low-high)*.045;
+      data[i]=(1-Math.exp(-60*t))*Math.exp(-3.1*t)*(1-t/1.1)*(.10+push)*2.4*(low-high);
+    }
+    return buffer;
+  }
 
   splash(at:Point,force:number,slide=false){
     if(!this.active || this.muted || !this.mixer || this.context?.state!=="running"

@@ -18,6 +18,8 @@ export class FigureShadows {
     depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
   });
   private readonly casters = new THREE.Scene();
+  // For what throws a shadow without being a figure. It brings its own materials.
+  readonly others = new THREE.Group();
   private readonly identityView = new THREE.Camera();
   private readonly uniforms = {
     shadowOrigin: { value: new THREE.Vector2() },
@@ -60,6 +62,7 @@ export class FigureShadows {
         this.casters.add(proxy);this.treeMasks.push({slot,top,proxy});
       }
     }
+    this.casters.add(this.others);
     this.casters.background = new THREE.Color(0);
     const mesh = scene.getObjectByName("ground") as THREE.Mesh;
     const material = mesh.material as THREE.MeshBasicMaterial;

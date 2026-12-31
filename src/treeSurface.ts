@@ -19,7 +19,7 @@ function scan(url: string, color: number[]): T.IUniform<T.Texture> {
   return uniform;
 }
 
-const barkScan = scan(barkUrl, [128,128,115,255]);
+export const barkScan = scan(barkUrl, [128,128,115,255]);
 
 export function dressTree(mat: T.ShaderMaterial) {
   mat.defines.TREE_BOTANY = 1;
