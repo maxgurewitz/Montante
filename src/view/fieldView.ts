@@ -34,8 +34,9 @@ import { serial, type Entity } from "../rules/ecs";
 import type { Struck } from "../rules/enemies";
 import { isStanding, owns } from "../rules/fighter";
 import { Archer, arena, Attacking, Cyclops, cyclops, Tremor, Beast as Stride, BossStory, Bow, centipede, chimera, Enemy, Facing, grizzly, GrizzlyMind, Health, living, Melee, Mind, Pack,
-  Position, Reeling, scarred, Scarred, seatOf, Spit, Stomp, Velocity, type AttackKind } from "../rules/schema";
+  Position, Reeling, scarred, Scarred, seatOf, Spit, Stomp, Velocity, type ActKind, type AttackKind } from "../rules/schema";
 import { shotViews, type ShotKind } from "../rules/shots";
+import { actSeconds } from "../rules/temper";
 import type { Blow } from "../sever";
 import type { Bones } from "../skeleton";
 import type { Scar } from "../trees";
@@ -401,6 +402,13 @@ export class FieldView {
   private flare(by: Entity, strike: number, source?: Wounder) { return this.isMine(by) && source !== "bite" ? killFlash.trigger(strike, this.stage.clock) : unaccented; }
   private find(e: Entity) { return Enemy.has(e) ? this.beasts.get(serial(e)) : undefined; }
 
+  enemyActs(e: Entity, act: ActKind) {
+    const beast = this.find(e);
+    if (!beast) return;
+    this.stage.sound.temper(beast.fig.root.position, beast.fig.voiceHead, act);
+    // Nothing else is said until it is over.
+    beast.voiceIn = Math.max(beast.voiceIn, actSeconds[act] + 1 + Math.random() * 2);
+  }
   enemyWarns(e: Entity, choice: AttackKind, heavy: boolean) {
     const beast = this.find(e), { sound } = this.stage;
     if (!beast) return;

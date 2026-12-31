@@ -17,7 +17,7 @@ import { everyFighter } from "./fighter";
 import { heading, turnTo } from "./footing";
 import { strikeHero } from "./hits";
 import { roll } from "./luck";
-import { arena, Attacking, attacks, Backhand, Bow, Enemy, Facing, Leaping, living, Melee, Position, Runner, Spit, Stomp, Study, Throw,
+import { arena, Attacking, attacks, Backhand, Bow, Enemy, Facing, Leaping, living, Melee, Position, Runner, Spit, Stomp, Study, Temper, Throw,
   Velocity, type AttackKind } from "./schema";
 import { shootArrow, throwRock } from "./shots";
 
@@ -94,6 +94,7 @@ export function dropAttack(e: Entity) {
   for (const kind of Object.values(attacks)) kind.remove(e);
 }
 function finish(e: Entity, rest: number) {
+  Temper.gloats[e] = Attacking.hit[e];
   dropAttack(e);
   Enemy.timer[e] = rest;
 }

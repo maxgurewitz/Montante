@@ -129,6 +129,8 @@ export const Study = component("Study", group({
   // The pistol is handled in a new way: bigger poses, no swing at the empty air,
   // and a sign of what broke off the draw.
   handling: flag(),
+  // The enemies have a temper, and act on it between their attacks.
+  wits: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.
@@ -312,6 +314,28 @@ export const Enemy = component("Enemy", group({
   // The wolf means to come close enough for its claws, and not to pounce.
   closes: flag(), attackSide: sign(), prey: entity(), lastMove: maybeName("backhand", "stomp"),
 }), enemies);
+
+// What an enemy is like between its attacks. See temper.ts.
+export const actKinds = ["howl", "glare", "feint", "cackle", "shy", "bolt", "sniff", "cringe"] as const;
+export type ActKind = typeof actKinds[number];
+export const Temper = component("Temper", group({
+  // How far its head is turned to its prey, how low it stalks and how it cowers.
+  look: num(), stalk: num(), fear: num(),
+  // The way that it goes round its prey.
+  round: sign(),
+  // How long until it may show off, shy away, lose its nerve or howl again, and
+  // how long a howl still drives it on.
+  actIn: num(), shyIn: num(), nerveIn: num(), howlIn: num(), roused: num(),
+  // What it is about to do.
+  pending: maybeName(...actKinds), pendingIn: num(),
+  // How long its prey has stood about.
+  still: num(),
+  // It has just hit somebody, has just feinted, has run from a death and means
+  // to go back there, or knows that it is the last.
+  gloats: flag(), feinted: flag(), fled: flag(), stands: flag(),
+  grave: group({ x: num(), z: num() }),
+}), enemies);
+export const Acting = component("Acting", group({ act: name(...actKinds), age: num(), length: num(1), way: sign(), walked: num() }), enemies);
 
 // An enemy that attacks has this, and one of the six below it.
 export const Attacking = component("Attacking", group({
