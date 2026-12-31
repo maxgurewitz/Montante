@@ -4,6 +4,7 @@ import type { GameSound } from "./gameSound";
 import { fixtureIds, fixtureOf } from "./rules/fixtures";
 import { devFixtures } from "./study";
 import { look, type Way } from "./ux/look";
+import type { Kept } from "./ux/kept";
 import type { Dialog, Happening, Ux } from "./ux/machine";
 import { dialogWords, menuWords, soundWords, type Tally } from "./ux/words";
 
@@ -41,29 +42,28 @@ export class Menus {
     this.wireSettings();
   }
 
-  show(ux: Ux, tally: Tally) {
-    const before = this.now, { mode, menu } = look(ux), { action } = this.buttons, paused = mode === "paused";
+  show(ux: Ux, kept: Kept, tally: Tally) {
+    const before = this.now, { mode, menu } = look(ux, kept), { action } = this.buttons, paused = mode === "paused";
     this.now = ux;
     game.dataset.mode = mode;
-    game.toggleAttribute("data-company", !!menu && ["paused-together", "menu", "leaving", "both-fallen"].includes(menu.is));
+    game.toggleAttribute("data-company", !!menu && ["paused-together", "menu", "leaving", "both-fallen", "fallen-together"].includes(menu.is));
     el("overlay").hidden = !menu;
     this.pause.disabled = mode !== "playing" && !paused;
     this.pause.textContent = paused ? "▷" : "Ⅱ";
     this.pause.setAttribute("aria-label", paused ? "Resume game" : "Pause game");
     if (menu) {
-      const words = menuWords(menu.is, ux, tally);
+      const words = menuWords(menu.is, ux, kept, tally);
       this.put(document.querySelector("h1")!, words.heading);
       // While it loads, and if that fails, the page itself says so there.
       this.put(el("subtitle"), words.line);
       this.lay("action", menu.ways, words.go);
       this.lay("new-run", menu.ways, words.fresh);
       this.lay("main-menu", menu.ways, words.leave);
-      action.disabled = menu.waiting;
       if (menu.is === "leaving" && this.shown !== "leaving") action.focus();
     } else if (this.shown) action.blur();
     this.shown = menu?.is;
     this.showSound(ux.sound);
-    if (ux.dialog !== before?.dialog) this.open(ux, tally);
+    if (ux.dialog !== before?.dialog) this.open(ux, kept, tally);
   }
   private put(node: HTMLElement, text: string) { if (node.textContent !== text) node.textContent = text; }
   private lay(id: keyof Menus["buttons"], ways: readonly Way[], label: string) {
@@ -74,7 +74,7 @@ export class Menus {
   }
 
   // ---- The dialogs
-  private open(ux: Ux, tally: Tally) {
+  private open(ux: Ux, kept: Kept, tally: Tally) {
     const { dialogs } = this, { dialog } = ux;
     for (const [is, node] of Object.entries(dialogs)) if (node.open && dialog?.is !== is) node.close();
     if (dialog?.is !== "encyclopedia") this.encyclopedia?.dialog.close();
@@ -82,10 +82,14 @@ export class Menus {
       case "scenes":
         for (const [i, button] of el("scenario-options").querySelectorAll("button").entries()) button.autofocus = scenarioIds[i] === ux.scene;
         break;
-      case "replace":
-        el("replace-message").textContent = dialogWords(ux, tally)!;
+      case "replace": {
+        const { heading, line, confirm } = dialogWords(ux, kept, tally)!;
+        this.put(el("replace-title"), heading);
+        this.put(el("replace-message"), line);
+        this.put(el("confirm-new"), confirm);
         dialogs.replace.returnValue = "cancel";
         break;
+      }
       case "encyclopedia": void this.read(dialog.entry); return;
       case undefined: return;
     }

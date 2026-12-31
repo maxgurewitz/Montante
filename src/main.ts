@@ -31,6 +31,7 @@ import { LocalSession, type Session, type SharedSession } from "./session";
 import { devFixtures, query, StudyTools } from "./study";
 import { Desk } from "./ux/desk";
 import { modeOf, type Mode } from "./ux/look";
+import type { Kept } from "./ux/kept";
 import { kindOf, type Deed, type Ux } from "./ux/machine";
 import { shelfFor } from "./ux/shelf";
 import { tabWords } from "./ux/words";
@@ -173,10 +174,8 @@ function does(deed: Deed) {
     case "resume": resumeRun(runStore.best(deed.kind)!.save!); break;
     case "ready": hands.push({ k: "ready", on: deed.on }); break;
     case "rouse": party.rouse(); break;
-    case "call": party.call(deed); break;
+    case "call": party.call(); break;
     case "hang up": party.hangUp(deed.leave); break;
-    case "drop copy": party.dropCopy(); break;
-    case "again": party.playAgain(); break;
     case "share": void party.share(deed.code); break;
     case "chime": sound.arrival(); break;
     case "sound":
@@ -199,8 +198,9 @@ function playUnseen(seconds: number) {
   party.report();
 }
 function resumeRun(save: Checkpoint) {
-  // A solo run's land and hour are already on the screen behind the menu.
-  if (save.partner) {
+  // A solo run's land and hour are already on the screen behind the menu, unless
+  // another tab has kept this one.
+  if (save.partner || save.seed !== seed) {
     seed = save.seed;
     reset(false);
   }
@@ -329,16 +329,16 @@ function arrive(next: SharedSession, moved: boolean) {
 let tally = { wave: 1, kills: 0 }, anew = false;
 // Until the first run lies there, the loading screen is all there is to show.
 let laidOut = false, fresh = true;
-function shows(ux: Ux) {
+function shows(ux: Ux, kept: Kept) {
   if (!laidOut) return;
   const next = modeOf(ux);
   if (next !== mode || fresh) turnTo(next);
   fresh = false;
   if (ux.boot === "ready") delete page.dataset.boot;
   page.toggleAttribute("data-gathering", gathering());
-  menus.show(ux, tally);
+  menus.show(ux, kept, tally);
   const chose = waitingRoom.open;
-  waitingRoom.show(ux);
+  waitingRoom.show(ux, kept);
   if (chose && !waitingRoom.open) canvas.focus();
   party.watch(ux);
   document.title = tabWords(ux);
@@ -350,7 +350,7 @@ function shows(ux: Ux) {
 }
 function turnTo(next: Mode) {
   // After another run has been on the screen, the music starts over as well.
-  const again = next === "playing" && (anew || party.online && mode === "dead");
+  const again = next === "playing" && anew;
   anew = false;
   mode = next;
   const playing = mode === "playing";
@@ -551,7 +551,7 @@ async function prepare() {
   menus.hear();
   if (document.hidden) desk.tell({ k: "hidden", on: true });
   desk.tell({ k: "loaded" });
-  if (desk.ux.place.at !== "title" || !desk.ux.place.run?.whole) frame(last = performance.now());
+  if (desk.ux.place.at !== "title" || !desk.ux.place.stopped) frame(last = performance.now());
   // The first whole picture belongs to the loading screen too.
   await stage.resolve.pace.drawn();
   stage.renderer.setAnimationLoop(frame);

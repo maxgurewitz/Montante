@@ -18,6 +18,7 @@ import { giveLuck } from "./luck";
 import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterAt, flying, grizzly, GrizzlyDying, Health,
   living, OwedGift, Position, Refill, Run, SpawnBag, Study, Wave } from "./schema";
 import { welcomeBack } from "./presence";
+import { now } from "./time";
 import { destroy, type Entity } from "./ecs";
 import { chimeraSize } from "../chimeraRig";
 
@@ -43,6 +44,7 @@ const aliveLimit = () => fixture().picks ? Study.foeCount[arena] : aliveAtOnce(W
 export function runLost() {
   if (Run.stage.of(arena) !== "playing") return;
   Run.stage.set(arena, "falling");
+  Run.lostAt[arena] = now;
   fx.lost();
 }
 

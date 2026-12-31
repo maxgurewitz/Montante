@@ -1,5 +1,6 @@
 import type { Livery } from "./livery";
 import { look, type SheetLook, type Way } from "./ux/look";
+import type { Kept } from "./ux/kept";
 import type { Happening, Ux } from "./ux/machine";
 import { sheetWords, wayWords } from "./ux/words";
 
@@ -107,12 +108,12 @@ export class WaitingRoom {
     this.note.textContent = this.heard.textContent = text;
   }
   // It only touches the page if something is different.
-  show(ux: Ux) {
-    const { sheet } = look(ux), { shown } = this;
+  show(ux: Ux, kept: Kept) {
+    const { sheet } = look(ux, kept), { shown } = this;
     this.lift(!!sheet);
     if (!sheet) return;
     const { is: id, ways, code, server } = sheet, { title, note } = sheetWords(id, ux), types = id === "code" || id === "wrong-code";
-    const buttons = ways.map(way => ({ way, ...wayWords(way, id, ux) }));
+    const buttons = ways.map(way => ({ way, ...wayWords(way, id, ux, kept) }));
     const text = JSON.stringify([id, title, note, buttons, code, server]);
     this.shown = sheet;
     if (text === this.text) return;

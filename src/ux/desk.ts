@@ -6,7 +6,7 @@ interface Page {
   // Carry this out. Whatever comes of it is told to the desk.
   does(deed: Deed): void;
   // This is how things stand now. Show it.
-  shows(ux: Ux): void;
+  shows(ux: Ux, kept: Kept): void;
 }
 
 // Everything around the game comes past this desk: what the player presses, and
@@ -36,7 +36,7 @@ export class Desk {
     this.shelf.write(kept, next.kept);
     this.rename();
     for (const deed of next.does) this.page.does(deed);
-    this.page.shows(this.ux);
+    this.page.shows(this.ux, next.kept);
   }
   // Reloading the page, or opening its address elsewhere, leads to the same thing.
   private rename() {

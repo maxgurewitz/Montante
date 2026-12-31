@@ -55,7 +55,7 @@ export function walkIn(f: Entity, beside: Entity) {
 // ---- Dropping out, and coming back
 export function attend(f: Entity, act: Act) {
   if (act.k === "away") {
-    if (isHere(f)) Away.add(f, { since: act.leaving ? -Infinity : now });
+    if (isHere(f)) Away.add(f, { since: now });
     else if (Gone.has(f)) Gone.returning[f] = 0;
   } else if (act.k === "back") {
     if (Gone.has(f)) Gone.returning[f] = 1;
@@ -71,7 +71,7 @@ export function stepPresence() {
   for (const f of everyFighter()) {
     if (!Away.has(f) || now - Away.since[f] < graceSeconds) continue;
     // Before the run there is nothing to miss. The room says how long it waits.
-    if (Run.stage.of(arena) === "waiting" && Away.since[f] > -Infinity) continue;
+    if (Run.stage.of(arena) === "waiting") continue;
     Away.remove(f);
     Downed.remove(f);
     Knocked.remove(f);

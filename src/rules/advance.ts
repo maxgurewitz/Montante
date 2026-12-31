@@ -24,7 +24,7 @@ import { stepHounds } from "./hounds";
 import { inputOf, setInputs, type Input } from "./input";
 import { perform, resumeAfterShot } from "./moves";
 import { attend, held, stepPresence } from "./presence";
-import { askAgain, begin, join, startAgain } from "./run";
+import { begin, gatherAgain, join } from "./run";
 import { arena, Clock, Companion, fighterAt, Gait, living, Position, Rage, Run, Runner, seatOf, Wheeling, type Seat } from "./schema";
 import { stepShots } from "./shots";
 import { poseFighters, runFighters, settleSwords, swingSwords, tumble } from "./stride";
@@ -54,12 +54,11 @@ export function advance(inputs: readonly Input[]) {
     if (act.k === "join") join();
     else if (act.k === "begin") begin();
     else if (act.k === "ready") sayReady(fighterAt(seat), act.on);
-    else if (act.k === "again") askAgain(fighterAt(seat), act.seed);
     else attend(fighterAt(seat as Seat), act);
   }
   stepPresence();
   // The new run's first tick is the next one.
-  if (startAgain()) return;
+  if (gatherAgain()) return;
   gather();
   if (!held()) {
     if (Run.stage.of(arena) === "playing") Run.played[arena]++;

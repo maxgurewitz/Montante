@@ -1,26 +1,26 @@
 // Checks the state machine around the game (src/ux) against everything that
 // players, partners, servers and bad lines can do, with tla-ts. What can
 // happen, and what must always be true, is in tests/ux.
-// node tools/verify.mjs [alone] [invited] [phone] [hosting] [places]
+// node tools/verify.mjs [alone] [computer] [phone]
 import { spawn } from "node:child_process";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("..", import.meta.url)), checks = ["alone", "invited", "phone", "hosting", "places"];
+const root = fileURLToPath(new URL("..", import.meta.url)), checks = ["alone", "computer", "phone"];
 const asked = process.argv.slice(2), unknown = asked.find(name => !checks.includes(name));
 if (unknown) throw Error(`There is no check "${unknown}", only ${checks.join(", ")}.`);
 
-// Four of them are one file, each with another world to begin with. The copy
-// has to lie beside the original, as tla-ts follows its imports from there.
-const beside = name => join(root, "tests/ux", name + ".tla.ts");
+// Two of them are one file. The copy for a phone has to lie beside the original,
+// as tla-ts follows its imports from there.
+const beside = name => join(root, "tests/ux", name + ".tla.ts"), copy = beside("_phone");
 async function fileFor(name) {
-  if (name === "alone") return beside(name);
-  const source = await readFile(beside("together"), "utf8"), line = /^const which: Which = "\w+";$/m;
-  if (!line.test(source)) throw Error("tests/ux/together.tla.ts no longer says which world it is about.");
-  await writeFile(beside("_" + name), source.replace(line, `const which: Which = "${name}";`));
-  return beside("_" + name);
+  if (name !== "phone") return beside(name === "alone" ? name : "together");
+  const source = await readFile(beside("together"), "utf8"), line = "const phone: boolean = false;";
+  if (!source.includes(line)) throw Error("tests/ux/together.tla.ts no longer says whether it is about a phone.");
+  await writeFile(copy, source.replace(line, line.replace("false", "true")));
+  return copy;
 }
 let failed = 0;
 for (const name of asked.length ? asked : checks) {
@@ -39,6 +39,6 @@ for (const name of asked.length ? asked : checks) {
     const count = said.match(/(\d+) distinct states found, 0 states left/)?.[1], time = said.match(/Finished in (.+?) at/)?.[1];
     if (!code && !count) { failed++; console.log(said); }
     console.log(code || !count ? `${name}: FAILED` : `${name}: every promise holds in all ${(+count).toLocaleString("en")} states (${time})`);
-  } finally { if (name !== "alone") await rm(file); }
+  } finally { if (file === copy) await rm(file); }
 }
 process.exitCode = failed ? 1 : 0;

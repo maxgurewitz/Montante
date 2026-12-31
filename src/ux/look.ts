@@ -1,6 +1,7 @@
-import { pair, type Happening, type Room, type Scene, type Sheet, type Ux } from "./machine";
+import { wayBack, type Kept } from "./kept";
+import { offered, pair, type Happening, type Room, type Scene, type Sheet, type Ux } from "./machine";
 
-// What the page shows of a state: which menu, sheet or dialog, and every button
+// What the page shows of a state, and of what it remembers: which menu, sheet or dialog, and every button
 // with what it says to the machine when it is pressed. The page draws exactly
 // this, and the checks press exactly these. The words for it are in words.ts.
 
@@ -16,22 +17,15 @@ export type MenuId =
   // The title, with nothing to go on with, a checkpoint, or a whole run behind it.
   | "title" | "checkpoint" | "stopped"
   | "paused" | "paused-together" | "menu" | "leaving"
-  | "fallen" | "both-fallen";
+  | "fallen" | "both-fallen" | "fallen-together";
 export type SheetId =
-  | "choose" | "code" | "wrong-code" | "invited" | "companion"
-  // The room is called, and hasn't answered for a while.
-  | "calling" | "slow"
+  | "choose" | "code" | "wrong-code" | "invited" | "companion" | "calling"
   | "inviting" | "sent" | "spelled" | "friend-left" | "finding" | "partner-left"
   | "here" | "mine" | "theirs" | "closing" | "away"
-  // Something came to nothing.
-  | "busy" | "older" | "outdated" | "run-over" | "my-invite-over" | "invite-over" | "taken";
+  // The server said no.
+  | "busy" | "outdated" | "taken";
 
-interface MenuLook {
-  readonly is: MenuId;
-  readonly ways: readonly Way[];
-  // Playing again was asked for, and somebody else has to answer.
-  readonly waiting: boolean;
-}
+interface MenuLook { readonly is: MenuId; readonly ways: readonly Way[] }
 export interface SheetLook {
   readonly is: SheetId;
   readonly ways: readonly Way[];
@@ -49,38 +43,37 @@ const way = (id: WayId, says: Happening, look?: Way["look"]): Way => ({ id, look
 
 export function modeOf({ place }: Ux): Mode {
   switch (place.at) {
-    case "title": return place.run?.whole ? "menu" : "ready";
+    case "title": return place.stopped ? "menu" : "ready";
     case "clearing": return "playing";
     case "fight": return place.menu === "closed" ? "playing" : "paused";
     case "fallen": return place.over ? "dead" : "dying";
   }
 }
-export function look(ux: Ux): Look {
+export function look(ux: Ux, kept: Kept): Look {
   const { place } = ux;
-  return { mode: modeOf(ux), menu: menu(ux), sheet: place.at === "clearing" ? sheet(ux, place.sheet) : undefined, dialog: dialog(ux) };
+  return { mode: modeOf(ux), menu: menu(ux, kept), sheet: place.at === "clearing" ? sheet(ux, place.sheet, kept) : undefined, dialog: dialog(ux) };
 }
 
-function menu({ place, room, scene, can }: Ux): MenuLook | undefined {
+function menu(ux: Ux, kept: Kept): MenuLook | undefined {
+  const { place, room, scene, can } = ux;
   const go = way("action", { k: "go" }, "main"), leave = way("main-menu", { k: "leave" }), fresh = way("new-run", { k: "new" });
   switch (place.at) {
-    case "title":
-      if (!place.run) return { is: "title", ways: [go], waiting: false };
-      return { is: place.run.whole ? "stopped" : "checkpoint", ways: [go, fresh], waiting: false };
+    case "title": return place.stopped ? { is: "stopped", ways: [go, fresh] } : offered(ux, kept) ? { is: "checkpoint", ways: [go, fresh] } : { is: "title", ways: [go] };
     case "clearing": return undefined;
     case "fight":
       if (place.menu === "closed") return undefined;
-      if (place.menu === "leaving") return { is: "leaving", ways: [go, leave], waiting: false };
-      if (room) return { is: "menu", ways: [go, leave], waiting: false };
-      if (scene === pair) return { is: "paused-together", ways: [go, leave], waiting: false };
-      return { is: "paused", ways: can.pick ? [go, fresh, leave] : [go, leave], waiting: false };
+      if (place.menu === "leaving") return { is: "leaving", ways: [go, leave] };
+      if (room) return { is: "menu", ways: [go, leave] };
+      if (scene === pair) return { is: "paused-together", ways: [go, leave] };
+      return { is: "paused", ways: can.pick ? [go, fresh, leave] : [go, leave] };
     case "fallen":
       if (!place.over) return undefined;
-      return { is: scene === pair ? "both-fallen" : "fallen", ways: [go, leave], waiting: !!room && (room.again || room.line !== "there") };
+      if (room) return { is: "fallen-together", ways: [leave] };
+      return { is: scene === pair ? "both-fallen" : "fallen", ways: [go, leave] };
   }
 }
 
-function sheet({ can, room }: Ux, now: Sheet): SheetLook {
-  const instead = way("invite", { k: "invite" }, "main"), chooseElse = way("choose", { k: "choose" });
+function sheet({ can, room }: Ux, now: Sheet, kept: Kept): SheetLook {
   switch (now.at) {
     case "companion": return { is: "companion", ways: [] };
     case "code": return { is: now.unknown ? "wrong-code" : "code", ways: [] };
@@ -88,23 +81,23 @@ function sheet({ can, room }: Ux, now: Sheet): SheetLook {
     case "room": return room ? inRoom(room) : { is: "calling", ways: [] };
     case "choose": return {
       is: "choose", server: can.stranger, ways: [
-        ...(now.back ? [way("return", { k: "return" })] : []),
-        ...(now.saved ? [way("resume", { k: "resume" })] : []),
+        ...(can.online && wayBack(kept) ? [way("return", { k: "return" })] : []),
+        ...(kept.pair ? [way("resume", { k: "resume" })] : []),
         ...(can.online ? [way("invite", { k: "invite" }), way("find", { k: "find" })] : []),
         way("companion", { k: "companion" }),
         ...(can.online ? [way("code-in", { k: "code" }, "link")] : []),
       ],
     };
-    case "over":
-      if (now.why === "busy") return { is: "busy", ways: [way("retry", { k: "retry" }, "main"), chooseElse] };
-      if (now.why === "version") return { is: now.guest || now.begun ? "older" : "outdated", ways: [way("reload", { k: "reload" }, "main"), chooseElse] };
-      if (now.begun) return { is: "run-over", ways: [instead, chooseElse] };
-      return { is: now.why === "full" ? "taken" : now.guest ? "invite-over" : "my-invite-over", ways: [instead, chooseElse] };
   }
 }
-function inRoom({ who, line, mate, mine, theirs, sent, spelled, code }: Room): SheetLook {
-  const withCompanion = way("companion", { k: "companion" });
-  if (line !== "there") return line === "calling" ? { is: "calling", ways: [] } : { is: "slow", ways: [withCompanion] };
+function inRoom({ who, there, refused, mate, mine, theirs, sent, code }: Room): SheetLook {
+  const withCompanion = way("companion", { k: "companion" }), chooseElse = way("choose", { k: "choose" });
+  switch (refused) {
+    case "busy": return { is: "busy", ways: [way("retry", { k: "retry" }, "main"), chooseElse] };
+    case "version": return { is: "outdated", ways: [way("reload", { k: "reload" }, "main"), chooseElse] };
+    case "full": return { is: "taken", ways: [way("invite", { k: "invite" }, "main"), chooseElse] };
+  }
+  if (!there) return { is: "calling", ways: [withCompanion] };
   const ready = way("ready", { k: "ready", on: true }, "main"), notYet = way("not-yet", { k: "ready", on: false }, "plain");
   if (mate === "away") return { is: "away", ways: [mine ? notYet : ready] };
   if (mate === "here") {
@@ -112,7 +105,7 @@ function inRoom({ who, line, mate, mine, theirs, sent, spelled, code }: Room): S
     return { is: theirs ? "theirs" : "here", ways: [ready] };
   }
   if (who === "partner") return { is: mate === "left" ? "partner-left" : "finding", ways: [way("invite", { k: "invite" }), withCompanion] };
-  if (spelled) return { is: "spelled", ways: [], code };
+  if (sent === "spelled") return { is: "spelled", ways: [], code };
   const send = way("send", { k: "send" }, sent ? "plain" : "main");
   return { is: sent ? "sent" : mate === "left" ? "friend-left" : "inviting", ways: [send], code };
 }
@@ -141,5 +134,5 @@ export function pressable({ menu, sheet, dialog }: Look, scenes: readonly Scene[
   if (dialog) return [...dialog.ways];
   if (sheet) return [...sheet.ways, backWay()];
   if (!menu) return [];
-  return [...preferences(), ...(menu.waiting ? menu.ways.filter(({ id }) => id !== "action") : menu.ways)];
+  return [...preferences(), ...menu.ways];
 }

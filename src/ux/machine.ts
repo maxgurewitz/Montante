@@ -1,4 +1,4 @@
-import { given, placeBehind, seated, stepped, wayBack, type Kept, type Run, type RunKind, type Sent, type Ticket, type Who } from "./kept";
+import { seatIn, wayBack, type Kept, type Run, type RunKind, type Who } from "./kept";
 
 // Everything around the game is one state machine: the title, the clearing, the
 // menus, the dialogs, the invites and the way back into a run. The page runs on
@@ -33,71 +33,68 @@ export interface Can {
   readonly touch: boolean;
   // It can hand a link to another app. Elsewhere the link is copied.
   readonly shares: boolean;
+  // An invite, up to its code.
+  readonly link: string;
   // The address asks for certain land, so a run from other land doesn't come up.
   readonly pinned: boolean;
 }
 
 export type Refusal = "unknown" | "full" | "busy" | "version";
-type Want = "invite" | "find" | "join" | "return";
+export type Want = "invite" | "find" | "link" | "code";
 
 // What stands below the clearing.
 export type Sheet =
-  | { readonly at: "choose"; readonly back?: Ticket; readonly saved?: Run }
+  | { readonly at: "choose" }
   | { readonly at: "code"; readonly unknown: boolean }
   | { readonly at: "invited" }
   // The AI companion walks in.
   | { readonly at: "companion" }
   // The room says the rest.
-  | { readonly at: "room" }
-  // Something came to nothing. It says why, and how to go on.
-  | { readonly at: "over"; readonly why: Refusal; readonly want: Want; readonly who: Who; readonly guest: boolean; readonly begun: boolean; readonly ticket?: Ticket; readonly code?: string };
+  | { readonly at: "room" };
 
 export type Place =
-  // A whole run stands behind the title, stopped.
-  | { readonly at: "title"; readonly run?: Run }
+  // A whole run may stand behind the title, stopped.
+  | { readonly at: "title"; readonly stopped: boolean }
   | { readonly at: "clearing"; readonly sheet: Sheet }
   // After a night in the grass the player only watches at first.
   | { readonly at: "fight"; readonly menu: "closed" | "open" | "leaving"; readonly night: boolean }
   // The camera still follows the fall until it is over. After one that nobody
-  // saw there is no night to come.
-  | { readonly at: "fallen"; readonly over: boolean; readonly seen: boolean };
+  // saw there is no night to come, and none after a fall together.
+  | { readonly at: "fallen"; readonly over: boolean; readonly night: boolean };
 
+// What waits for the player's word, as it would cost them a run.
+export type Plan =
+  | { readonly does: "start"; readonly scene: Scene; readonly named?: string }
+  | { readonly does: "companion" }
+  | { readonly does: "call"; readonly who: Who; readonly code?: string; readonly typed: boolean };
 export type Dialog =
   | { readonly is: "settings" }
   | { readonly is: "scenes" }
-  // Starting this scene costs a run: the one on the screen, or one that is kept.
-  | { readonly is: "replace"; readonly scene: Scene; readonly named?: string; readonly kept?: Run }
+  | { readonly is: "replace"; readonly plan: Plan }
   | { readonly is: "encyclopedia"; readonly entry?: string };
 
 // The room that this page calls or sits in, and what is known of it.
 export interface Room {
-  readonly want: Want;
   readonly who: Who;
+  // A new room has none until the server has named it.
   readonly code?: string;
-  readonly token?: string;
-  readonly seat?: 0 | 1;
-  // A server that sleeps takes a while to answer.
-  readonly line: "calling" | "asleep" | "unreachable" | "there";
-  // The room's game has been on the screen.
-  readonly been: boolean;
-  readonly begun: boolean;
-  readonly sent?: Sent;
-  // The link itself, for a browser that can neither share nor copy it.
-  readonly spelled?: string;
-  // The code was typed in, so that is where a wrong one leads back to.
+  // The code was typed in, and could be wrong.
   readonly typed: boolean;
-  // Somebody else's invite led here.
-  readonly guest: boolean;
-  // Who else is here. Nobody has looked yet if it says nothing.
+  readonly begun: boolean;
+  // The page hears the room, and has its game. If not, it is calling, and it
+  // makes no difference why.
+  readonly there: boolean;
+  // The server said no, and nobody is calling any more.
+  readonly refused?: "full" | "busy" | "version";
+  // Who else is there. Nobody has looked yet if it says nothing.
   readonly mate?: "none" | "here" | "away" | "left";
   readonly mine: boolean;
   readonly theirs: boolean;
-  // After both have fallen: who wants to play again.
-  readonly again: boolean;
-  readonly theirAgain: boolean;
-  // The run began while nobody looked at the page.
-  readonly unseen: boolean;
+  // How the invite left this page. A browser that can neither share nor copy
+  // it spells it out.
+  readonly sent?: Sent;
 }
+export type Sent = "shared" | "copied" | "spelled";
 
 export interface Ux {
   readonly can: Can;
@@ -106,7 +103,7 @@ export interface Ux {
   readonly place: Place;
   readonly dialog?: Dialog;
   readonly room?: Room;
-  // The code of the invite in the address, for as long as it is there.
+  // The code in the address, until the player has answered the invite.
   readonly invite?: string;
   // The entry of the encyclopedia that the address asks for.
   readonly entry?: string;
@@ -128,19 +125,18 @@ export type Happening =
   | { readonly k: "loaded" } | { readonly k: "shown" }
   | { readonly k: "hidden"; readonly on: boolean } | { readonly k: "blurred" }
   | { readonly k: "heard"; readonly sound: Ux["sound"] }
-  | { readonly k: "sent"; readonly code: string; readonly how: Sent } | { readonly k: "spelled"; readonly code: string; readonly url: string }
+  | { readonly k: "sent"; readonly code: string; readonly how: Sent }
   // The run on this machine. A kept game may turn out to be spoiled.
   | { readonly k: "fell"; readonly seen: boolean } | { readonly k: "settled" } | { readonly k: "woke" } | { readonly k: "spoiled"; readonly kind: RunKind }
   // The room
-  | { readonly k: "seat"; readonly code: string; readonly token: string; readonly seat: 0 | 1 }
-  | { readonly k: "line"; readonly is: Room["line"] }
+  | { readonly k: "seat"; readonly code: string }
+  | { readonly k: "contact"; readonly on: boolean }
   | { readonly k: "refused"; readonly why: Refusal }
   // The same place was opened in another tab. The latest one has it.
   | { readonly k: "elsewhere" }
-  // The run on the screen has begun, or it is another one than a moment ago.
-  | { readonly k: "begun" }
-  | { readonly k: "company"; readonly mate: "none" | "here" | "away"; readonly mine: boolean; readonly theirs: boolean }
-  | { readonly k: "again"; readonly mine: boolean; readonly theirs: boolean };
+  // The run has begun, or it is over and everyone stands in the clearing again.
+  | { readonly k: "begun" } | { readonly k: "gathered" }
+  | { readonly k: "company"; readonly mate: "none" | "here" | "away"; readonly mine: boolean; readonly theirs: boolean };
 
 // ---- What is to be done, in this order
 export type Deed =
@@ -152,12 +148,11 @@ export type Deed =
   | { readonly k: "ready"; readonly on: boolean }
   // Look at the server, as somebody may want it soon.
   | { readonly k: "rouse" }
-  | { readonly k: "call"; readonly want: Want; readonly code?: string; readonly token?: string }
-  // The place is kept for them, or it isn't.
+  // Call the room, as it is described now, for as long as it takes.
+  | { readonly k: "call" }
+  // The room keeps their place, if a run has begun, or gives it away.
   | { readonly k: "hang up"; readonly leave: boolean }
-  // Nobody will go back to the game that was kept from a room.
-  | { readonly k: "drop copy" }
-  | { readonly k: "again" } | { readonly k: "share"; readonly code: string } | { readonly k: "chime" }
+  | { readonly k: "share"; readonly code: string } | { readonly k: "chime" }
   | { readonly k: "sound"; readonly to: "on" | "off" } | { readonly k: "reload" };
 
 export interface Next { readonly ux: Ux; readonly kept: Kept; readonly does: readonly Deed[] }
@@ -166,37 +161,41 @@ export interface Next { readonly ux: Ux; readonly kept: Kept; readonly does: rea
 export interface Address { readonly scene?: string; readonly invite?: string; readonly entry?: string }
 export function open(can: Can, { scene, invite, entry }: Address): Ux {
   return {
-    can, boot: "loading", scene, place: { at: "title", run: undefined }, dialog: undefined, room: undefined,
+    can, boot: "loading", scene, place: { at: "title", stopped: false }, dialog: undefined, room: undefined,
     invite, entry, hidden: false, sound: "on",
   };
 }
-// Reloading the page brings the same thing back.
-export function addressOf({ can, scene, invite, entry, dialog }: Ux): Address {
-  return { scene: can.pick ? scene : undefined, invite, entry: dialog?.is === "encyclopedia" ? dialog.entry : entry };
+// Reloading the page brings the same thing back. The address of a room is also
+// its invite, so a typed code is not in it until the server knows such a room.
+export function addressOf({ can, scene, invite, entry, dialog, room }: Ux): Address {
+  return { scene: can.pick ? scene : undefined, invite: !room ? invite : room.typed ? undefined : room.code, entry: dialog?.is === "encyclopedia" ? dialog.entry : entry };
 }
 
 // ---- Asking about a state
 export const campaign = (scene: Scene) => !scene || scene === pair;
 export const kindOf = (scene: Scene): RunKind => scene === pair ? "pair" : "solo";
+// The title offers to go on from this checkpoint, and shows its land.
+export const offered = ({ place, scene, can }: Ux, { solo }: Kept): Run | undefined => place.at === "title" && !place.stopped && !scene && !can.pinned ? solo : undefined;
 // A whole run is there, though stopped. Something else would replace it.
-const midway = ({ place }: Ux) => place.at === "title" ? !!place.run?.whole : place.at === "fight" && place.menu !== "closed";
+export const midway = ({ place }: Ux) => place.at === "title" ? place.stopped : place.at === "fight" && place.menu !== "closed";
 // On a computer the player may wait for somebody in another tab. A phone soon
 // stops a hidden page, and nobody should fight unseen. The room then keeps the
 // place, and protects the fighter.
 export const asleep = ({ hidden, room, place, can }: Ux) => hidden && !!room && (place.at !== "clearing" || can.touch);
-const ticketOf = ({ code, token, who, sent, guest, begun }: Room): Ticket | undefined =>
-  code && token ? { code, token, who, sent, guest, begun } : undefined;
+// What to ask the server for. It gives everyone their own place, whatever they
+// ask for, as long as it has the room.
+export const wantOf = ({ who, code, typed }: Room): Want => who === "partner" ? "find" : !code ? "invite" : typed ? "code" : "link";
 
 // ---- One step
 export function step(ux: Ux, now: Happening, kept: Kept): Next {
   const { place, dialog, room } = ux, stay: Next = { ux, kept, does: [] };
   // While something lies over the page, or before it is there, nothing under it
   // can be pressed.
-  const covered = !!dialog || ux.boot !== "ready";
+  const covered = !!dialog || ux.boot !== "ready", sheet = place.at === "clearing" && !covered ? place.sheet.at : undefined;
   switch (now.k) {
     case "loaded": return loaded(ux, kept);
     case "shown": return ux.boot === "loading" ? on(stay, { boot: "ready" }) : stay;
-    case "reload": return { ux, kept, does: [{ k: "reload" }] };
+    case "reload": return covered ? stay : { ux, kept, does: [{ k: "reload" }] };
 
     // The title and the menus
     case "go": return covered ? stay : go(ux, kept);
@@ -215,7 +214,7 @@ export function step(ux: Ux, now: Happening, kept: Kept): Next {
     case "turn": return dialog?.is === "encyclopedia" ? on(stay, { dialog: { is: "encyclopedia", entry: now.entry } }) : stay;
     case "close": return on(stay, { dialog: undefined });
     case "pick": return dialog?.is === "scenes" ? choose({ ...ux, dialog: undefined }, kept, now.scene, now.named) : stay;
-    case "replace": return dialog?.is === "replace" ? start({ ...ux, dialog: undefined }, kept, dialog.scene) : stay;
+    case "replace": return dialog?.is === "replace" ? carryOn({ ...ux, dialog: undefined }, kept, dialog.plan) : stay;
     case "sound": {
       if (ux.boot !== "ready") return stay;
       const to = ux.sound === "on" ? "off" : "on";
@@ -224,104 +223,79 @@ export function step(ux: Ux, now: Happening, kept: Kept): Next {
     case "heard": return on(stay, { sound: now.sound });
 
     // The clearing
-    case "invite": return call(ux, kept, "invite");
-    case "find": return call(ux, kept, "find");
+    case "invite": return sheet ? call(ux, kept, "friend", undefined, false) : stay;
+    case "find": return sheet ? call(ux, kept, "partner", undefined, false) : stay;
+    case "return": return sheet === "choose" && wayBack(kept) ? call(ux, kept, kept.seat!.who, kept.seat!.code, false) : stay;
+    case "accept": return sheet === "invited" && ux.invite ? call(ux, kept, "friend", ux.invite, false) : stay;
+    case "enter": return sheet === "code" ? call(ux, kept, "friend", now.code, true) : stay;
+    case "code": return sheet === "choose" ? on(stay, { place: { at: "clearing", sheet: { at: "code", unknown: false } } }) : stay;
     case "companion": {
-      if (place.at !== "clearing") return stay;
-      const next = quit(ux, kept);
-      // It costs the run that waits with the companion, so the player should
-      // see that there is one.
-      if (kept.pair && place.sheet.at !== "choose") return choices(next.ux, next.kept, next.does);
-      return { ux: { ...answered(next.ux), place: { at: "clearing", sheet: { at: "companion" } } }, kept: { ...next.kept, pair: undefined }, does: [...next.does, { k: "enlist" }] };
+      if (!sheet) return stay;
+      return kept.pair ? on(stay, { dialog: { is: "replace", plan: { does: "companion" } } }) : enlist(ux, kept);
     }
-    case "resume": return place.at === "clearing" && place.sheet.at === "choose" ? resume(ux, kept, "pair") : stay;
-    case "return": return place.at === "clearing" && place.sheet.at === "choose" && place.sheet.back ? call(ux, kept, "return", place.sheet.back) : stay;
-    case "code": return place.at === "clearing" ? on(stay, { place: { at: "clearing", sheet: { at: "code", unknown: false } } }) : stay;
-    case "enter": return place.at === "clearing" && place.sheet.at === "code" ? follow(ux, kept, now.code, true) : stay;
-    case "accept": return ux.invite && place.at === "clearing" && place.sheet.at === "invited" ? follow(ux, kept, ux.invite, false) : stay;
-    case "choose": {
-      if (place.at !== "clearing" || place.sheet.at !== "over") return stay;
-      const { ticket } = place.sheet;
-      // The room still keeps the place that the page was too old for. It is
-      // there for whoever follows the invite again, but a reload stays here.
-      return choices(ux, ticket ? { ...kept, tab: undefined } : kept);
-    }
-    case "retry": return place.at === "clearing" && place.sheet.at === "over" ? call(ux, kept, place.sheet.want, place.sheet.ticket, place.sheet.code, false, place.sheet.guest) : stay;
-    case "ready": return room ? { ux, kept, does: [{ k: "ready", on: now.on }] } : stay;
-    case "send": return room?.code ? { ux, kept, does: [{ k: "share", code: room.code }] } : stay;
+    case "resume": return sheet === "choose" ? resume(ux, kept, "pair") : stay;
+    case "choose": return sheet === "room" && room?.refused ? choices(quit(ux, kept)) : stay;
+    case "retry": return sheet === "room" && room?.refused ? dial(stay, { ...room, refused: undefined }) : stay;
+    case "ready": return sheet && room ? { ux, kept, does: [{ k: "ready", on: now.on }] } : stay;
+    case "send": return sheet && room?.code ? { ux, kept, does: [{ k: "share", code: room.code }] } : stay;
     // The run may have begun while the list of apps was open.
-    case "sent": return room?.code === now.code && !room.begun ? note(ux, kept, { ...room, sent: now.how }) : stay;
-    case "spelled": return room?.code === now.code && !room.begun ? on(stay, { room: { ...room, spelled: now.url } }) : stay;
+    case "sent": return room?.code === now.code && !room.begun ? on(stay, { room: { ...room, sent: now.how } }) : stay;
 
     // The page itself
-    case "hidden": {
-      const next = { ...ux, hidden: now.on, room: room && !now.on ? { ...room, unseen: false } : room };
-      return now.on ? unwatched(next, kept) : { ux: next, kept, does: [] };
-    }
+    case "hidden": return now.on ? unwatched({ ...ux, hidden: true }, kept) : on(stay, { hidden: false });
     case "blurred": return unwatched(ux, kept);
 
     // The run
     case "fell": {
-      // There is no night together, only another run that both have to ask for.
-      const next = { ...ux, place: { at: "fallen" as const, over: !now.seen, seen: now.seen && !room } };
+      const next = { ...ux, place: { at: "fallen" as const, over: !now.seen, night: now.seen && !room } };
       return { ux: next, kept: campaign(ux.scene) && !room ? without(kept, kindOf(ux.scene)) : kept, does: [] };
     }
-    case "settled": return place.at === "fallen" ? on(stay, { place: { at: "fallen", over: true, seen: place.seen } }) : stay;
+    case "settled": return place.at === "fallen" ? on(stay, { place: { at: "fallen", over: true, night: place.night } }) : stay;
     case "woke": return place.at === "fight" ? on(stay, { place: { at: "fight", menu: place.menu, night: false } }) : stay;
     case "spoiled": return spoiled(ux, kept, now.kind);
 
     // The room
     case "seat": {
       if (!room) return stay;
-      // From here on it is the ticket that leads back, and no longer the link.
-      return note({ ...ux, invite: undefined }, kept, { ...room, code: now.code, token: now.token, seat: now.seat, typed: false });
+      const seated: Room = { ...room, code: now.code, typed: false };
+      return { ux: { ...ux, room: seated }, kept: remember(kept, seated, room.begun), does: [] };
     }
-    case "line": {
-      if (!room) return stay;
-      // After a fall, who is there and who asks for another run is told anew
-      // once the room can be heard again.
-      const there = now.is === "there", mate = there || place.at === "clearing" ? room.mate : undefined;
-      return on(stay, { room: { ...room, line: now.is, been: room.been || there, mate, again: there && room.again, theirAgain: there && room.theirAgain } });
-    }
+    // Whoever was there may have gone by the time that the room is heard again.
+    case "contact": return room ? on(stay, { room: { ...room, there: now.on, mate: now.on ? room.mate : "none", mine: false, theirs: false } }) : stay;
     case "refused": return refused(ux, kept, now.why);
-    case "elsewhere": {
-      if (!room) return stay;
-      return choices({ ...ux, room: undefined }, { ...kept, tab: undefined }, [{ k: "hang up", leave: false }, { k: "lay", land: place.at === "clearing" ? "same" : "new" }]);
-    }
+    case "elsewhere": return room ? choices({ ux: { ...ux, room: undefined }, kept, does: [{ k: "hang up", leave: false }, { k: "lay", land: "same" }] }) : stay;
     case "begun": return begun(ux, kept);
+    case "gathered": return room ? on({ ...stay, kept: remember(kept, room, false) }, { room: { ...room, begun: false, mate: undefined, mine: false, theirs: false }, place: { at: "clearing", sheet: { at: "room" } } }) : stay;
     case "company": return company(ux, kept, now.mate, now.mine, now.theirs);
-    case "again": return room ? on(stay, { room: { ...room, again: now.mine, theirAgain: now.theirs } }) : stay;
   }
 }
 
 const on = ({ kept, ux, does }: Next, change: Partial<Ux>): Next => ({ ux: { ...ux, ...change }, kept, does });
+const after = (does: readonly Deed[], next: Next): Next => ({ ...next, does: [...does, ...next.does] });
 const without = (kept: Kept, kind: RunKind): Kept => kind === "solo" ? { ...kept, solo: undefined } : { ...kept, pair: undefined };
 const fighting = (): Place => ({ at: "fight", menu: "closed", night: false });
 
 // ---- Starting
-// An invitation or a place in a room comes before the run that was left here,
-// and leads straight to the clearing.
+// An invite, or a place in a room, comes before the run that was left here, and
+// leads straight to the clearing.
 function loaded(ux: Ux, kept: Kept): Next {
-  const { scene, entry } = ux;
-  if (scene === pair && (interrupted(ux, kept) || invited(ux))) return gather({ ...ux, entry: undefined }, kept);
-  const run = ux.can.pinned ? undefined : scene === pair ? kept.pair : scene ? undefined : kept.solo, whole = !!run?.whole;
-  const place: Place = { at: "title", run: scene && !whole ? undefined : run };
-  return { ux: { ...ux, place, entry: undefined, dialog: entry ? { is: "encyclopedia", entry } : undefined }, kept, does: whole ? [{ k: "stand", kind: kindOf(scene) }] : [] };
+  const { scene, entry, can } = ux;
+  if (scene === pair && can.online && ux.invite) return gather({ ...ux, entry: undefined }, kept);
+  const run = can.pinned || !campaign(scene) ? undefined : scene ? kept.pair : kept.solo, stopped = !!run?.whole;
+  return { ux: { ...ux, place: { at: "title", stopped }, entry: undefined, dialog: entry ? { is: "encyclopedia", entry } : undefined }, kept, does: stopped ? [{ k: "stand", kind: kindOf(scene) }] : [] };
 }
 function go(ux: Ux, kept: Kept): Next {
-  const { place, room, scene, can } = ux;
+  const { place, scene, can } = ux;
   switch (place.at) {
     case "title":
-      if (place.run?.whole) return { ux: { ...ux, place: fighting() }, kept, does: [] };
+      if (place.stopped) return { ux: { ...ux, place: fighting() }, kept, does: [] };
       if (scene && scene === can.begins) return start(ux, kept, scene);
-      if (place.run) return resume(ux, kept, "solo");
-      return askForNew(ux, kept);
+      return offered(ux, kept) ? resume(ux, kept, "solo") : askForNew(ux, kept);
     case "fight": return place.menu === "closed" ? { ux, kept, does: [] } : { ux: { ...ux, place: { at: "fight", menu: "closed", night: place.night } }, kept, does: [] };
     case "fallen":
-      if (!place.over) return { ux, kept, does: [] };
-      // The room has to hear of it, and once is enough.
-      if (room) return room.again || room.line !== "there" ? { ux, kept, does: [] } : { ux: { ...ux, room: { ...room, again: true } }, kept, does: [{ k: "again" }] };
-      if (campaign(scene) && place.seen) return { ux: { ...ux, place: { at: "fight", menu: "closed", night: true } }, kept, does: [{ k: "night" }] };
+      // Two who fell together gather by themselves.
+      if (!place.over || ux.room) return { ux, kept, does: [] };
+      if (campaign(scene) && place.night) return { ux: { ...ux, place: { at: "fight", menu: "closed", night: true } }, kept, does: [{ k: "night" }] };
       return askForNew(ux, kept);
     case "clearing": return { ux, kept, does: [] };
   }
@@ -333,18 +307,16 @@ function choose(ux: Ux, kept: Kept, scene: Scene, named: string | undefined): Ne
   // A run with the companion waits in the clearing until another one begins.
   if (scene === pair && ux.scene === scene) return start(ux, kept, scene);
   // The ordinary game has room for a single run, wherever it was left.
-  const waits = !scene && ux.scene ? kept.solo : undefined;
-  if (!waits && !midway(ux) && (scene || !kept.solo)) return start(ux, kept, scene);
-  return { ux: { ...ux, dialog: { is: "replace", scene, named, kept: waits ?? (midway(ux) ? undefined : kept.solo) } }, kept, does: [] };
+  if (!midway(ux) && (scene || !kept.solo)) return start(ux, kept, scene);
+  return { ux: { ...ux, dialog: { is: "replace", plan: { does: "start", scene, named } } }, kept, does: [] };
 }
 function start(ux: Ux, kept: Kept, scene: Scene): Next {
-  const { place } = ux, waits = place.at === "title" && !place.run;
+  const waits = ux.place.at === "title" && !ux.place.stopped && !offered(ux, kept);
   // The title already shows the land of the run that is about to begin.
   const does: Deed[] = !waits ? [{ k: "lay", land: "new" }] : scene !== ux.scene ? [{ k: "lay", land: "same" }] : [];
-  const next = { ...ux, scene, place: fighting(), invite: scene === pair ? ux.invite : undefined };
   // Two fighters gather in the clearing first.
-  if (scene === pair) return after(does, gather(next, kept));
-  return { ux: next, kept: scene ? kept : without(kept, "solo"), does: [...does, { k: "begin" }] };
+  if (scene === pair) return after(does, gather({ ...ux, scene }, kept));
+  return { ux: { ...ux, scene, place: fighting(), invite: undefined }, kept: scene ? kept : without(kept, "solo"), does: [...does, { k: "begin" }] };
 }
 function resume(ux: Ux, kept: Kept, kind: RunKind): Next {
   const run = kind === "pair" ? kept.pair : kept.solo;
@@ -356,25 +328,28 @@ function resume(ux: Ux, kept: Kept, kind: RunKind): Next {
 // The game that was kept can't be shown after all. The checkpoint is still there.
 function spoiled(ux: Ux, kept: Kept, kind: RunKind): Next {
   const run = kind === "pair" ? kept.pair : kept.solo;
-  if (ux.place.at === "title") return { ux: { ...ux, place: { at: "title", run: kind === "solo" ? run : undefined } }, kept, does: [{ k: "lay", land: "same" }] };
+  if (ux.place.at === "title") return { ux: { ...ux, place: { at: "title", stopped: false } }, kept, does: [{ k: "lay", land: "same" }] };
   if (run) return { ux: { ...ux, place: fighting() }, kept, does: [{ k: "lay", land: "same" }, { k: "resume", kind }] };
-  return choices(ux, kept, [{ k: "lay", land: "same" }]);
+  return choices({ ux, kept, does: [{ k: "lay", land: "same" }] });
 }
-const after = (does: readonly Deed[], next: Next): Next => ({ ...next, does: [...does, ...next.does] });
+// The player gives up a run for this.
+function carryOn(ux: Ux, kept: Kept, plan: Plan): Next {
+  switch (plan.does) {
+    case "start": return start(ux, kept, plan.scene);
+    case "companion": return enlist(ux, without(kept, "pair"));
+    case "call": return call(ux, { ...kept, seat: undefined }, plan.who, plan.code, plan.typed);
+  }
+}
 
 // ---- One step back, and out
 function back(ux: Ux, kept: Kept): Next {
-  const { place, room, scene } = ux;
+  const { place, scene } = ux;
   switch (place.at) {
     case "title": return { ux, kept, does: [] };
-    case "clearing": {
-      if (room || place.sheet.at === "companion") {
-        const next = quit(ux, kept);
-        return choices(next.ux, next.kept, [...next.does, { k: "lay", land: "same" }]);
-      }
-      if (place.sheet.at !== "choose") return choices(ux, kept);
-      return { ux: { ...ux, place: { at: "title", run: undefined } }, kept, does: [{ k: "lay", land: "same" }] };
-    }
+    case "clearing":
+      if (place.sheet.at === "companion") return choices({ ux, kept, does: [{ k: "lay", land: "same" }] });
+      if (place.sheet.at !== "choose") return choices(quit(ux, kept));
+      return { ux: { ...ux, place: { at: "title", stopped: false } }, kept, does: [{ k: "lay", land: "same" }] };
     case "fight": return { ux: { ...ux, place: { at: "fight", menu: place.menu === "open" ? "closed" : "open", night: place.night } }, kept, does: [] };
     case "fallen": return place.over && scene === pair ? leave(ux, kept) : { ux, kept, does: [] };
   }
@@ -384,114 +359,73 @@ function leave(ux: Ux, kept: Kept): Next {
   const { place, scene } = ux;
   if (place.at !== "fight" && place.at !== "fallen") return { ux, kept, does: [] };
   if (scene === pair) {
-    const out = stepOut(ux, kept);
-    return after([...out.does, { k: "lay", land: "new" }], gather(out.ux, out.kept));
+    const left = hangUp(ux, kept);
+    return after([...left.does, { k: "lay", land: "new" }], gather(left.ux, left.kept));
   }
-  if (place.at === "fight") return { ux: { ...ux, place: { at: "title", run: { whole: true } } }, kept, does: [] };
-  return { ux: { ...ux, place: { at: "title", run: undefined } }, kept, does: [{ k: "lay", land: "new" }] };
+  return { ux: { ...ux, place: { at: "title", stopped: place.at === "fight" } }, kept, does: place.at === "fight" ? [] : [{ k: "lay", land: "new" }] };
 }
-// While the run goes on, the player's place in it is kept.
-function stepOut(ux: Ux, kept: Kept): Next {
+// Out of the room, if there is one. While its run goes on, their place is kept.
+function hangUp(ux: Ux, kept: Kept): Next {
   const { room, place } = ux;
   if (!room) return { ux, kept, does: [] };
-  return place.at === "fight" ? hangUp(ux, kept, true) : hangUp(ux, kept, false);
+  const goesOn = room.begun && place.at !== "fallen", own = seatIn(kept, room.code);
+  return { ux: { ...ux, room: undefined }, kept: own && !goesOn ? { ...kept, seat: undefined } : kept, does: [{ k: "hang up", leave: !goesOn }] };
 }
-// Leaves the room for good, unless it holds a run.
-const quit = (ux: Ux, kept: Kept): Next => ux.room ? hangUp(ux, kept, ux.room.begun) : { ux, kept, does: [] };
-function hangUp(ux: Ux, kept: Kept, keep: boolean): Next {
-  const room = ux.room!, ticket = ticketOf(room), next = { ...ux, room: undefined };
-  if (keep) return { ux: next, kept: ticket ? stepped(kept, ticket) : kept, does: [{ k: "hang up", leave: false }] };
-  // On a line that is down the room doesn't hear of it, and goes on keeping
-  // their place. Whoever follows the same invite again has to come back to it.
-  const unheard = room.line !== "there" && !room.begun && kept.last?.token === room.token;
-  return { ux: next, kept: unheard ? { ...kept, tab: undefined } : given(kept, room.token), does: room.begun ? [{ k: "hang up", leave: true }, { k: "drop copy" }] : [{ k: "hang up", leave: true }] };
+function quit(ux: Ux, kept: Kept): Next {
+  const left = hangUp(ux, kept);
+  return ux.room ? { ...left, does: [...left.does, { k: "lay", land: "same" }] } : left;
 }
 
 // ---- The clearing
-// This same tab was in a room a moment ago.
-const interrupted = ({ can, invite }: Ux, { tab }: Kept) => can.online && !!tab && (!invite || tab.code === invite);
-const invited = ({ can, invite }: Ux) => can.online && !!invite;
-// An invite link is followed once, and after that the player chooses for
-// themselves. A reload shouldn't follow it again either.
-const answered = (ux: Ux): Ux => ({ ...ux, invite: undefined });
-
 function gather(ux: Ux, kept: Kept): Next {
-  const rouse: Deed[] = ux.can.online ? [{ k: "rouse" }] : [];
-  if (interrupted(ux, kept)) return after(rouse, call({ ...ux, place: { at: "clearing", sheet: { at: "room" } } }, kept, "return", kept.tab));
-  if (invited(ux)) return { ux: { ...ux, place: { at: "clearing", sheet: { at: "invited" } } }, kept, does: rouse };
-  return choices(ux, kept, rouse);
+  const { can, invite } = ux, next: Next = { ux, kept, does: can.online ? [{ k: "rouse" }] : [] };
+  if (!can.online || !invite) return choices(next);
+  // This browser was there a moment ago.
+  if (seatIn(kept, invite)) return after(next.does, call(ux, kept, "friend", invite, false));
+  return on(next, { place: { at: "clearing", sheet: { at: "invited" } } });
 }
-function choices(ux: Ux, kept: Kept, does: readonly Deed[] = []): Next {
-  const sheet: Sheet = { at: "choose", back: ux.can.online ? wayBack(kept) : undefined, saved: kept.pair };
-  return { ux: { ...answered(ux), place: { at: "clearing", sheet } }, kept, does };
+const choices = (next: Next): Next => on(next, { invite: undefined, place: { at: "clearing", sheet: { at: "choose" } } });
+function enlist(ux: Ux, kept: Kept): Next {
+  const left = quit(ux, kept);
+  return { ux: { ...left.ux, invite: undefined, place: { at: "clearing", sheet: { at: "companion" } } }, kept: left.kept, does: [...left.does, { k: "enlist" }] };
 }
-// Where a friend's invite leads. The player may have a place there already.
-function follow(ux: Ux, kept: Kept, code: string, typed: boolean): Next {
-  const own = placeBehind(code, kept);
-  return own ? call(ux, kept, "return", own) : call(ux, kept, "join", undefined, code, typed);
+// Only one run with somebody else is remembered, so another costs that one.
+function call(ux: Ux, kept: Kept, who: Who, code: string | undefined, typed: boolean): Next {
+  const own = seatIn(kept, code);
+  if (wayBack(kept) && !own) return { ux: { ...ux, dialog: { is: "replace", plan: { does: "call", who, code, typed } } }, kept, does: [] };
+  return dial(quit(ux, kept), calling(own ? own.who : who, code, typed && !own, !!own?.begun));
 }
-function call(ux: Ux, kept: Kept, want: Want, ticket?: Ticket, code?: string, typed = false, guest = want === "join"): Next {
-  if (!ux.can.online || ux.place.at !== "clearing") return { ux, kept, does: [] };
-  const left = quit(ux, kept), next = want === "join" ? left.ux : answered(left.ux);
-  const room: Room = {
-    want, who: ticket?.who ?? (want === "find" ? "partner" : "friend"), code: ticket?.code ?? code, token: ticket?.token, seat: undefined,
-    line: "calling", been: false, begun: !!ticket?.begun, sent: ticket?.sent, spelled: undefined, typed,
-    guest: ticket ? !!ticket.guest : guest, mate: undefined, mine: false, theirs: false, again: false, theirAgain: false, unseen: false,
-  };
-  const copy: Deed[] = ticket || wayBack(left.kept) ? [] : [{ k: "drop copy" }];
-  return { ux: { ...next, room, place: { at: "clearing", sheet: { at: "room" } } }, kept: left.kept,
-    does: [...left.does, ...copy, { k: "call", want, code: room.code, token: room.token }] };
-}
-// Something about the room that the player should be told even after a reload.
-function note(ux: Ux, kept: Kept, room: Room): Next {
-  const ticket = ticketOf(room);
-  return { ux: { ...ux, room }, kept: ticket ? seated(kept, ticket) : kept, does: [] };
-}
-function company(ux: Ux, kept: Kept, mate: "none" | "here" | "away", mine: boolean, theirs: boolean): Next {
-  const { room, place } = ux;
-  if (!room) return { ux, kept, does: [] };
-  if (place.at !== "clearing") return { ux: { ...ux, room: { ...room, mate, mine: false, theirs: false } }, kept, does: [] };
-  if (mate === "none" && (room.mate === "here" || room.mate === "away")) {
-    // They were here, and went. Whoever is invited next hasn't heard of it yet.
-    return note(ux, kept, { ...room, mate: "left", mine, theirs: false, sent: undefined, spelled: undefined });
-  }
-  const news: Room = { ...room, mate: mate === "none" && room.mate === "left" ? "left" : mate, mine, theirs };
-  // Whoever walks in to somebody already knows that they are there.
-  const chimes = mate === "here" && room.mate !== "here" && (room.seat === 0 || !!room.mate);
-  return { ux: { ...ux, room: news }, kept, does: chimes ? [{ k: "chime" }] : [] };
-}
+const calling = (who: Who, code: string | undefined, typed: boolean, begun: boolean, refused?: Room["refused"]): Room =>
+  ({ who, code, typed, begun, there: false, refused, mate: undefined, mine: false, theirs: false, sent: undefined });
+const dial = (next: Next, room: Room): Next => on({ ...next, does: [...next.does, { k: "call" }] }, { room, invite: undefined, place: { at: "clearing", sheet: { at: "room" } } });
+
+// This is where the player is now, and whether they could go back to a run there.
+const remember = (kept: Kept, { code, who }: Room, begun: boolean): Kept => code ? { ...kept, seat: { code, who, begun } } : kept;
 // The rules begin a run by themselves, once both are ready.
 function begun(ux: Ux, kept: Kept): Next {
   const { place, room, hidden } = ux;
   // Nothing may lie over it, as it won't wait.
   const next: Ux = { ...ux, place: fighting(), dialog: undefined };
   if (!room) return { ux: next, kept, does: [] };
-  const unseen = hidden && place.at === "clearing";
   // Whatever belonged to the clearing is over: who was there and ready, and the invite.
-  return after(unseen ? [{ k: "chime" }] : [], note(next, kept, {
-    ...room, begun: true, want: "return", unseen: room.unseen || unseen, mate: undefined, mine: false, theirs: false, sent: undefined, spelled: undefined, again: false, theirAgain: false,
-  }));
+  const chimes: Deed[] = hidden && place.at === "clearing" ? [{ k: "chime" }] : [];
+  return { ux: { ...next, room: { ...room, begun: true, mate: undefined, mine: false, theirs: false, sent: undefined } }, kept: remember(kept, room, true), does: chimes };
 }
-
-// ---- Something came to nothing
+function company(ux: Ux, kept: Kept, mate: "none" | "here" | "away", mine: boolean, theirs: boolean): Next {
+  const { room, place } = ux, before = room?.mate;
+  if (!room || place.at !== "clearing") return { ux, kept, does: [] };
+  // They were here, and went. Whoever is invited next hasn't heard of it yet.
+  if (mate === "none" && before && before !== "none") return { ux: { ...ux, room: { ...room, mate: "left", mine, theirs: false, sent: before === "left" ? room.sent : undefined } }, kept, does: [] };
+  // Whoever walks in to somebody can see that they are there.
+  return { ux: { ...ux, room: { ...room, mate, mine, theirs } }, kept, does: mate === "here" && before && before !== "here" ? [{ k: "chime" }] : [] };
+}
 function refused(ux: Ux, kept: Kept, why: Refusal): Next {
-  const { room, place } = ux;
+  const { room } = ux;
   if (!room) return { ux, kept, does: [] };
-  const { who, begun, code, been, typed, guest } = room, ticket = ticketOf(room), want = ticket ? "return" : room.want;
-  const land: Deed[] = place.at !== "clearing" ? [{ k: "lay", land: "new" }] : been ? [{ k: "lay", land: "same" }] : [];
-  const out: Ux = { ...ux, room: undefined, place: { at: "clearing", sheet: { at: "room" } } }, left = given(kept, room.token);
-  if (why === "unknown" && !begun) {
-    // Their place in the clearing has run out, but not what they came for:
-    // whoever was found or invited may still be there, or come.
-    if (ticket && who === "partner") return after(land, call(out, left, "find"));
-    if (ticket && code) return after(land, call(out, left, "join", undefined, code, false, guest));
-    if (typed) return { ux: { ...out, place: { at: "clearing", sheet: { at: "code", unknown: true } } }, kept: left, does: land };
-  }
-  // The place itself is still theirs if only the page or the server is in the way.
-  const holds = why === "busy" || why === "version", sheet: Sheet = { at: "over", why, want, who, guest, begun, ticket: holds ? ticket : undefined, code };
-  // A reload brings the newest page, which should lead to the same place.
-  const invite = why === "version" && want === "join" ? code : ux.invite;
-  return { ux: { ...out, invite, place: { at: "clearing", sheet } }, kept: !holds ? left : ticket && why === "version" ? seated(kept, ticket) : kept, does: land };
+  const own = seatIn(kept, room.code), left = own && why !== "busy" && why !== "version" ? { ...kept, seat: undefined } : kept, does: Deed[] = [{ k: "lay", land: "same" }];
+  // The letters lead nowhere.
+  if (why === "unknown") return { ux: { ...ux, room: undefined, place: { at: "clearing", sheet: { at: "code", unknown: true } } }, kept: left, does };
+  return { ux: { ...ux, room: calling(room.who, room.code, room.typed, room.begun, why), place: { at: "clearing", sheet: { at: "room" } } }, kept: left, does };
 }
 
 // Nobody looks at the page. A run on this machine waits.

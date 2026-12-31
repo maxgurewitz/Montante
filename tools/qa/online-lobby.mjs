@@ -56,12 +56,13 @@ try {
   await press(guest, "code-in");
   await guest.page.fill("#waiting-join input", "bbbbb");
   await guest.page.click("#waiting-join button");
-  await o.until("the refusal", async () => /No game has that code/.test(await guest.page.textContent("#waiting-note")));
-  assert.equal(await sheet(guest), "wrong-code", "they can try another one");
+  await at(guest, "wrong-code");
+  assert.match(await guest.page.textContent("#waiting-note"), /No game has that code/, "they can try another one");
   await press(host, "invite");
   await at(host, "inviting");
   const { code } = await o.room(host);
   assert.equal(await host.page.textContent("#waiting-code output"), code);
+  assert.equal(new URL(host.page.url()).searchParams.get("join"), code, "the address is the invite as well");
   // The link leads straight to the clearing, with one button to press.
   await guest.page.goto(o.at("&join=" + code)); await guest.ready(); await o.step(2);
   assert.deepEqual([await sheet(guest), await heading(guest)], ["invited", "You're invited"]);
@@ -90,7 +91,7 @@ try {
   assert.deepEqual([mine.partner.owned, theirs.partner.owned], [theirs.me.owned, mine.me.owned]);
   console.log("each has a gift, and the first wave comes");
 
-  // The invite is used up now. The one who opens it again is told so, and has a way on.
+  // Whoever leaves the run finds the way back.
   await guest.page.keyboard.press("Escape"); await o.step(2);
   await guest.page.click("#main-menu"); await o.step(2);
   assert.deepEqual([await guest.page.textContent("h1"), await guest.page.textContent("#action")], ["Leave your friend?", "Stay"]);
@@ -101,24 +102,37 @@ try {
   await press(guest, "return");
   await o.until("the guest to be back in the fight", async () => { const s = await guest.state(); return !s.waiting && s.me.owned.length === 1; }, 30);
   console.log("a place is kept in a run");
+  // Playing with somebody else would cost them the run, so the page asks.
   await guest.page.keyboard.press("Escape"); await o.step(2);
   await guest.page.click("#main-menu"); await o.step(2); await guest.page.click("#main-menu"); await o.step(4);
-  await guest.page.evaluate(() => localStorage.removeItem("montante-room-kept"));
-  await guest.page.goto(o.at("&join=" + code)); await guest.ready(); await o.step(2);
-  await press(guest, "accept");
-  await at(guest, "taken");
-  assert.equal(await heading(guest), "This place is taken");
-  assert.deepEqual([await shown(guest, "#waiting-invite"), await shown(guest, "#waiting-choose")], [true, true]);
-  await guest.page.goto(o.at("&join=BBBBB")); await guest.ready(); await o.step(2);
-  await press(guest, "accept");
-  await at(guest, "invite-over");
-  assert.equal(await heading(guest), "This invite has run out");
-  await press(guest, "choose");
-  assert.equal(await sheet(guest), "choose");
-  console.log("every dead invite has a way on");
+  await press(guest, "find");
+  assert.equal(await guest.page.textContent("#replace-title"), "Give up your run?");
+  await guest.page.keyboard.press("Escape"); await o.step(2);
+  assert.deepEqual([await sheet(guest), await shown(guest, "#waiting-return")], ["choose", true]);
+  // The invite still leads to their own place, without another word.
+  await guest.page.goto(o.at("&join=" + code)); await guest.ready();
+  await o.until("the invite to lead back into the run", async () => { const s = await guest.state(); return !s.waiting && s.me.owned.length === 1; }, 30);
+  console.log("the invite is a way back too");
+
+  // For a third player the place is taken, and they have a way on.
+  await guest.page.close(); await o.step(2);
+  const third = await o.join(o.at("&join=" + code));
+  await press(third, "accept");
+  await at(third, "taken");
+  assert.equal(await heading(third), "This place is taken");
+  assert.deepEqual([await shown(third, "#waiting-invite"), await shown(third, "#waiting-choose")], [true, true]);
+  await press(third, "choose");
+  assert.equal(await sheet(third), "choose");
+  // A link to a room that nobody remembers opens it again.
+  await third.page.goto(o.at("&join=BBBBB")); await third.ready(); await o.step(2);
+  await press(third, "accept");
+  await at(third, "inviting");
+  assert.equal(await third.page.textContent("#waiting-code output"), "BBBBB");
+  assert.deepEqual(third.errors, []);
+  console.log("every invite leads somewhere");
   assert.equal(await o.faults(), 0);
   for (const g of o.pair) assert.deepEqual(g.errors, []);
 } catch (error) {
-  for (const p of o.pair) console.log(p.name, JSON.stringify(await p.state()).slice(0, 500), JSON.stringify(await o.room(p)), await heading(p), p.errors.slice(0, 3));
+  for (const p of o.pair) if (!p.page.isClosed()) console.log(p.name, JSON.stringify(await p.state()).slice(0, 500), JSON.stringify(await o.room(p)), await heading(p), p.errors.slice(0, 3));
   throw error;
 } finally { await o.close(); }

@@ -4,7 +4,7 @@ import { blurs, companion, escapes, falls, hides, homeIsNear, keeps, loads, nobo
   somethingToPress, spoils, visit, wakes, type World } from "./world";
 import type { Address, Can } from "../../src/ux/machine";
 
-const can = (): Can => ({ pick: true, online: false, trouble: "serverless", stranger: undefined, begins: undefined, udp: false, touch: false, shares: false, pinned: false });
+const can = (): Can => ({ pick: true, online: false, trouble: "serverless", stranger: undefined, begins: undefined, udp: false, touch: false, shares: false, link: "", pinned: false });
 type To = "the game" | "the clearing" | "an entry";
 const address = (to: To): Address => ({ scene: to === "the clearing" ? "co-op" : undefined, invite: undefined, entry: to === "an entry" ? "leap" : undefined });
 
