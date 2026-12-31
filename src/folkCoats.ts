@@ -46,7 +46,7 @@ export const folkCoats: Record<number, Coat> = {
         if (ridge > .35) return { many: 1, lie: [.3 * out, -.35, .5], long: (trunk ? .13 + .05 * smooth(p.y, .4, .9) : .10) * ridge ** .5, ...stiff, dye: crest };
         // The ribs show through where the coat is thin, low on the chest.
         const ruff = trunk ? smooth(p.y, .74, .90) : 0, front = smooth(-n.z, .1, .7), low = trunk ? front * (1 - ruff) * smooth(p.y, .08, .2) : 0;
-        // Close over the hump, so that the meat of it shows.
+        // Close over the bow of the back, so that the meat of it shows.
         const hump = trunk ? smooth(p.z, .24, .36) * smooth(p.y, .50, .62) : 0;
         const dark = spotted(p, trunk ? smooth(p.z, -.13, -.04) : 1) > .4;
         return none({ many: 1 - .72 * low, lie: [.8 * out, -1, .15], long: (dark ? .060 : .066) + .055 * ruff * (1 - .65 * hump) - .025 * low - .016 * hump, ...shag, lift: .42 - .1 * hump, dye: dark ? spot : ruff * front > .25 ? cream : undefined });

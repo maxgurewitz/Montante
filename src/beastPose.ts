@@ -557,10 +557,10 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     hip.position.z += .22 * low;
   }
   if (rig.look === hyenaFolk) {
-    // On the move it goes bent over, its back almost level under the hump and
+    // On the move it goes bent over, its back almost level and
     // its head hung out in front, and straightens somewhat to strike.
     const low = smooth(gait, 0, .42) * (1 - .55 * brace);
-    // Even at rest the hump bows it down.
+    // Even at rest the weight of its back bows it down.
     const bowed = .17 * (1 - low) * (1 - .6 * brace);
     rig.spine.rotation.x -= .46 * low - .10 * gait * low + bowed;
     rig.head.rotation.x += .40 * low - .16 * gait * low + .8 * bowed;
