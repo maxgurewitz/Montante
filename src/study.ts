@@ -18,8 +18,6 @@ import type { Stage } from "./view/stage";
 
 const el = (id: string) => document.getElementById(id)!, game = el("game");
 const button = (id: string) => el(id) as HTMLButtonElement, input = (id: string) => el(id) as HTMLInputElement;
-const pressed = (node: HTMLButtonElement) => node.ariaPressed === "true";
-const flip = (node: HTMLButtonElement) => { node.ariaPressed = String(!pressed(node)); };
 export const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 export const query = new URLSearchParams(location.search);
 const foeNames: Record<Foe, string> = {
@@ -27,7 +25,6 @@ const foeNames: Record<Foe, string> = {
   "turkey-vulture": "Turkey vulture", chimera: "The Hollow Chimera", centipede: "The Contankerous Centipede",
   cyclops: "The Mistaken Cyclops", grizzly: "The Hungry Bear",
 };
-const faceViews = ["Face", "Bust", "In play"];
 
 // The switches and sliders that come with some of the fixtures. What the rules
 // have to know about them is written in the game's Study row.
@@ -46,9 +43,6 @@ export class StudyTools {
   // The fixture that the rows of buttons were made for, and the boss picked there.
   private musicFor?: string;
   private boss: BossKind = "chimera";
-  private readonly face = button("face-new");
-  private readonly angle = button("face-view");
-  private readonly intruders = button("face-enemies");
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
   private readonly foe = el("fight-foe") as HTMLSelectElement;
@@ -71,13 +65,14 @@ export class StudyTools {
     // The keys belong to the fighter again as soon as a slider is let go.
     this.enemies.onchange = () => {
       this.enemies.blur();
-      // It also sends a boss away.
-      this.summon(this.enemies.checked || this.scene.music === "bosses");
+      this.tell();
+      change(() => {
+        for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
+        Wave.queued[arena] = 0;
+        // It also sends a boss away.
+        if (this.enemies.checked || this.scene.music === "bosses") nextWave();
+      });
     };
-    on(this.face, () => { flip(this.face); void this.showFace(); });
-    on(this.angle, () => { this.angle.textContent = faceViews[(faceViews.indexOf(this.angle.textContent!) + 1) % faceViews.length]; });
-    on(button("face-turn"), () => { cameraman.yaw += Math.PI / 4; });
-    on(this.intruders, () => { flip(this.intruders); this.summon(pressed(this.intruders)); });
     // The change runs out from the fighter. The slider holds it at any moment,
     // and the button lets it run on.
     on(this.turnSeason, () => {
@@ -121,20 +116,6 @@ export class StudyTools {
     this.point.checked = query.get("point") === "1";
     this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) graftPoint(me, this.point.checked); }); };
     el("fight-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
-  }
-  private summon(enemies: boolean) {
-    this.tell();
-    this.change(() => {
-      for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
-      Wave.queued[arena] = 0;
-      if (enemies) nextWave();
-    });
-  }
-  private showFace() {
-    return this.show.wearFaces(!!this.scene.face && pressed(this.face)).catch(error => {
-      console.error(error);
-      this.face.ariaPressed = "false";
-    });
   }
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
@@ -224,7 +205,7 @@ export class StudyTools {
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || !!this.scene.face && !pressed(this.intruders),
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
       handling: !!this.scene.handling && this.handling.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
@@ -256,36 +237,6 @@ export class StudyTools {
     this.applySnow();
     this.stage.syncLighting();
     this.cameraman.range = devFixtures && this.pistol;
-    this.face.ariaPressed = "true";
-    this.intruders.ariaPressed = "false";
-    this.angle.textContent = faceViews[0];
-    this.faced = false;
-    void this.showFace();
-  }
-  // The face is looked at from the front, at the height of the eyes.
-  private faced = false;
-  get near() {
-    const near = !!this.scene.face && this.angle.textContent !== faceViews[2];
-    if (!near && this.swordAway) this.sword(true);
-    return near;
-  }
-  private swordAway = false;
-  private sword(shown: boolean) {
-    this.swordAway = !shown;
-    this.show.mine.figure.root.getObjectByName("weapon")!.visible = shown;
-  }
-  frame() {
-    const { stage: { camera, target }, cameraman, show: { mine: { at, figure } } } = this, bust = this.angle.textContent === faceViews[1];
-    if (!this.faced) { this.faced = true; cameraman.yaw = figure.root.rotation.y + Math.PI + .22; }
-    cameraman.setZoom(Math.min(1, 1.5 * camera.aspect));
-    figure.voiceHead.getWorldPosition(target);
-    // The sword would hide half of it.
-    this.sword(bust || pressed(this.intruders));
-    target.y += bust ? -.12 : .10;
-    const back = bust ? 1.9 : .95, { yaw } = cameraman;
-    camera.position.set(target.x + back * Math.sin(yaw), target.y + .06 * back, target.z + back * Math.cos(yaw));
-    camera.lookAt(target);
-    cameraman.take(yaw, at);
   }
   private applySeason() { this.stage.setSeason(this.picked!); }
   // The year goes round in its order, out from where the fighter stands.
@@ -326,8 +277,6 @@ export class StudyTools {
     el("fight-tools").hidden = !(picks && playing);
     game.toggleAttribute("data-fight", picks && playing);
     if (playing) this.showFight();
-    game.toggleAttribute("data-face", !!this.scene.face && playing);
-    el("face-tools").hidden = !(this.scene.face && playing);
     el("wheel-setting").hidden = !this.canCompareStyles;
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
     game.toggleAttribute("data-winter", this.studied && playing);

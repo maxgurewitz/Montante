@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { Splat } from "./splats";
-import { scannedFace } from "./scannedFace";
+import { heroFace } from "./heroFace";
 import { bodySurface, fitClothing, gloveCuffPoint, gloveSurface, trouserSurface } from "./fittedAnatomy";
 import { gorgetLip, humanFit } from "./humanFit";
 import { graftSections, greatsword as bladeShape, montanteSections, swordPoint, type BladeSection } from "./greatsword";
@@ -627,51 +627,6 @@ function cloak(s: Surface) {
   }
 }
 
-function face(s: Surface) {
-  const anatomy = scannedFace();
-  // The scan includes the bald crown. Clip only the region covered by the
-  // authored hair cap so forehead color cannot show through between locks.
-  for (const sample of anatomy) {
-    const [x, y, z] = sample.p;
-    const a = Math.atan2(x, -z);
-    if (y < 0.137 + 0.053 * Math.cos(a) + 0.008 * Math.cos(3 * a))
-      s.items.push(sample);
-  }
-
-  // Conform the scar and brows to the scanned brow ridge rather than letting
-  // either intersect the skin when the head turns.
-  function skinDepth(x: number, y: number) {
-    let front = 0;
-    for (const { p } of anatomy) {
-      if (
-        Math.abs(x - p[0]) < 0.006 &&
-        Math.abs(y - p[1]) < 0.006 &&
-        p[2] < front
-      )
-        front = p[2];
-    }
-    return front - 0.002;
-  }
-  for (const d of [-1, 1]) {
-    const brow: Sheet = (u, v) => {
-      const x = d * (0.018 + 0.073 * u),
-        y = 0.15 + 0.021 * u + 0.01 * v - 0.007 * u * u;
-      return vector(x, y, skinDepth(x, y));
-    };
-    s.sheet(brow, 11, 2, 0x37312e, cloth);
-  }
-  s.seam(
-    lineAt((t) => {
-      const x = 0.051 + 0.019 * t,
-        y = 0.166 - 0.061 * t;
-      return vector(x, y, skinDepth(x, y) - 0.002);
-    }, 10),
-    0.0018,
-    0x895e42,
-    skin,
-  );
-}
-
 function hair(s: Surface) {
   // Each ribbon starts beside the sagittal part, rolls over the skull,
   // then falls past the jaw. Adjacent ribbons overlap until their tapered tips.
@@ -1159,8 +1114,7 @@ export function buildHeroPart(kind: HeroPart, side: number): Splat[] {
       hair(surface);
       break;
     case "head":
-      face(surface);
-      break;
+      return heroFace();
     case "arm":
       return bodySurface("arm", side);
     case "forearm":
