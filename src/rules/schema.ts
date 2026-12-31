@@ -128,8 +128,6 @@ export const Study = component("Study", group({
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of the hair they stand and are looked at.
   still: flag(true),
-  // And they are the ones that were drawn anew.
-  folk: flag(true),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.

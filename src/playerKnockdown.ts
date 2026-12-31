@@ -443,6 +443,11 @@ function fallBladeFrame(fall: PlayerKnockdown, e: number) {
   const across=bodyAt(fall, e, fall.bladeEdge[e]).clone().sub(grip);
   return frame(across.addScaledVector(up,-across.dot(up)),up);
 }
+// Where the sword lies that a dying hand has let go of. It belongs to nobody then.
+export function droppedBlade(fall: PlayerKnockdown, e: number, at: Vector3, turn: Quaternion) {
+  at.copy(bodyAt(fall, e, fall.grip[e]));
+  turn.copy(fallBladeFrame(fall, e)).multiply(fall.swordBind.at(e));
+}
 function poseFallen(fall: PlayerKnockdown, e: number, hero:HeroRig) {
   const {root,hip,weapon:sword}=hero, pelvis=bodyAt(fall, e, fall.pelvis[e]);
   root.position.set(pelvis.x,Math.max(0,pelvis.y-humanFit.pelvisY),pelvis.z);

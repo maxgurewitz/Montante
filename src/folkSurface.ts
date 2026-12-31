@@ -86,7 +86,7 @@ export const folkLighting = /* glsl */`
     told=mix(vec3(dot(told,vec3(.35,.45,.2))),told,.45);
     pigment*=mix(vec3(1.),pow(clamp(told,.16,2.4),vec3(.72)),sure);
     // What is painted light stands out a little.
-    float height=dot(folkSoft(0.,at.xy)*share.x+folkSoft(1.,at.zy)*share.y+folkSoft(2.,vec2(1.-at.x,at.y))*share.z,vec3(.3,.5,.2))/(share.x+share.y+share.z)*.040*sure;
+    float height=dot(folkSoft(0.,at.xy)*share.x+folkSoft(1.,at.zy)*share.y+folkSoft(2.,vec2(1.-at.x,at.y))*share.z,vec3(.3,.5,.2))/(share.x+share.y+share.z)*mix(.040,.012,folkWet)*sure;
     vec3 dx=dFdx(surface),dy=dFdy(surface),r1=cross(dy,rest),r2=cross(rest,dx);
     float det=dot(dx,r1);
     slope+=clamp(sign(det)*(dFdx(height)*r1+dFdy(height)*r2)/max(abs(det),1e-9),-.7,.7);
@@ -95,8 +95,9 @@ export const folkLighting = /* glsl */`
   vec3 tilt=transpose(mat3(viewMatrix))*(mat3(modelViewMatrix)*slope)/length(modelViewMatrix[1].xyz);
   vec3 bumped=normalize(normalWorld-mix(.62,.18,horny)*tilt);
   float sunlit=cloud*skyDiffuse(dot(bumped,key)), shut=mix(.30,1.,openSkin);
-  // What light gets under the skin comes back red at the edge of a shadow.
-  vec3 sun=daylight.direct*mix(vec3(sunlit),vec3(cloud*skyDiffuse(dot(normalWorld,key)*.8+.12),sunlit,sunlit),.6*(1.-horny));
+  // What light gets under the skin comes back red at the edge of a shadow, but
+  // hardly through scales.
+  vec3 sun=daylight.direct*mix(vec3(sunlit),vec3(cloud*skyDiffuse(dot(normalWorld,key)*.8+.12),sunlit,sunlit),.6*(1.-.85*folkWet)*(1.-horny));
   lit=pigment*(1.24*fillLight*shut+.62*sun*mix(.5,1.,openSkin)+emberColor*(.16+.5*fireDiffuse)*shut);
   vec3 halfway=normalize(viewDirection+key);
   float gloss=pow(max(0.,dot(bumped,halfway)),mix(16.,mix(44.,90.,wet),horny));

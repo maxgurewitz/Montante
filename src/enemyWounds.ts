@@ -4,6 +4,8 @@ import { skinCells } from "./skinCells";
 import type { Blow } from "./sever";
 
 export const woundCapacity = 6;
+// Where the cuts are, for everything that is cut along with the skin.
+export const slashes = ["cutCenters", "cutAxes", "cutWidths"] as const;
 export type BloodPigment = "red" | "teal";
 
 // A single linked program handles the first wound, a severed surface and a
@@ -14,7 +16,7 @@ export function enableInjury(material: T.ShaderMaterial, pigment:BloodPigment="r
   Object.assign(material.defines, injuryDefines);
   material.uniforms.tealBlood = {value:pigment==="teal"};
   material.uniforms.cutPlane ??= {value:new T.Vector4(0,0,0,1)};
-  for (const name of ["cutCenters", "cutAxes", "cutWidths"])
+  for (const name of slashes)
     material.uniforms[name] ??= { value: Array.from({length:woundCapacity}, () => new T.Vector4(0,0,0,0)) };
   material.uniforms.cutSlopes ??= {value:new Float32Array(woundCapacity)};
   material.needsUpdate = true;
@@ -122,6 +124,9 @@ export class EnemyWounds {
       mesh.traverse((node) => {
         if ((node as T.Mesh).material === original) (node as T.Mesh).material = material;
       });
+      // Hair parts around a cut, and is bloody beside it.
+      for (const { name, material: hair } of mesh.children as T.Mesh<T.BufferGeometry, T.ShaderMaterial>[])
+        if (name === "hair") for (const cut of slashes) hair.uniforms[cut].value = material.uniforms[cut].value;
       patch = { material, next: 0 };
       this.patches.set(mesh, patch);
     }

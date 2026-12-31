@@ -18,5 +18,6 @@ declare module "virtual:cyclops-speech" {
 
 // The finished models, if a build has made them. See baked.ts.
 declare module "virtual:models" {
-  export const packs: Partial<Record<"game" | "looks", { url: string; size: number }>>;
+  export const url: string | undefined;
+  export const size: number;
 }

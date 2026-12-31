@@ -18,9 +18,10 @@ after(async () => { mock.restoreAll(); await r?.close?.(); });
 const formOf = species => bestiary.findIndex(kind => kind.species === species);
 const hairOf = fig => fig.bones.flatMap(({ node }) => BeastHair.of(node.children[0]) ?? []);
 
-test("those with a coat grow hair once it is asked for, and the others never do", () => {
-  const wolf = new Figure(true, formOf("wolf"));
-  assert.equal(hairOf(wolf).length, 0, "an ordinary run keeps the old coats");
+test("those with a coat have hair in every game, unless it is asked away, and the others never do", () => {
+  wearNewCoats(false);
+  const wolf = new Figure(true, formOf("folk-wolf"));
+  assert.equal(hairOf(wolf).length, 0);
   wearNewCoats(true);
   for (const [form, { species }] of bestiary.entries()) {
     const fig = new Figure(true, formOf(species)), hair = hairOf(fig);
@@ -38,17 +39,18 @@ test("those with a coat grow hair once it is asked for, and the others never do"
   }
   // Another one of the kind has the same hair.
   wolf.animate(0, 0, -1, 1, 0);
-  const other = new Figure(true, formOf("wolf"));
+  const other = new Figure(true, formOf("folk-wolf"));
   other.animate(0, 0, -1, 1, 0);
   assert.deepEqual(hairOf(wolf).map(h => h.geometry.id), hairOf(other).map(h => h.geometry.id));
   wearNewCoats(false);
   other.animate(.1, 0, -1, 1, 0);
-  assert.ok(hairOf(other).length && hairOf(other).every(h => !h.visible), "the old coat comes back");
+  assert.ok(hairOf(other).length && hairOf(other).every(h => !h.visible), "the painted coat comes back");
+  wearNewCoats(true);
 });
 
 test("a cut leaves hair on both halves, each on its own side, and takes it along at the end", () => {
   wearNewCoats(true);
-  const scene = new Scene(), store = new CorpseStore(scene), fig = new Figure(true, formOf("wolf"));
+  const scene = new Scene(), store = new CorpseStore(scene), fig = new Figure(true, formOf("folk-wolf"));
   scene.add(fig.root);
   fig.animate(0, 0, -1, 1, 0);
   fig.root.updateMatrixWorld(true);
@@ -71,37 +73,53 @@ test("a cut leaves hair on both halves, each on its own side, and takes it along
   scene.traverse(object => { if (object instanceof BeastHair) left++; });
   assert.equal(left, 0);
   store.dispose();
-  wearNewCoats(false);
+});
+
+test("hair parts around a wound on everyone that has any", () => {
+  for (const [form, { species }] of bestiary.entries()) {
+    if (!furred.includes(species) && !isFolk(form)) continue;
+    const fig = new Figure(true, form);
+    fig.root.updateMatrixWorld(true);
+    for (const { node } of fig.bones) {
+      const [mesh] = node.children, hair = BeastHair.of(mesh);
+      if (!hair) continue;
+      const { WOUNDS } = hair.material.defines, before = hair.material.uniforms.cutCenters.value, point = mesh.localToWorld(mesh.geometry.boundingBox.getCenter(new Vector3()));
+      assert.ok(WOUNDS > 0 && before.every(({ w }) => !w), `${species} ${node.name}`);
+      const at = (x, z) => point.clone().add(new Vector3(x, 0, z)), plane = new Plane().setFromNormalAndCoplanarPoint(new Vector3(0, 1, 0), point);
+      fig.wounds.slash(mesh, { point, plane, travel: new Vector3(1, 0, 0), speed: 20 }, new Triangle(at(-2, -2), at(2, -2), at(2, 2)), new Triangle(at(-2, -2), at(2, 2), at(-2, 2)), 1);
+      for (const cut of ["cutCenters", "cutAxes", "cutWidths"]) assert.equal(hair.material.uniforms[cut].value, mesh.material.uniforms[cut].value, `${species} ${node.name}`);
+      assert.ok(hair.material.uniforms.cutCenters.value[0].w > 0 && before.every(({ w }) => !w), "nobody else is wounded with it");
+    }
+    fig.dispose();
+  }
 });
 
 test("the study brings everyone with a coat, holds them still and lets them loose", () => {
   const game = new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true, folk: false } });
+  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true } });
   const step = n => { for (let i = 0; i < n; i++) { game.enter(); r.Health.left[r.fighterAt(0)] = 100; r.advance([{ ...r.idle(), acts: [] }]); } };
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   const packed = () => r.living.enemies.list().map(e => bestiary[r.Enemy.form[e]].species), places = () => r.living.enemies.list().map(e => r.Position.at(e).toArray());
-  assert.deepEqual(packed(), [...furred]);
+  assert.deepEqual(packed(), redrawn.map(name => "folk-" + name));
   const before = places();
   step(240);
   assert.deepEqual(places(), before);
   pickFight("goat", 3);
-  assert.deepEqual(packed(), ["goat", "goat", "goat"]);
+  assert.deepEqual(packed(), Array(3).fill("folk-goat"));
   const stood = places();
   r.Study.still[r.arena] = 0;
   step(120);
   assert.notDeepEqual(places(), stood);
   for (const e of r.living.enemies.list()) r.destroy(e);
   step(900);
-  assert.deepEqual(packed(), ["goat", "goat", "goat"], "they come back");
-  // The same animals as they were drawn anew.
-  r.Study.folk[r.arena] = 1;
-  pickFight(undefined, 3);
-  assert.deepEqual(packed(), redrawn.map(name => "folk-" + name));
+  assert.deepEqual(packed(), Array(3).fill("folk-goat"), "they come back");
   pickFight("crocodile", 3);
   assert.deepEqual(packed(), ["folk-crocodile"], "a large one comes alone");
   pickFight("wolf", 3);
   assert.deepEqual(packed(), Array(3).fill("folk-wolf"));
+  pickFight("bull", 3);
+  assert.deepEqual(packed(), Array(3).fill("bull"));
 });
 
 test("a head that is cut in two keeps an eye on either side, and the skin closes over every part", () => {

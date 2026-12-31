@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { BloodReceiver, IchorEvent } from "../blood";
-import { bestiary, crocForm, greatbow, monkeyForm, vultureForm, vultureSpit } from "../bestiary";
+import { bestiary, crocForm, greatbow, kin, monkeyForm, vultureForm, vultureSpit } from "../bestiary";
 import { forgetPose, poseBeast } from "../beastPose";
 import { Centipede } from "../centipede";
 import { Cyclops as Giant } from "../cyclops";
@@ -354,7 +354,7 @@ export class FieldView {
     fig.gaze?.track(prey, dt);
     remains.history.sample(fig, dt);
     // The leapers have all four feet off the ground.
-    if (!Melee.has(id) || (form !== 2 && form !== 3 && form !== monkeyForm)) this.wade(beast);
+    if (!Melee.has(id) || ![2, 3, monkeyForm].includes(kin[form])) this.wade(beast);
   }
   private wade({ fig, velocity }: Beast) {
     const size = fig.root.scale.x;

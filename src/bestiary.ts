@@ -25,7 +25,7 @@ export const bestiary = [
     size: 1.16,
     sizeClass: "medium",
     damage: 18,
-    frequency: 3,
+    frequency: 0,
     mass: 1.32,
     releaseAt: 0.34,
     contactAt: 0.5,
@@ -43,7 +43,7 @@ export const bestiary = [
     size: 1.0,
     sizeClass: "medium",
     damage: 15,
-    frequency: 4,
+    frequency: 0,
     mass: 0.96,
     releaseAt: 0.43,
     contactAt: 0.63,
@@ -61,7 +61,7 @@ export const bestiary = [
     size: 0.95,
     sizeClass: "small",
     damage: 12,
-    frequency: 5,
+    frequency: 0,
     mass: 0.91,
     releaseAt: 0.4,
     contactAt: 0.61,
@@ -79,7 +79,7 @@ export const bestiary = [
     size: 0.79,
     sizeClass: "small",
     damage: 6,
-    frequency: 7,
+    frequency: 0,
     mass: 0.59,
     releaseAt: 0.43,
     contactAt: 0.63,
@@ -98,7 +98,7 @@ export const bestiary = [
     size: .60,
     sizeClass: "small",
     damage: 9,
-    frequency: 3,
+    frequency: 0,
     mass: .46,
     releaseAt: 0.35,
     contactAt: 0.59,
@@ -137,39 +137,42 @@ export const bestiary = [
     mass: .91, releaseAt: .36, contactAt: .53, recoverAt: .76,
     pace: 2.25, stride: .78, hip: .94, pitch: -.66, attackTime: 2.35, lunge: 0,
   },
-  // The old animals drawn anew, as something between a beast and a person. Only
-  // the study of the new looks has them, so no wave ever picks one. Those that
-  // are `like` another fight and sound as it does.
+  // The animals as the game has them, something between a beast and a person.
+  // Each fights and sounds as the plain one that it is `like`, which no longer
+  // comes itself.
   {
-    species: "folk-crocodile", like: 1, liveLimit: 1, tailSegments: 8, size: 1.55, sizeClass: "large", damage: 25, frequency: 0,
+    species: "folk-crocodile", like: 1, liveLimit: 1, tailSegments: 8, size: 1.55, sizeClass: "large", damage: 25, frequency: 2,
     mass: 2.6, releaseAt: .34, contactAt: .5, recoverAt: .57, pace: 2.15, stride: .76, hip: .86, pitch: -1.02, attackTime: 2.6, lunge: 4.2,
   },
   {
-    species: "folk-goat", like: 2, tailSegments: 2, size: 1.08, sizeClass: "medium", damage: 15, frequency: 0,
+    species: "folk-goat", like: 2, tailSegments: 2, size: 1.08, sizeClass: "medium", damage: 15, frequency: 4,
     mass: 1.02, releaseAt: .43, contactAt: .63, recoverAt: .7, pace: 2.43, stride: .92, hip: 1.40, pitch: -.17, attackTime: 1.32, lunge: 3.1,
   },
   {
-    species: "folk-wolf", like: 3, tailSegments: 5, size: 1.05, sizeClass: "small", damage: 12, frequency: 0,
+    species: "folk-wolf", like: 3, tailSegments: 5, size: 1.05, sizeClass: "small", damage: 12, frequency: 5,
     mass: .91, releaseAt: .4, contactAt: .61, recoverAt: .68, pace: 3.08, stride: .98, hip: 1.29, pitch: -.62, attackTime: 1.36, lunge: 4,
   },
   {
-    species: "folk-hyena", like: 4, tailSegments: 3, size: .80, sizeClass: "small", damage: 6, frequency: 0,
+    species: "folk-hyena", like: 4, tailSegments: 3, size: .80, sizeClass: "small", damage: 6, frequency: 7,
     mass: .59, releaseAt: .43, contactAt: .63, recoverAt: .78, pace: 2.66, stride: .80, hip: .90, pitch: -.62, attackTime: 3.25, lunge: 2,
   },
   {
-    species: "folk-monkey", like: 5, liveLimit: 3, tailSegments: 7, size: .70, sizeClass: "small", damage: 9, frequency: 0,
+    species: "folk-monkey", like: 5, liveLimit: 3, tailSegments: 7, size: .70, sizeClass: "small", damage: 9, frequency: 3,
     mass: .46, releaseAt: .35, contactAt: .59, recoverAt: .69, pace: 2.95, stride: .70, hip: .75, pitch: -.22, attackTime: .95, lunge: 2.55,
   },
 ] as const;
 
-// Which of the old animals each one takes after.
+// Which of the plain animals each one takes after.
 export const kin = bestiary.map((entry, form) => "like" in entry ? entry.like : form);
 export const crocForm = bestiary.findIndex(entry => entry.species === "folk-crocodile");
 // Every animal has a number of its own, from which its kind follows and what is
 // odd about it. The later kinds leave the oddities of the first as they were.
 export const oddity = (variant: number) => variant % bestiary.length + crocForm * Math.floor(variant / bestiary.length);
 export const isFolk = (form: number) => form >= crocForm;
-export const looks = bestiary.map((_, form) => form).filter(isFolk);
+// What comes in place of a plain animal, and everything else as it is.
+export const heirOf = (form: number) => { const heir = bestiary.findIndex(entry => "like" in entry && entry.like === form); return heir < 0 ? form : heir; };
+// Everyone that a game can meet.
+export const cast = bestiary.map((_, form) => form).filter(form => heirOf(form) === form);
 
 // Scale time spent preparing an attack, independently of travel and recovery.
 // The pose timeline and its contact markers stay in their original units.
@@ -208,7 +211,7 @@ export const wolfClawsFrom = 3.1;
 export const turnRate = (form: number) => isFolk(form) ? (6.6 / Math.sqrt(bestiary[form].mass) - .9) * (form === crocForm ? .56 : 1) : Infinity;
 // The long body of the crocodile is no quicker when it takes aim, so whoever runs round it gets away.
 export const crocAims = 2.3;
-// The new looks fight like the animals they take after, except for this one.
+// They all fight like the animals they take after, except for this one.
 export const fightsAs = (form: number) => form === crocForm ? form : kin[form];
 export const attackOf = (form: number) => form === crocForm ? crocAttack : meleeAttacks[form];
 
@@ -300,7 +303,7 @@ export function jackalAttack(distance:number, last?:JackalMelee):JackalMove | un
 const hyenaBeats = [0, .36, .62, 1];
 export function strikeBeat(form: number, cycle: number) {
   const t = Math.min(1, Math.max(0, cycle));
-  if (form !== 4) return { beat: 0, phase: t, count: 1, span: 1 };
+  if (kin[form] !== 4) return { beat: 0, phase: t, count: 1, span: 1 };
   // First swipe announces the combo, the return is fast, the last has weight.
   const beat = t < hyenaBeats[1] ? 0 : t < hyenaBeats[2] ? 1 : 2;
   const start = hyenaBeats[beat], end = hyenaBeats[beat+1];
