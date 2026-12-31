@@ -1,7 +1,7 @@
 import * as T from "three";
 import { fitClothing } from "./fittedAnatomy";
-import fileURL from "./heroFace.bin?url";
-import { sampledPair, type Splat } from "./splats";
+import type { Splat } from "./splats";
+import encoded from "virtual:hero-face";
 
 // The fighter's face, sculpted from a head scan by tools/bake_hero_face.py.
 // Infinite, 3D Head Scan by Lee Perry-Smith, CC BY 3.0. The derivative reshapes
@@ -13,7 +13,9 @@ const finishes = [
   { rough: .95, thin: .00028 },
   { rough: .30, thin: .00016 },
 ];
-function samples(file: DataView, every: number): Splat[] {
+// Up close all of it, and from afar only one sample of `every`.
+export function heroFace(every = 1): Splat[] {
+  const file = new DataView(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)).buffer);
   const splats: Splat[] = [];
   for (let at = 0, i = 0; at < file.byteLength; at += bytes, i++) {
     const kind = file.getUint8(at + 15), { rough, thin } = finishes[kind];
@@ -35,15 +37,3 @@ function samples(file: DataView, every: number): Splat[] {
   fitClothing("head", 1, splats);
   return splats;
 }
-
-export function readFace(file: DataView) {
-  const mesh = sampledPair(samples(file, 1), samples(file, 5));
-  (mesh.material as T.ShaderMaterial).defines.FINE_FACE = 1;
-  return mesh;
-}
-
-let shape: Promise<T.Mesh> | undefined;
-export const heroFace = () => shape ??= fetch(fileURL).then(async answer => {
-  if (!answer.ok) throw Error("The face is not there.");
-  return readFace(new DataView(await answer.arrayBuffer()));
-}).catch(error => { shape = undefined; throw error; });

@@ -11,7 +11,7 @@ import { fairyLight } from "../fairyLight";
 import type { Slide } from "../footprints";
 import { Figure } from "../figures";
 import { GroundDirt } from "../groundDirt";
-import { dress, dressCape, dressFace, type Livery } from "../livery";
+import { dress, dressCape, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
 import { RidingCape } from "../ridingCape";
@@ -243,29 +243,6 @@ export class FighterView {
     figure.wearCape(on ? this.cape : undefined);
     if (on) figure.injuries!.cover(figure.root.getObjectByName("cape")!);
     this.blood.dress();
-  }
-  // The new face takes the place of the old one, for as long as a fixture shows it.
-  private faces?: { old: T.Mesh; fresh: T.Mesh };
-  wearFace(shape: T.Mesh | undefined) {
-    const { head, blood } = this;
-    if (!shape && !this.faces) return;
-    // Nothing on the old skin may stay on it, or come along.
-    blood.reset();
-    if (!this.faces) {
-      const old = head.children[0] as T.Mesh, fresh = shape!.clone(), worn = old.material as T.ShaderMaterial, material = worn.clone();
-      // It moves, heals and is wounded as the old one is.
-      material.uniforms = { ...worn.uniforms };
-      material.defines.FINE_FACE = 1;
-      fresh.traverse(part => { if (part instanceof T.Mesh) part.material = material; });
-      dressFace(fresh, this.livery);
-      this.faces = { old, fresh };
-    }
-    const next = shape ? this.faces.fresh : this.faces.old, [now] = head.children;
-    if (now === next) return;
-    head.children[0] = next;
-    now.parent = null;
-    next.parent = head;
-    blood.dress();
   }
   // The cloak and the hair have a life of their own. The rules know nothing of it.
   settleCloth(speed: number, glide?: number, roll?: number) {

@@ -21,3 +21,7 @@ declare module "virtual:models" {
   export const url: string | undefined;
   export const size: number;
 }
+declare module "virtual:hero-face" {
+  const encoded: string;
+  export default encoded;
+}

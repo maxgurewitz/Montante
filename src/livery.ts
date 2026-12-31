@@ -47,8 +47,13 @@ const outfit: Dye = (color, metal, rough) => {
 const dyes: Record<string, Dye> = {
   cape: wool,
   hair: (color, metal, rough) => (rough > .8 ? hair : skin)(color, metal, rough),
-  // The brows are cloth among the skin.
-  head: (color, metal, rough) => (rough > .9 ? brown : skin)(color, metal, rough),
+  // The brows and the beard are hair among the skin, and the eyes stay brown.
+  head: (color, metal, rough) => {
+    if (rough < .5) return;
+    (rough > .9 ? brown : skin)(color, metal, rough);
+    // Such fine skin catches more of the light than the hands do.
+    if (rough < .9) color.multiplyScalar(.76);
+  },
   hip: outfit, spine: outfit, arm: outfit, forearm: outfit, thigh: outfit, shin: outfit, foot: outfit,
 };
 
@@ -87,15 +92,6 @@ export function dress(fighter: Figure, livery: Livery) {
     if (dye) recolor(node.children[0], dye);
   }
   for (const steel of fighter.outfit?.plates ?? []) recolor(steel, outfit);
-}
-// The eyes in it are the same man's.
-export function dressFace(head: T.Object3D, livery: Livery) {
-  if (livery === "bone") recolor(head, (color, metal, rough) => {
-    if (rough < .5) return;
-    dyes.head(color, metal, rough);
-    // This skin catches more of the light than the old one did.
-    if (rough < .9) color.multiplyScalar(.76);
-  });
 }
 export function dressCape(parts: readonly T.Mesh[], livery: Livery) {
   if (livery === "bone") for (const part of parts) recolor(part, outfit);
