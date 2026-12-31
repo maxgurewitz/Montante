@@ -2392,13 +2392,8 @@ void main() {
   #endif
   #ifdef EYE_BLOOD
     // Evaluate a continuous film on the visible skin in head-local space.
-    // The nose-side endpoint in bake_face.py is (.023, .1422) in
-    // absolute scan coordinates. Apply the head fit and mirror for the shut eye.
-    #ifdef FINE_FACE
+    // Where the eyes of tools/bake_hero_face.py end at the nose, after the head fit.
     const vec2 innerCorner = vec2(.0181, .1366);
-    #else
-    const vec2 innerCorner = vec2(.01714, .12944);
-    #endif
     float side = step(0., surface.x);
     float down = innerCorner.y - surface.y;
     float flow = max(0.,eyeBleedTime - side*.18);
@@ -2927,8 +2922,6 @@ export function bakedPair(name: string, near: () => Splat[] | undefined, far: ()
   });
   return shapes && dressCloud(shapes, false);
 }
-// For a surface that comes as finished samples.
-export const sampledPair = (near: Splat[], far: Splat[]) => dressCloud({ near: splatGeometry(near), far: splatGeometry(far) }, false);
 function withDistant(mesh: THREE.Mesh, coarse: THREE.BufferGeometry) {
   const { geometry, material } = mesh;
   // The template owns both buffers. Three's native LOD clones only the mesh

@@ -230,8 +230,6 @@ Choose **Dog collar combat** to have the keeper offer you the collar. Take it, a
 
 Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take successive hits to hear the battle cries and see steam rise as your rage builds. Evade further hits until the rage fades. For now the armbands come only with this fixture. [Open the combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=berserker-armbands).
 
-Choose **New face for the fighter** to see his face from near by, with both eyes open, dark brows and a trimmed beard. The buttons switch between the new face and the old one, step back to the bust and to the view in play, turn the camera, and call enemies. [Open the face fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=face).
-
 The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
