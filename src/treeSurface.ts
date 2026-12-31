@@ -29,6 +29,7 @@ export function dressTree(mat: T.ShaderMaterial) {
   mat.uniforms.leafScan = leafScan;
   mat.uniforms.snowCover = winter.cover;
   mat.uniforms.seasonTurn = winter.turn;
+  mat.uniforms.leafyOaks = winter.leafy;
   Object.assign(mat.uniforms, yearUniforms);
   mat.uniforms.snowPowder = { value: 0 };
 }
