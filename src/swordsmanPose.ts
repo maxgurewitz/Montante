@@ -139,6 +139,13 @@ const sweptTurn=(sweep:number,coil:number)=>{
   const round=aroundBack(sweep), down=ontoGrip(sweep), turn=(front:number,back:number,waits:number)=>lerp(lerp(front,back,round),waits,down);
   return {...bigTurn,hipWaits:turn(-.24,.38,.42)+.20*coil,chestWaits:turn(-.42,.50,.22)+.10*coil,headWaits:turn(.56,-.80,-.60)-.28*coil};
 };
+// The body answers that arm, a moment ahead of it: away from it to the side of
+// the sword, then deep forward with the left hip out towards the pistol, and
+// last a crouch over the leg on the sword's side.
+const answer=(sweep:number,coil:number)=>{
+  const round=aroundBack(sweep+.09), down=ontoGrip(sweep), beat=(out:number,behind:number,grip:number)=>lerp(lerp(out,behind,round),grip,down);
+  return {aside:beat(.27,.26,.20)+.05*coil,bow:beat(.06,.34,.24)+.07*coil,hips:beat(-.03,-.09,.04),sink:beat(.03,.07,.13)+.04*coil,dip:beat(-.24,-.16,-.04)};
+};
 const bigTurn={hipWaits:.30,chestWaits:.44,headWaits:-.76,hipAims:-.48,chestAims:-.78,lean:-.27,twist:.30,rock:.30};
 export function poseSwordsman(rig: HeroRig, time: number, speed: number, swing: number, side: number, hurt: number, gait?: RunPose) {
   const { stance: { armTime, armStep }, e } = rig;
@@ -659,7 +666,16 @@ function swordsmanPose(
     if(pistol.bold){
       // The whole body goes with a blow, and only the head and hand with a slip.
       const knock=pistol.knock!, way=pistol.knockWay!, slip=pistol.slip!;
-      hip.position.y-=.12*Math.max(waiting*(.35+.65*ontoGrip(pistol.sweep!)),reach)+.07*knock;
+      const bend=answer(pistol.sweep!,pistol.coil!), bends=waiting*(1-reach)*(1-knock)*(1-.5*smoothstep(speed,.10,.50));
+      hip.position.y-=Math.max(bend.sink*waiting,.12*reach)+.07*knock;
+      hip.position.x+=bend.hips*bends;
+      if(bends){
+        const over=new Quaternion().setFromEuler(new Euler(-bend.bow*bends,0,-bend.aside*bends)), upright=hip.quaternion.clone().multiply(chest.quaternion);
+        chest.quaternion.premultiply(over.clone().premultiply(hip.quaternion.clone().invert()).multiply(hip.quaternion));
+        // His eyes stay on whoever he means to shoot.
+        const level=over.invert().premultiply(upright.clone().invert()).multiply(upright);
+        head.quaternion.premultiply(new Quaternion().slerp(level,.75));
+      }
       hip.position.z+=.07*waiting*(1-reach)-.07*reach+.17*kick+.10*knock*way;
       hip.rotation.y+=.26*knock*way;
       chest.rotation.y+=.62*knock*way;
@@ -1045,7 +1061,7 @@ function swordsmanPose(
     const {lead,knock,slip}=pistol, waits=.94*pistol.lower*(1-pistol.free);
     // It swings against the other arm, as its counterweight.
     const round=aroundBack(pistol.sweep!), down=ontoGrip(pistol.sweep!), trails=lerp(lerp(.85,-.55,round),.10,down)-.60*pistol.coil!;
-    if(waits)blade.lerp(new Vector3(.92,-.02,trails).normalize(),waits).normalize();
+    if(waits)blade.lerp(new Vector3(.92,answer(pistol.sweep!,pistol.coil!).dip,trails).normalize(),waits).normalize();
     if(lead)blade.lerp(new Vector3(.27,.16,.95).normalize(),lead).normalize();
     if(knock)blade.lerp(new Vector3(.72,-.30,-.62).normalize(),.85*knock*(1-engagement)).normalize();
     if(slip)blade.add(new Vector3(0,.10*Math.sin(29*time),.22*Math.sin(23*time)).multiplyScalar(slip)).normalize();
@@ -1181,8 +1197,8 @@ function swordsmanPose(
     const hold=(x:number,y:number,z:number,weight:number)=>{
       if(weight)wrist.lerp(new Vector3(x,y,z).applyQuaternion(inChest).add(rig.arms[1].position),weight);
     };
-    hold(.38,-.33,-.05,.94*pistol.lower*(1-pistol.free));
-    hold(.16,-.26,.36,pistol.lead);
+    hold(.34,-.40,-.14,.94*pistol.lower*(1-pistol.free));
+    hold(.22,-.40,.34,pistol.lead);
     hold(.36,-.34,-.16,.85*pistol.knock!*(1-engagement));
   }else if(oneHanded)wrist.lerp(new Vector3(.19,-.35,-.19).applyQuaternion(inChest)
     .add(rig.arms[1].position),oneHanded);
@@ -1254,6 +1270,10 @@ function swordsmanPose(
     }
   }
   if (whirl) rightElbow.lerp(new Vector3(.72,-.65,.18),orbit);
+  // Alone on the hilt, that arm hangs from its shoulder with the elbow behind it
+  // and away from the ribs.
+  const alone=pistol?.bold ? oneHanded/.9 : 0;
+  if(alone)rightElbow.lerp(new Vector3(.55,-.90,.85),Math.min(1,alone));
   if(fitting && (fitting.engage>0 || fitting.parkSword>0)){
     const h=fitting.holder, free=1-h, sign=h ? 1 : -1, weapon=rig.weapon;
     const rest=fitting.kind==="gale-gloves" ? gloveSwordHilt : undefined;
@@ -1302,7 +1322,7 @@ function swordsmanPose(
   // Between a walk and a sprint, straightening the wrist would tuck the
   // right elbow into the ribs.
   const jog = smootherstep(speed,.1,.3)*(1-smootherstep(speed,.6,.8));
-  solveLimb(rig.arms[1], rig.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight*(1-jog)*(1-aroundRight),
+  solveLimb(rig.arms[1], rig.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight*(1-jog)*(1-aroundRight)*(1-Math.min(1,alone)),
     entry ? p=>trackPoint(entry, e, entry.elbow, e, p) : undefined,swivel(1));
   const support = wrist.clone().addScaledVector(bladeInChest, -handSpacing);
   if(pistol){
