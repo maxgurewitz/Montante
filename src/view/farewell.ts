@@ -151,6 +151,7 @@ export class Dawn {
         meadow?.fadeBlood(0);
         lawn?.fadeBlood(0);
         snow.fadeBlood(0);
+        stage.wilds?.fadeBlood(0);
         this.wake(shot.landing);
       }
       shot.poseHero(clock, foot => mine.step(foot, .28, mine.dirt.bootContact(foot), standstill));
@@ -168,6 +169,7 @@ export class Dawn {
       meadow?.fadeBlood(faded);
       lawn?.fadeBlood(faded);
       snow.fadeBlood(faded);
+      stage.wilds?.fadeBlood(faded);
     }
     if (show.me) mine.settle(show.me, dt);
     show.remains.age(dt * 2);
@@ -190,5 +192,6 @@ export class Dawn {
   dispose() {
     this.shot.dispose();
     this.stage.snow.fadeBlood(0);
+    this.stage.wilds?.fadeBlood(0);
   }
 }
