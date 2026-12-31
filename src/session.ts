@@ -1,12 +1,13 @@
 import type { Checkpoint } from "./checkpoint";
 import { CueLog, type Play } from "./cueLog";
 import { advance } from "./rules/advance";
-import { Game } from "./rules/ecs";
+import { Game, playing } from "./rules/ecs";
 import { listen } from "./rules/effects";
 import { idle, looked, repeat, setInputs, settle, steady, type Input } from "./rules/input";
 import { watchPoses } from "./rules/posing";
 import { layRun, resume, takeCheckpoint } from "./rules/run";
-import { arena, Clock, Run, type Seat } from "./rules/schema";
+import { isAttending } from "./rules/presence";
+import { arena, AsksAgain, Away, Clock, fighterAt, Run, type Seat } from "./rules/schema";
 import { setTime, step } from "./rules/time";
 import { packetTicks, writeUp, type Bytes, type Copy, type Decided, type Down, type Holding } from "./wire";
 
@@ -161,14 +162,17 @@ export class SharedSession implements Session {
 
   // ---- The decided game, for whoever needs it
   private read<T>(what: () => T): T {
+    const entered = playing();
     this.verified.enter();
-    try { return what(); } finally { this.game.enter(); }
+    try { return what(); } finally { entered.enter(); }
   }
   private get about(): Holding {
     return { seed: Run.seed[arena], progress: Run.played[arena], begun: Run.stage.of(arena) !== "waiting" };
   }
   // Undefined until there has been a game at all.
   get holds() { return this.begun ? this.read(() => this.about) : undefined; }
+  // Whose player has asked for another run, and who is still on the line.
+  get table() { return this.read(() => ([0, 1] as const).map(fighterAt).map(f => ({ asks: AsksAgain.has(f), here: isAttending(f), away: Away.has(f) }))); }
   copy(): Copy { return { tick: this.confirmedTo, last: this.last, state: this.verified.save() }; }
   // The partner has only just come in, perhaps, and must be in their own copy.
   copyFrom(tick: number, give: (copy: Copy) => void) {

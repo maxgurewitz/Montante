@@ -234,10 +234,8 @@ function pickUp({ state, save }: Waiting, next: "menu" | "paused") {
 
 function launch() {
   if (menus.busy) return;
-  if (mode === "dead" && party.online) {
-    party.playAgain();
-    menus.say("Starting again…");
-  } else if (mode === "dead" && scene().campaign && farewell) startDawn();
+  if (mode === "dead" && party.online) party.playAgain();
+  else if (mode === "dead" && scene().campaign && farewell) startDawn();
   else if (mode === "ready" && fixture && requested === fixture && (scene().offer || coop())) startRun(fixture);
   else if (mode === "ready" && !fixture && saved) resumeRun(saved);
   else if (mode === "ready" || mode === "dead") menus.askForNew();
@@ -505,6 +503,7 @@ function draw(dt: number) {
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
   hud.drawPartner(farewell || dawn ? undefined : show.mate, party.partnerName, waiting);
+  if (mode === "dead" && party.online) menus.rematch(party.rematch);
   if (live() && !dawn) guide.draw(me, mine, show.mate, { gathering: waiting, offline: party.offline }, lifts, stage, dt, show.field.cyclopsRig);
 
   // What is heard.

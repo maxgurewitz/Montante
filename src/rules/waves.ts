@@ -15,8 +15,8 @@ import { beginReward, sharingGifts, startRefill } from "./gifts";
 import { dismissGrizzly, grizzlyEntryDistance, grizzlyLives, raiseGrizzly } from "./grizzly";
 import { inputOf } from "./input";
 import { giveLuck } from "./luck";
-import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterAt, flying, Gone, grizzly, GrizzlyDying, Health,
-  Knocked, living, OwedGift, Position, Refill, Run, SpawnBag, Study, Wave } from "./schema";
+import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterAt, flying, grizzly, GrizzlyDying, Health,
+  living, OwedGift, Position, Refill, Run, SpawnBag, Study, Wave } from "./schema";
 import { welcomeBack } from "./presence";
 import { destroy, type Entity } from "./ecs";
 import { chimeraSize } from "../chimeraRig";
@@ -30,7 +30,7 @@ export interface RunCues {
   lost(): void;
 }
 
-const entry = new Vector3(), beyond = new Vector3();
+const entry = new Vector3();
 export const fixture = () => fixtureOf(Study.fixture.of(arena) as FixtureId | undefined);
 // The boss that was picked, if it was one.
 const pickedBoss = () => {
@@ -139,14 +139,12 @@ export function finishBossEncounter(kind: BossKind, at: Vector3) {
   fx.bossFell(kind, at);
   // Pick the site now so the camera can settle there before the first tremor.
   save("reward");
-  if (fixture().picks) return;
+  if (fixture().picks || Run.stage.of(arena) === "falling") return;
+  // The keeper comes up for a fallen fighter as well. The gifts lie there until
+  // their partner has woken them, and the next wave until they have chosen.
   for (const f of everyFighter()) {
-    // A fallen fighter meets the keeper once their partner has revived them.
-    if (Downed.has(f) || Away.has(f)) OwedGift.add(f, { at });
-    else if (isStanding(f)) {
-      startRefill(f, "boss");
-      beginReward(f, at);
-    }
+    if (isStanding(f)) startRefill(f, "boss");
+    beginReward(f, at);
   }
 }
 
@@ -185,7 +183,7 @@ export function advanceWave(dt: number) {
     return;
   }
   // Nobody is left behind. The next pack comes when both are on their feet.
-  if (everyFighter().some(f => Downed.has(f) || Away.has(f) || OwedGift.has(f))) return;
+  if (everyFighter().some(f => Downed.has(f) || Away.has(f))) return;
   if (living.enemies.count || flying.shots.count || flying.drops.count || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives()) return;
   if (Wave.intermission[arena] === 0 && (scene.picks || !isBossWave(Wave.number[arena])))
     for (const f of everyFighter()) startRefill(f, "wave", scene.picks ? maxHealth : waveHealTarget(Wave.number[arena], healthOf(f), maxHealth));
@@ -196,14 +194,11 @@ export function advanceWave(dt: number) {
   if (!score?.hold) nextWave(false, score?.lead ?? 0);
 }
 
-// A gift that was owed while its fighter was on the ground, or out of the game.
+// A partner who had to walk here has caught up.
 export function settleGifts() {
   for (const f of everyFighter()) {
-    if (!OwedGift.has(f) || !isStanding(f) || Knocked.has(f) || centipedeLives() || chimeraLives() || cyclopsLives() || grizzlyLives() || bossFalling()) continue;
-    const partner = mateOf(f);
-    if (partner && !Gone.has(partner) && Position.at(f).distanceTo(Position.at(partner)) >= 8) continue;
-    beyond.copy(OwedGift.at.at(f));
+    if (!OwedGift.has(f) || Position.at(f).distanceTo(Position.at(mateOf(f))) >= 8) continue;
     OwedGift.remove(f);
-    beginReward(f, Wave.opening[arena] ? undefined : beyond);
+    beginReward(f);
   }
 }

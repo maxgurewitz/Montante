@@ -15,8 +15,8 @@ import { callHound, collarSpot, fetchHound, houndWaits } from "./hounds";
 import { cameraOf, inputOf, viewOf } from "./input";
 import { type Country, land } from "./land";
 import { giveLuck, roll } from "./luck";
-import { arena, Belongings, BombBelt, DrawnBlood, Facing, fighterAt, GiftWalk, Gloves, Health, Lift, lifts, openLifts, Position,
-  Rage, Refill, Run, Runner, Scarred, scarred, type Seat, seatOf, Study, Wave } from "./schema";
+import { arena, Belongings, BombBelt, Downed, DrawnBlood, Facing, fighterAt, GiftWalk, Gloves, Health, Lift, lifts, openLifts,
+  Position, Rage, Refill, Run, Runner, Scarred, scarred, type Seat, seatOf, Study, Wave } from "./schema";
 import { now } from "./time";
 import { fixture } from "./waves";
 import { wood } from "./wood";
@@ -100,6 +100,9 @@ export function closeLift(f: Entity) {
 }
 
 const ahead = new Vector3(), right = new Vector3(), spot = new Vector3(), roof = new Vector3(), screen = new Vector3(), corner = new Vector3();
+// How far a cloth and a shaft stay from the middle of somebody on the ground,
+// which leaves the ring of light around them free to whoever wakes them.
+const sickbed = 3.4;
 const fitting = new Vector3(), stance = new Vector3(), crown = new Vector3(), nearest = new Vector3(), sightline = new Line3();
 // Keep the lift and the walk to the canvas clear of trees, water and any
 // fallen boss, and in view of the fighter it is for.
@@ -138,12 +141,17 @@ function liftSite(f: Entity, corpse: Vector3) {
       if (Lift.has(liftOf(partner))) clear -= 6 * Math.max(0, 5 - spot.distanceTo(Lift.at.at(liftOf(partner))));
       clear -= 3 * Math.max(0, 2 - spot.distanceTo(Position.at(partner)));
     }
+    let crowding = 0;
+    for (const who of everyFighter()) if (Downed.has(who)) {
+      const x = Position.x[who], z = Position.z[who];
+      crowding += Math.max(0, sickbed - Math.min(Math.hypot(spot.x - x, spot.z - z), Math.hypot(roof.x - x, roof.z - z)));
+    }
     let outside = 0;
     for (const side of [-1, 1]) for (const back of [true, false]) {
       corner.copy(spot).addScaledVector(ahead, back ? 2.63 : -1.58).addScaledVector(right, side * 1.3).setY(back ? 2.54 : .06).project(camera);
       outside = Math.max(outside, Math.abs(corner.x) - .91, corner.y - .74, -corner.y - .87);
     }
-    const score = Math.min(3, clear) + 32 * Math.min(0, fittingSpace) - distance * .14 - Math.abs(screen.x) * .75 - 16 * outside +
+    const score = Math.min(3, clear) - 8 * crowding + 32 * Math.min(0, fittingSpace) - distance * .14 - Math.abs(screen.x) * .75 - 16 * outside +
       .8 * dirt - 2.5 * Math.sqrt(stalks);
     if (score > most) { most = score; best.copy(spot); }
   }

@@ -330,16 +330,20 @@ test("from the clearing to the end of a run, and into another", () => {
   for (let i = 0; i < 90 && look(host, stage) !== "falling"; i++) run(world, 1);
   assert.equal(look(host, stage), "falling");
   assert.equal(host.kept.at(-1).about.seed, 41);
-  // One of them watches the scene that follows. The other asks for more.
+  // One of them watches the scene that follows. The other asks for more, and
+  // both hear of it, but it takes the two of them.
   host.session.rest();
   const cues = host.cues.length;
   run(world, 1);
   assert.equal(host.cues.length, cues, "nobody hears the old run behind the scene");
   room.say(1, { k: "again", seed: 7 });
+  run(world, 2);
+  for (const p of world.pair) assert.deepEqual([look(p, () => r.Run.seed[r.arena]), p.session.table.map(({ asks }) => asks)], [41, [false, true]]);
+  room.say(0, { k: "again", seed: 8 });
   run(world, .5);
   assert.deepEqual(world.pair.map(p => p.arrivals.at(-1)), [true, true]);
-  for (const p of world.pair) assert.deepEqual(look(p, () => [r.Run.seed[r.arena], stage()]), [7, "playing"]);
-  assert.equal(host.kept.at(-1).about.seed, 7, "the new run is kept at once");
+  for (const p of world.pair) assert.deepEqual(look(p, () => [r.Run.seed[r.arena], stage()]), [8, "playing"]);
+  assert.equal(host.kept.at(-1).about.seed, 8, "the new run is kept at once");
   assert.ok(host.kept.at(-1).about.progress < 30);
   settle(world);
 });

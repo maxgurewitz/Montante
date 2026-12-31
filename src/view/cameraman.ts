@@ -8,9 +8,9 @@ import { centipedeIn, centipedeLives } from "../rules/centipede";
 import { chimeraLives } from "../rules/chimera";
 import { grizzlyLives } from "../rules/grizzly";
 import type { Entity } from "../rules/ecs";
-import { liftOf, owns } from "../rules/fighter";
+import { liftOf, mateOf, owns } from "../rules/fighter";
 import type { View } from "../rules/input";
-import { chimera, Dying, GiftWalk, grizzly, GrizzlyDying, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
+import { chimera, Downed, Dying, GiftWalk, grizzly, GrizzlyDying, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
 import { bossFalling } from "../rules/waves";
 import type { FieldView } from "./fieldView";
 import type { LiftView } from "./liftView";
@@ -129,9 +129,10 @@ export class Cameraman implements Eyes {
     // Its last cry is part of the fight.
     if (chimeraLives() || centipedeLives() || cyclopsLives() || cyclopsFalling() || grizzlyLives() || (centipedeIn() && bossFalling())) return field.boss;
   }
+  // While somebody lies on the ground, getting to them matters more than gifts.
   private visitor({ me, lift }: Subject) {
     const visit = liftOf(me);
-    return Lift.has(visit) && !GiftWalk.has(me) && !Lift.claimed.of(visit) ? lift.keeper : undefined;
+    return Lift.has(visit) && !Downed.has(me) && !Downed.has(mateOf(me)) && !GiftWalk.has(me) && !Lift.claimed.of(visit) ? lift.keeper : undefined;
   }
   // The player can't turn a view that something else is holding.
   locked(subject: Subject) { return !!subject.field.boss || !!this.visitor(subject); }
