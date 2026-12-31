@@ -23,7 +23,7 @@ export const folkCoats: Record<number, Coat> = {
   // limbs, a pale ruff from its cheeks to its chest, and a crest down its back.
   [hyenaFolk]: {
     dyes: sand,
-    hairs: { head: 10500, jaw: 700, spine: 11500, hip: 3000, tail: 900, arm: 2300, forearm: 1300, thigh: 2700, shin: 1200 },
+    hairs: { head: 10500, jaw: 700, spine: 15500, hip: 3000, tail: 900, arm: 2300, forearm: 1300, thigh: 2700, shin: 1200 },
     grow({ kind, last }, p, n) {
       const out = .35 * sign(p.x), stiff = { lift: 1.2, droop: .2, wide: 1.25, clump: .45 }, shag = { lift: .42, droop: .45, clump: .6, wide: 1.25 };
       if (kind === "tail") return last ? { many: 1, lie: [0, -.4, 1], long: .19, lift: .5, droop: .8, clump: .6, dye: spot } : { many: 1, lie: [0, -.2, 1], long: .075, ...shag };
@@ -46,8 +46,10 @@ export const folkCoats: Record<number, Coat> = {
         if (ridge > .35) return { many: 1, lie: [.3 * out, -.35, .5], long: (trunk ? .13 + .05 * smooth(p.y, .4, .9) : .10) * ridge ** .5, ...stiff, dye: crest };
         // The ribs show through where the coat is thin, low on the chest.
         const ruff = trunk ? smooth(p.y, .74, .90) : 0, front = smooth(-n.z, .1, .7), low = trunk ? front * (1 - ruff) * smooth(p.y, .08, .2) : 0;
+        // Close over the hump, so that the meat of it shows.
+        const hump = trunk ? smooth(p.z, .24, .36) * smooth(p.y, .50, .62) : 0;
         const dark = spotted(p, trunk ? smooth(p.z, -.13, -.04) : 1) > .4;
-        return none({ many: 1 - .72 * low, lie: [.8 * out, -1, .15], long: (dark ? .060 : .066) + .055 * ruff - .025 * low, ...shag, dye: dark ? spot : ruff * front > .25 ? cream : undefined });
+        return none({ many: 1 - .72 * low, lie: [.8 * out, -1, .15], long: (dark ? .060 : .066) + .055 * ruff * (1 - .65 * hump) - .025 * low - .016 * hump, ...shag, lift: .42 - .1 * hump, dye: dark ? spot : ruff * front > .25 ? cream : undefined });
       }
       const low = kind === "forearm" || kind === "shin", { fore, shin } = folkBuild[hyenaFolk], length = kind === "forearm" ? fore : shin, end = low ? smooth(-p.y, .45 * length, .85 * length) : 0;
       const dark = spotted(p, low ? .7 : 1) > .4 || end > .6;

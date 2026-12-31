@@ -428,6 +428,12 @@ function torso(form: number) {
   clay.add(egg([0, top - .02 * h, .130 * h], [.170 * h, .200 * h, .155 * h], -.35), .08)
     .add(muscle([[.050 * h, ny - .02, .060 * h], [.085 * h, top, .215 * h], [.070, top * .60, t.deep * .89]], [.062 * h, .070 * h, .024]), .05)
     .add(muscle([[.095 * h, ny - .04, -.060], [.150 * h, top + high * .25, .030], [w * .72, top * .98, .045]], [.050 * h, .060 * h, .036]), .05);
+  // It is a hunchback: a great heap of meat over the shoulders, higher on one side,
+  // in slabs that run down from the nape and overhang the small of the back.
+  if (form === hyenaFolk) clay.add(egg([.012, top + .020, .225], [.265, .235, .225], -.45), .08)
+    .add(egg([.030, top + .130, .235], [.165, .165, .165], -.6), .09)
+    .add(muscle([[.050, ny + .02, .050], [.085, top + .200, .175], [.105, top + .115, .325], [.118, top - .035, .385], [.100, top - .205, .305], [.060, top - .39, .170]], [.085, .110, .118, .118, .074, .032]), .07)
+    .add(muscle([[.085, ny - .01, .000], [.215, top + .085, .160], [.225, top - .06, .240], [.165, top - .24, .180], [.120, top - .38, .110]], [.075, .098, .092, .054, .028]), .06);
   if (form !== apeFolk) clay
     // Collarbones, and the cords that run from them to the ears.
     .add(muscle([[.016, top - .030, -t.deep * .74], [w * .42, top + .012, -t.deep * .62], [w * .82, top + .020, -.040]], [.014, .012, .014]), .022)
@@ -453,6 +459,9 @@ function torso(form: number) {
   clay.add(muscle([[.034, .02, t.waist * .60], [.040, top * .5, t.deep * .80], [.036, top * .86, t.deep * .74]], [.020 + .018 * m, .020 + .018 * m, .016 + .012 * m]), .025);
   if (lean) clay.raise((x, y, z) => z < 0 ? 0 : .013 * bump(x, .015) * step(y, -.02, .05) * (.35 + .65 * cos(y * 2 * PI / .062) ** 2) * (1 - step(y, ny - .05, ny + .02)));
   else if (form === wolfFolk) clay.raise((x, y, z) => -.012 * bump(x, .018) * step(z, .02, .08));
+  // A furrow down the hump, and the folds its weight presses into the back below.
+  if (form === hyenaFolk) clay.raise((x, y, z) => z < .10 ? 0 : step(z, .10, .18) * (-.020 * bump(abs(x) - .030, .020) * step(y, top - .24, top - .12) * (1 - step(y, top + .10, top + .18))
+    - .008 * bump(y - (top - .235) + .25 * abs(x), .022) - .006 * bump(y - (top - .310) + .20 * abs(x), .018)));
   // Below the waist it dives under the skin of the hips.
   clay.raise((_x, y) => -.016 * step(-y, .10, .19));
   // The ribs drop towards the front, and fade out under muscle.
@@ -461,7 +470,7 @@ function torso(form: number) {
   if (t.ribs) clay.raise((x, y, z) => { const much = ribs(x, y, z); if (much < .01) return 0; const c = .5 + .5 * cos((y + slant(x, z)) * 2 * PI / pitch); return t.ribs * much * (c * c * (3 - 2 * c) - .5); });
   // Navel and nipples.
   if (form !== apeFolk) clay.raise((x, y, z) => z < 0 ? .006 * bump(abs(x) - w * .46, .010) * bump(y - top * .755, .010) : 0);
-  const s = folkSkin[form], splats = skinClay(clay, { from: [-w - .2, -.34, -.42], to: [w + .2, ny + .14, .40], grain: .0125, paint: (p, _n, _s, out) => {
+  const s = folkSkin[form], splats = skinClay(clay, { from: [-w - .2, -.34, -.42], to: [w + .2, ny + (form === hyenaFolk ? .28 : .14), form === hyenaFolk ? .66 : .40], grain: .0125, paint: (p, _n, _s, out) => {
     hide(out, s.base, s.blood, s.stain, p, s.spots);
     const ax = abs(p.x);
     if (t.ribs) { const k = ribs(p.x, p.y, p.z), c = cos((p.y + slant(p.x, p.z)) * 2 * PI / pitch); ink(out, s.bone, .30 * k * step(c, .3, 1)); ink(out, s.stain, .35 * k * step(-c, .2, 1)); }

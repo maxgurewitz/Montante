@@ -560,9 +560,11 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     // On the move it goes bent over, its back almost level under the hump and
     // its head hung out in front, and straightens somewhat to strike.
     const low = smooth(gait, 0, .42) * (1 - .55 * brace);
-    rig.spine.rotation.x -= .46 * low - .10 * gait * low;
-    rig.head.rotation.x += .40 * low - .16 * gait * low;
-    hip.position.z += .11 * low;
+    // Even at rest the hump bows it down.
+    const bowed = .17 * (1 - low) * (1 - .6 * brace);
+    rig.spine.rotation.x -= .46 * low - .10 * gait * low + bowed;
+    rig.head.rotation.x += .40 * low - .16 * gait * low + .8 * bowed;
+    hip.position.z += .11 * low + .24 * bowed;
     hip.position.y -= .05 * low;
   }
   if (reptile) hip.position.y -= 0.18;
