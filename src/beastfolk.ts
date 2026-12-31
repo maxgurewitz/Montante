@@ -372,7 +372,7 @@ const trunks: Record<number, Trunk> = {
 };
 const muscle = (points: readonly V3[], radii: readonly number[], flat = 1) => strand(points, radii, flat);
 function torso(form: number) {
-  const b = folkBuild[form], t = trunks[form], top = b.chest, w = b.shoulder, m = t.meat, scale = top / .85, nz = b.nose, ny = b.neck, lean = m < .6, k = .010 + .022 * m;
+  const b = folkBuild[form], t = trunks[form], top = b.chest, w = b.shoulder, m = t.meat, scale = top / .85, nz = b.nose, ny = b.neck, lean = m < .6, k = fullness[form] ? .016 : .010 + .022 * m;
   const clay = new Clay()
     // The cage of the ribs, the spine under it, and what is left of a belly.
     .add(egg([0, top * .68, .010], [t.wide * .92, top * .36, t.deep * .94]), .05).add(egg([0, top * .88, .02], [t.wide * .72, top * .16, t.deep * .72]), .05)
@@ -395,9 +395,11 @@ function torso(form: number) {
     // Collarbones, and the cords that run from them to the ears.
     .add(muscle([[.016, top - .030, -t.deep * .74], [w * .42, top + .012, -t.deep * .62], [w * .82, top + .020, -.040]], [.014, .012, .014]), .022)
     .add(muscle([[.014, top - .035, -t.deep * .74], [.036, top + .07, nz * .5 - t.neckWide * .72], [.048, ny + .04, nz - .010]], [.009, .014 + .006 * m, .013]), .020);
+  // The caps of the shoulders, so that the arm grows out of the trunk.
+  const f = fullness[form] ?? 0; if (f) clay.add(egg([w * .90, top - .012, .004], [.088 * f, .080 * f, .078 * f]), .05);
   // The chest, in three bundles that come together under the arm.
   const px = w * .82, py = top * .86, pz = -.045;
-  if (form !== apeFolk) for (const [y, z, r] of [[.93, .70, .7], [.84, .82, 1], [.74, .86, .85]]) clay.add(muscle([[.020, top * y, -t.deep * z], [w * .42, top * (y * .72 + .235), -t.deep * (.74 + .06 * m)], [px, py, pz]], [.012 + .010 * m, (.020 + .036 * m) * r, .015 + .016 * m], .62), k);
+  if (form !== apeFolk) for (const [y, z, r] of [[.93, .70, .7], [.84, .82, 1], [.74, .86, .85]]) clay.add(muscle([[.020, top * y, -t.deep * z], [w * .42, top * (y * .72 + .235), -t.deep * (.74 + .06 * m)], [px, py, pz]], [.012 + .010 * m, (.020 + .036 * m * (f ? .66 : 1)) * r, .015 + .016 * m], .62), k);
   // The flanks go straight down to the hips.
   if (form !== hyenaFolk) clay.add(muscle([[t.wide * .52, top * .52, .012], [t.waist * .62, top * .24, .014], [t.waist * .66, .00, .014]], [t.deep * .52, t.waist * .50, t.waist * .52]), .06);
   // The wide muscle of the back, down to the waist, and the ones that lie over the ribs like fingers.
@@ -405,7 +407,10 @@ function torso(form: number) {
   if (!lean) clay.add(egg([0, top * .22, -t.waist * .35 - max(0, t.belly) * 1.3], [t.waist * .85, top * .24, t.waist * .55 + max(0, t.belly)]), .05);
   // A starved belly is drawn in below the ribs.
   if (t.belly < 0) clay.dig(egg([0, top * .24, -t.waist * 1.14], [t.waist * 1.05, top * .20, t.waist * .52]), .08);
-  if (form !== apeFolk) for (const [i, y] of [.40, .30, .20].entries()) clay.add(egg([.030 + .008 * m, top * y, -t.waist * (.80 - .10 * i) + (lean ? .022 : -.010) * (1 - i * .2)], [.024 + .008 * m, top * .042, .014 + .010 * m]), .010);
+  // The belly: two rows of flat pads with a line down the middle, and the slant
+  // edge of the ribs above them.
+  if (f && form !== apeFolk) clay.raise((x, y, z) => { if (z > 0) return 0; const ax = abs(x), v = y / top, on = step(v, .02, .10) * (1 - step(v, .50, .58)), half = t.waist * .46; return on * (.007 * (1 - step(ax, half * .82, half * 1.12)) - .010 * bump(ax, .012) - .008 * (1 - step(ax, half * .8, half)) * (bump(v - .40, .020) + bump(v - .285, .020) + bump(v - .17, .020)) - .006 * bump(ax - half * 1.14, .014)); });
+  if (form === hyenaFolk) for (const [i, y] of [.40, .30, .20].entries()) clay.add(egg([.030 + .008 * m, top * y, -t.waist * (.80 - .10 * i) + (lean ? .022 : -.010) * (1 - i * .2)], [.024 + .008 * m, top * .042, .014 + .010 * m]), .010);
   // Two ridges along the spine, and its knuckles between them.
   clay.add(muscle([[.034, .02, t.waist * .60], [.040, top * .5, t.deep * .80], [.036, top * .86, t.deep * .74]], [.020 + .018 * m, .020 + .018 * m, .016 + .012 * m]), .025);
   if (lean) clay.raise((x, y, z) => z < 0 ? 0 : .013 * bump(x, .015) * step(y, -.02, .05) * (.35 + .65 * cos(y * 2 * PI / .062) ** 2) * (1 - step(y, ny - .05, ny + .02)));
@@ -433,11 +438,13 @@ function torso(form: number) {
   return splats;
 }
 // How full the limbs are, next to those of an ordinary person of the same length.
-const fullness: Record<number, number> = { [wolfFolk]: 1.46, [ramFolk]: .98, [apeFolk]: .86, [crocForm]: 1.02 };
+const fullness: Record<number, number> = { [wolfFolk]: 1.36, [ramFolk]: .84, [apeFolk]: .80, [crocForm]: .86 };
 // The pelvis is modelled into the hips and into the trunk above, so that one
 // goes over into the other however the back is bent.
 function pelvis(clay: Clay, form: number, y: number) {
   const { pelvis: p } = folkBuild[form], { waist, meat: m } = trunks[form];
+  // The muscle over the hip joint covers the top of the thigh.
+  const f = fullness[form] ?? 0; if (f) clay.add(egg([p * .92, .02 + y, .024], [.112 * f, .165, .128 * f], 0, .12), .06);
   return clay.add(egg([0, .05 + y, .01], [waist * 1.05, .19, waist * .84]), .05).add(egg([0, -.02 + y, .015], [p + .055 + .042 * (fullness[form] ?? 0), .115, .095 + .02 * m + .012 * (fullness[form] ?? 0)]), .06)
     .add(egg([p * .66, -.060 + y, .064], [.064 + .034 * m, .088, .056 + .030 * m]), .035).add(muscle([[p * .86, .075 + y, .050], [p * .94, .085 + y, -.015], [p * .74, .030 + y, -.074]], [.012, .013, .009]), .040);
 }
@@ -446,34 +453,91 @@ function hips(form: number) {
   const splats = skinClay(clay, { from: [-.36, -.24, -.26], to: [.36, .32, .28], grain: .0135, paint: (q, _n, _s, out) => { hide(out, s.base, s.blood, s.stain, q, s.spots); if (form === apeFolk) ink(out, 0x5f4a3a, .75); if (form === hyenaFolk) ink(out, 0x8d7350, .5); if (form === hyenaFolk) ink(out, 0x170d08, .90 * spotted(q, 1)); } });
   return splats;
 }
+// The muscles of a limb, each from where it springs to where its tendon holds.
+// Across and through they are measured in metres on a strong person, along the
+// bone in shares of its length. None of them lies in the middle: what bends a
+// joint is on one side of the bone and what stretches it on the other.
+type Muscle = readonly (readonly [number, number, number, number])[];
+const muscles: Record<"arm" | "forearm" | "thigh" | "shin", readonly Muscle[]> = {
+  arm: [
+    [[0, .02, 0, .044], [.012, .34, 0, .046], [.028, .70, 0, .040], [.040, 1, 0, .037]],
+    // Three heads over the shoulder, which end halfway down the outside.
+    [[-.034, -.07, -.032, .024], [.014, .10, -.050, .040], [.034, .33, -.028, .025], [.036, .52, -.006, .008]],
+    [[-.004, -.08, .002, .028], [.042, .10, .002, .045], [.048, .32, .000, .028], [.036, .54, .000, .009]],
+    [[-.034, -.07, .034, .024], [.014, .11, .050, .040], [.032, .34, .028, .023], [.036, .52, .006, .008]],
+    [[-.012, .12, -.026, .015], [-.004, .42, -.046, .034], [.008, .64, -.048, .036], [.022, .82, -.038, .020], [.034, .97, -.024, .009]],
+    [[-.018, .08, .028, .018], [-.016, .36, .050, .039], [.002, .60, .046, .032], [.024, .80, .034, .015], [.040, .98, .026, .012]],
+    [[.026, .22, .024, .015], [.040, .44, .036, .031], [.040, .62, .032, .023], [.042, .92, .022, .010]],
+    [[.030, .46, -.010, .012], [.042, .70, -.018, .025], [.042, .94, -.012, .014]],
+    [[.040, .96, .024, .016], [.040, 1.02, .022, .017]],
+  ],
+  forearm: [
+    [[0, 0, 0, .037], [0, .20, -.002, .039], [0, .50, -.010, .029], [0, .90, -.022, .022]],
+    [[.018, -.16, -.004, .013], [.028, -.02, -.018, .023], [.032, .14, -.028, .030], [.026, .34, -.030, .024], [.014, .60, -.030, .010], [.012, .90, -.030, .008]],
+    [[-.016, -.10, .002, .015], [-.028, .03, -.006, .027], [-.034, .17, -.012, .036], [-.026, .40, -.018, .027], [-.012, .68, -.028, .011], [-.006, .90, -.034, .008]],
+    [[.012, -.02, .022, .018], [.016, .19, .026, .033], [.010, .43, .014, .024], [.004, .68, -.002, .011], [.002, .90, -.010, .009]],
+    [[-.006, -.02, .030, .015], [-.016, .35, .022, .014], [-.014, .90, -.008, .012]],
+  ],
+  thigh: [
+    [[0, .02, .010, .074], [0, .30, .006, .078], [0, .66, .000, .058], [0, 1, -.004, .043]],
+    // In front: the long one, the one outside, and the drop above the knee.
+    [[.034, -.08, -.014, .030], [.030, .08, -.054, .044], [.018, .30, -.080, .056], [.006, .62, -.066, .047], [0, .82, -.050, .024], [0, .97, -.044, .014]],
+    [[.040, -.06, .004, .034], [.068, .14, -.014, .048], [.070, .34, -.030, .055], [.054, .68, -.038, .042], [.030, .86, -.036, .020], [.018, 1, -.030, .010]],
+    [[.004, .20, -.050, .020], [-.044, .58, -.046, .037], [-.046, .78, -.042, .038], [-.028, .92, -.036, .020], [-.012, 1.01, -.030, .010]],
+    // Inside.
+    [[-.040, -.02, .008, .046], [-.056, .24, .012, .052], [-.042, .54, .010, .032], [-.030, .92, .010, .013]],
+    // Behind: two that part above the hollow of the knee.
+    [[.018, .02, .066, .050], [.036, .34, .086, .055], [.046, .64, .064, .038], [.044, .86, .036, .016], [.036, 1.05, .016, .010]],
+    [[-.014, .02, .068, .048], [-.024, .36, .086, .051], [-.038, .66, .060, .035], [-.040, .86, .034, .015], [-.032, 1.05, .014, .010]],
+    [[.020, -.04, .046, .066], [.026, .10, .060, .062]],
+    [[0, .965, -.040, .021], [0, 1.01, -.038, .020]],
+  ],
+  shin: [
+    [[0, 0, -.002, .043], [-.002, .22, .004, .042], [-.002, .50, -.010, .033], [0, .78, -.022, .026], [0, 1, -.030, .029]],
+    // The calf is high, higher outside than inside, and goes into its tendon.
+    [[-.020, -.10, .006, .016], [-.030, .04, .026, .029], [-.034, .16, .042, .040], [-.032, .33, .050, .040], [-.014, .52, .032, .017], [-.002, .68, .022, .009]],
+    [[.020, -.10, .006, .016], [.030, .04, .024, .028], [.034, .14, .038, .038], [.030, .28, .044, .035], [.012, .46, .030, .015], [.002, .64, .022, .009]],
+    [[.002, .30, .022, .038], [.002, .56, .012, .029], [0, .82, .002, .019], [0, 1, -.004, .018]],
+    [[0, .56, .026, .010], [0, .82, .020, .008], [0, 1.02, .020, .011]],
+    [[.018, .02, -.022, .013], [.026, .22, -.030, .025], [.016, .52, -.038, .015], [-.002, .94, -.052, .008]],
+    [[.036, .06, .006, .012], [.040, .32, .004, .019], [.030, .70, -.012, .011], [.027, .98, -.020, .010]],
+  ],
+};
+// A muscle has no corners: a curve through its points, thickness and all.
+const curved = (m: Muscle): number[][] => {
+  const out: number[][] = [], at = (i: number) => m[max(0, min(m.length - 1, i))];
+  for (let i = 0; i < m.length - 1; i++) for (let k = 0; k < 3; k++) { const t = k / 3, a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
+    out.push(b.map((v, j) => max(j === 3 ? .004 : -9, .5 * (2 * v + (c[j] - a[j]) * t + (2 * a[j] - 5 * v + 4 * c[j] - d[j]) * t * t + (3 * v - a[j] - 3 * c[j] + d[j]) * t * t * t)))); }
+  return [...out, [...m[m.length - 1]]];
+};
 function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot", side: number): Splat[] {
   const b = folkBuild[form], t = trunks[form], s = folkSkin[form], m = t.meat, ape = form === apeFolk, croc = form === crocForm, wolf = form === wolfFolk || croc, ram = form === ramFolk, clay = new Clay(), nails = new Clay(), add = (l: Parameters<Clay["add"]>[0], k = .03) => clay.add(l, k, false);
-  // Flesh over the whole length of the bone, as full as a person's: the muscles
-  // only draw themselves on it, and a joint is no wider than what lies above it.
-  const bulk = fullness[form] ?? 0, fleshed = bulk > 0, flesh = (points: V3[], radii: number[]) => { if (fleshed) clay.add(strand(points.map(([x, y, z]): V3 => [side * x, y, z]), radii.map(r => r * bulk)), .03, false); };
+  const bulk = fullness[form] ?? 0, fleshed = bulk > 0, cut = form === ramFolk ? .022 : ape ? .034 : .030;
+  const flesh = (which: "arm" | "forearm" | "thigh" | "shin", L: number, end = 1) => { for (const [i, m] of muscles[which].map(curved).entries()) clay.add(strand(m.map(([x, y, z]): V3 => [side * (which === "arm" ? .04 * y + (x - .04 * y) * bulk : x * bulk), -L * min(y, end > 0 && y > .85 && which === "forearm" ? end : y), z * bulk]), m.map(p => p[3] * bulk)), cut, false); };
   let from: V3, to: V3, grain = .0115;
   const nail = ram ? 0x2b211b : wolf ? 0x17130f : ape ? 0x8a6a58 : 0x4a3826;
   // What is lean shows every string it has; what is fed has them run together.
-  const melted = fleshed ? .012 + .006 * m : .007 + .016 * m, pull = (points: V3[], radii: number[], k = melted) => clay.add(strand(points.map(([x, y, z]): V3 => [side * x, y, z]), radii), k, false);
+  const melted = .007 + .016 * m, pull = (points: V3[], radii: number[], k = melted) => clay.add(strand(points.map(([x, y, z]): V3 => [side * x, y, z]), radii), k, false);
   if (part === "arm") {
-    const L = b.arm, bone = (ape ? .034 : .026) + .010 * m, big = (n: number) => n * (.62 + .80 * m) * (fleshed ? .80 : 1);
-    flesh([[0, .010, 0], [.008, -L * .28, .002], [.022, -L * .62, -.002], [.040, -L, 0]], [.064, .062, .053, .043]);
-    add(rod([0, -.03, 0], [side * .04, -L, 0], bone, bone * .92)); if (!croc) add(egg([side * .004, .000, .002], [.050 + .024 * m, .052 + .02 * m, .052 + .024 * m]), .03);
+    const L = b.arm, bone = (ape ? .034 : .026) + .010 * m, big = (n: number) => n * (.62 + .80 * m); from = [-.26, -L - .10, -.26]; to = [.26, .18, .26];
+    if (fleshed) flesh("arm", L); else {
+    add(rod([0, -.03, 0], [side * .04, -L, 0], bone, bone * .92)); add(egg([side * .004, .000, .002], [.050 + .024 * m, .052 + .02 * m, .052 + .024 * m]), .03);
     // The three heads over the shoulder come from the collarbone and the blade.
     pull([[-.050, .040, -.030], [.020, -.050, -.044 - .020 * m], [.030, -L * .46, -.012]], [.016, big(.034) * .92, .010]); pull([[-.030, .050, .008], [.046 + .014 * m, -.050, .002], [.034, -L * .50, .002]], [.018, big(.036) * .90, .012]); pull([[-.050, .036, .040], [.022, -.055, .044 + .018 * m], [.032, -L * .44, .014]], [.016, big(.032), .008]);
     // Two that bend the arm, and three that stretch it.
     pull([[.000, -.080, -.030], [.004, -L * .56, -.030 - .024 * m], [.030, -L * .95, -.022]], [.012, big(.034), .012]); pull([[.022, -.090, -.028], [.034, -L * .54, -.024 - .022 * m], [.044, -L * .93, -.022]], [.008, big(.026), .007]);
     pull([[-.008, -.080, .026], [-.002, -L * .44, .036 + .018 * m], [.028, -L * .92, .024]], [.012, big(.035), .012]); pull([[.026, -.120, .022], [.042 + .010 * m, -L * .50, .024 + .014 * m], [.046, -L * .90, .020]], [.008, big(.027), .007]);
     add(egg([side * .040, -L + .004, .020], [.018, .026, .020]), .012); add(egg([side * .040, -L, 0], [.034 + .010 * m, .034, .030 + .008 * m]), .018);
-    from = [-.24, -L - .09, -.24]; to = [.24, .14, .24];
+    }
   } else if (part === "forearm") {
     const L = b.fore, k = ape ? .72 : ram ? .56 : croc ? .98 : wolf ? 1.24 : 1.12, wrist = -L + .055 * k, r = .034 + .014 * m;
-    const big = (n: number) => n * (.66 + .74 * m) * (ape ? 1.1 : 1) * (fleshed ? .80 : 1);
-    flesh([[0, .010, 0], [.004, -L * .20, -.002], [.002, -L * .58, -.012], [0, wrist, -.022]], [.044, .050, .038, .028 * (.55 + .45 * k)]);
+    const big = (n: number) => n * (.66 + .74 * m) * (ape ? 1.1 : 1);
+    if (fleshed) flesh("forearm", L, -wrist / L); else {
     add(egg([0, 0, .004], [.034 + .010 * m, .038, .034 + .008 * m]), .02); add(rod([0, 0, 0], [0, wrist, -.022], r * .72, .021 * (.6 + .4 * k) + .003 * m), .03);
     // The strings that move the fingers: thick below the elbow, all cord at the wrist.
     pull([[.022, .018, -.012], [.030 + .010 * m, -L * .24, -.018], [.014, wrist + .02, -.034]], [.010, big(.026), .0065]); pull([[-.022, .010, -.006], [-.026 - .010 * m, -L * .22, -.010], [-.012, wrist + .02, -.036]], [.010, big(.027), .006]);
     pull([[.012, .010, .022], [.018, -L * .26, .026 + .010 * m], [.008, wrist + .02, -.004]], [.009, big(.023), .006]); pull([[-.012, .004, .022], [-.012, -L * .28, .024 + .010 * m], [-.010, wrist + .02, -.006]], [.008, big(.021), .006]); pull([[0, -.010, -.024], [.002, -L * .24, -.034 - .010 * m], [0, wrist + .01, -.042]], [.008, big(.020), .0055]);
+    }
     // The hand: palm to the back, thumb to the inside, and long bent fingers.
     const y0 = -L + .02 * k, z0 = -.028, X = (x: number) => side * x * k;
     add(egg([0, y0 - .010 * k, z0], [.046 * k, .058 * k, .024 * k]), .022);
@@ -496,8 +560,9 @@ function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot",
     grain = ram || ape ? .0068 : .0078;
     if (!ape) clay.raise((x, y, z) => .0030 * (1 - step(y, wrist - .06, wrist)) * step(y, y0 - .06 * k, y0 - .04 * k) * step(-z, .03, .045) * cos(x * 270 / k));
   } else if (part === "thigh") {
-    const L = b.thigh, bone = (ape ? .046 : .034) + .014 * m, big = (n: number) => n * (.60 + .74 * m) * (ape ? 1.25 : 1) * (fleshed ? .80 : 1);
-    flesh([[-.004, .030, .014], [.004, -L * .26, .006], [.002, -L * .64, -.002], [0, -L, -.006]], [.100, .098, .077, .056]);
+    const L = b.thigh, bone = (ape ? .046 : .034) + .014 * m, big = (n: number) => n * (.60 + .74 * m) * (ape ? 1.25 : 1);
+    from = [-.28, -L - .10, -.28]; to = [.28, .18, .30];
+    if (fleshed) flesh("thigh", L); else {
     add(egg([0, -.02, .012], [.062 + .034 * m, .080, .066 + .032 * m])); add(rod([0, -.03, 0], [0, -L, 0], bone, bone), .04);
     // In front, outside, and the drop over the knee; the long one that crosses them.
     pull([[.016, .040, -.052], [.004, -L * .42, -.046 - .024 * m], [0, -L * .90, -.036]], [.018, big(.047), .014]); pull([[.046, .000, .000], [.046 + .016 * m, -L * .46, -.016], [.022, -L * .92, -.026]], [.020, big(.047), .014]); pull([[-.024, -L * .20, -.030], [-.036 - .010 * m, -L * .68, -.026], [-.018, -L * .95, -.026]], [.010, big(.034), .010]);
@@ -506,19 +571,20 @@ function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot",
     pull([[-.038, -.030, .000], [-.044 - .012 * m, -L * .26, .010], [-.022, -L * .74, .008]], [.022, big(.040), .010]);
     pull([[.012, -.040, .052], [.024, -L * .46, .046 + .022 * m], [.030, -L * .97, .024]], [.022, big(.037), .008]); pull([[-.010, -.050, .054], [-.018, -L * .46, .048 + .022 * m], [-.028, -L * .97, .024]], [.022, big(.036), .008]);
     add(egg([0, -L + .004, -.030], [.026 + .004 * m, .032, .018]), .012); add(egg([0, -L, -.006], [.036 + .010 * m, .042, .034]), .02);
-    from = [-.24, -L - .09, -.24]; to = [.24, .14, .24];
+    }
   } else if (part === "shin") {
-    const L = b.shin, big = (n: number) => n * (.64 + .74 * m) * (ape ? 1.3 : 1) * (fleshed ? .85 : 1);
-    flesh([[0, .015, -.006], [0, -L * .27, .012], [0, -L * .62, -.004], [0, -L, -.032]], [.054, .060, .045, .036]);
+    const L = b.shin, big = (n: number) => n * (.64 + .74 * m) * (ape ? 1.3 : 1);
+    from = [-.18, -L - .08, -.20]; to = [.18, .10, .24];
+    if (fleshed) flesh("shin", L); else {
     add(egg([0, 0, -.008], [.036 + .010 * m, .042, .036]), .02); add(rod([0, 0, -.004], [0, -L, -.034], (ape ? .036 : .026) + .008 * m, .024 + .006 * m), .03);
     // The calf in two heads over its tendon, and the edge of the shin.
     pull([[.022, .010, .022], [.024 + .008 * m, -L * .28, .038 + .018 * m], [.004, -L * .66, .014]], [.012, big(.036), .009]); pull([[-.022, .010, .022], [-.022 - .010 * m, -L * .31, .036 + .018 * m], [-.004, -L * .68, .014]], [.012, big(.037), .009]);
     pull([[0, -L * .55, .018], [0, -L * .96, .012]], [.012, .009]); pull([[.022, -.020, -.014], [.030 + .008 * m, -L * .30, -.010], [.018, -L * .92, -.022]], [.010, big(.022), .006]); pull([[-.004, -.030, -.034], [-.008, -L * .40, -.040], [0, -L * .92, -.056]], [.010, .009, .008]);
+    }
     add(egg([side * .026, -L + .012, -.030], [.012, .018, .014]), .010); add(egg([side * -.026, -L + .018, -.034], [.012, .018, .014]), .010);
-    from = [-.18, -L - .08, -.20]; to = [.18, .09, .22];
   } else {
     const sole = -.225;
-    flesh([[0, .02, .002], [0, -.07, .006]], [.036, .034]);
+    if (fleshed) add(rod([0, .02, .002], [0, -.07, .006], .032 * bulk, .030 * bulk), .02);
     add(rod([0, .03, .004], [0, -.06, .004], .029 + .006 * m, .031 + .004 * m), .02); add(egg([side * .026, .010, .002], [.012, .020, .015]), .014); add(egg([side * -.026, .016, -.002], [.012, .020, .015]), .014); pull([[0, .04, .044], [0, -.07, .048]], [.010, .010], .02);
     if (ram) {
       // Bone, a tuft over it, and two dark hooves.

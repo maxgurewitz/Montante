@@ -55,7 +55,7 @@ export const folkCoats: Record<number, Coat> = {
   // back and ashen below, and a heavy mane from its cheeks to its shoulders.
   [wolfFolk]: {
     dyes: ash,
-    hairs: { head: 8800, jaw: 900, spine: 9200, hip: 3000, tail: 1500, arm: 2400, forearm: 1800, thigh: 2900, shin: 1100 },
+    hairs: { head: 8200, jaw: 900, spine: 9000, hip: 3800, tail: 1500, arm: 2400, forearm: 1800, thigh: 2900, shin: 1100 },
     grow({ kind, index }, p, n) {
       const out = .35 * sign(p.x), mane = { lift: .55, droop: .6, clump: .65, wide: 1.2 }, sleek = { lift: .22, droop: .25, clump: .5, wide: 1.45 };
       if (kind === "tail") return { many: 1, lie: [.6 * out, .05, 1], long: [.13, .19, .22, .21, .17][index], lift: .75, droop: .35, clump: .5, wide: 1.2, dye: n.y > .1 || index === 4 ? black : ash };
@@ -74,11 +74,14 @@ export const folkCoats: Record<number, Coat> = {
       if (kind === "jaw") return none({ many: smooth(-n.y + .7 * abs(n.x), .1, .5) * smooth(p.z, -.34, -.26), lie: [.5 * out, -1, .5], long: .02 + .09 * smooth(p.z, -.24, -.04), ...mane, dye: pale });
       if (kind === "spine") {
         const ruff = smooth(p.y, .70, .92), front = smooth(-n.z, .1, .6), ridge = bell(p.x, .075) * smooth(n.z, .1, .5);
-        return { many: 1, lie: [(.6 + .6 * ruff) * out, -1, .15], long: .038 + .13 * ruff * (1 - .35 * front) + .075 * ridge, ...(ruff > .3 || ridge > .3 ? mane : sleek), dye: ridge > .3 || n.z > .35 && p.y > .55 ? black : front > .55 && abs(p.x) < .13 ? pale : ash };
+        return { many: 1, lie: [(.6 + .6 * ruff) * out, -1, .15], long: .064 + .11 * ruff * (1 - .35 * front) + .075 * ridge, ...(ruff > .3 || ridge > .3 ? mane : { ...sleek, wide: 1.9 }), dye: ridge > .3 || n.z > .35 && p.y > .55 ? black : front > .55 && abs(p.x) < .13 ? pale : ash };
       }
-      if (kind === "hip") { const ridge = bell(p.x, .09) * smooth(n.z, .1, .5); return { many: 1, lie: [.4 * out, -1, .15], long: .055 + .06 * ridge, ...(ridge > .3 ? mane : sleek), dye: ridge > .3 ? black : ash }; }
+      if (kind === "hip") { const ridge = bell(p.x, .09) * smooth(n.z, .1, .5); return { many: 1, lie: [.4 * out, -1, .15], long: .095 + .04 * ridge, ...(ridge > .3 ? mane : { ...sleek, wide: 1.9 }), dye: ridge > .3 || n.z < .2 ? black : ash }; }
       const { fore, shin } = folkBuild[wolfFolk], behind = smooth(n.z, .1, .7), end = kind === "forearm" ? smooth(-p.y, fore - .10, fore) : kind === "shin" ? smooth(-p.y, shin - .07, shin) : 0;
-      return none({ many: 1 - end, lie: [.1 * out, -1, .25], long: .042 + .035 * behind + (kind === "arm" ? .05 * smooth(p.y, -.12, .04) : 0), ...sleek, dye: end > .1 ? black : ash });
+      // Short in front, so that the muscle shows; long down the back of the thighs,
+      // over the hocks and behind the forearms, where a wolf carries its feathers.
+      const long = kind === "thigh" ? .13 * behind * bell(-p.y / folkBuild[wolfFolk].thigh - .42, .50) : kind === "shin" ? .075 * behind * bell(-p.y / shin - .25, .45) : kind === "forearm" ? .085 * behind * bell(-p.y / fore - .45, .42) : .055 * behind + .075 * smooth(p.y, -.16, .02);
+      return none({ many: 1 - end, lie: [.1 * out, -1, .25 + .5 * behind], long: .052 + long, ...(long > .045 ? mane : { ...sleek, wide: 1.9 }), dye: end > .1 || behind < .35 && long < .05 ? black : behind > .6 && kind !== "arm" && long > .05 ? pale : ash });
     },
   },
   // The ram: matted wool from the nape to the knees, worn away over the ribs and
