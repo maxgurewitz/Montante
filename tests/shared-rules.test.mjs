@@ -203,8 +203,9 @@ test("whoever turns round, stands still or fights is not pushed", () => {
   play(game, 2 / 60, [leave]);
   assert.ok(!r.Shoved.has(f), "a stroke shakes her off");
   assert.ok(play(game, 10, [leave], () => r.isShoved(f)));
-  play(game, 2 / 60, [() => { safe(); return r.idle(); }]);
-  assert.ok(!r.Shoved.has(f), "she lets go as soon as they stop");
+  play(game, .25, [() => { safe(); return r.idle(); }]);
+  assert.ok(!r.Shoved.has(f), "she lets go when they stop");
+  assert.ok(r.Runner.velocity.at(f).length() < .3, "and leaves them standing");
   const far = gap();
   play(game, 2, [() => { safe(); return away(1); }], () => { assert.ok(!r.Shoved.has(f)); });
   assert.ok(gap() < far - 3, "the way back is free");

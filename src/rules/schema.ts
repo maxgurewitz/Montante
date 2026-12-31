@@ -218,8 +218,9 @@ export const Staggered = component("Staggered", group({
   direction: vec2(), strength: num(), duration: num(), age: num(), foot: tiny(), support: vec3(),
 }), fighters);
 // On the way out of their partner's world. Their own fairy flies round in front
-// of them, and pushes them back with both hands on the forehead.
-export const Shoved = component("Shoved", group({ age: num(), facing: num(), entry: vec2() }), fighters);
+// of them, and pushes them back with both hands on the forehead. `ending` is
+// how long ago she had them far enough.
+export const Shoved = component("Shoved", group({ age: num(), ending: num(), facing: num(), entry: vec2() }), fighters);
 // How the feet catch the fall. At most one of these.
 export const HeavySteps = component("HeavySteps", group(heavyStumble), fighters);
 export const TripSteps = component("TripSteps", group(obstacleStumble), fighters);

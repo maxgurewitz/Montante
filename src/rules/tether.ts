@@ -18,7 +18,9 @@ export const farthestApart = 30;
 // How long she takes to fly round in front of them, where she means to meet
 // them, and how near she wants them before she lets go.
 export const shoveArrival = .42;
-const meetAt = 27.5, letGoAt = 24.5, longestShove = 2.6, shoveSpeed = 2.5;
+const meetAt = 27.5, letGoAt = 24.6, longestShove = 2.6, shoveSpeed = 2.5;
+// She brings them to a stand before she takes her hands away.
+const letGo = .18;
 // She is small. It goes in heaves.
 export const heave = (pushing: number) => .5 - .5 * Math.cos(pushing * 13);
 
@@ -54,7 +56,7 @@ function watch(f: Entity, dt: number) {
   if (!partner || !canShove(f)) { Shoved.remove(f); return; }
   const gap = awayFrom(f, partner), velocity = Runner.velocity.at(f), { x, z } = inputOf(seatOf(f));
   // Whoever turns round, or only stands there, is left in peace.
-  const leaving = x * out.x + z * out.y > .3;
+  const outward = x * out.x + z * out.y, leaving = outward > .3;
   if (!Shoved.has(f)) {
     // She sets off early enough to be there in time.
     const speed = velocity.dot(out), parting = speed - Runner.velocity.at(partner).dot(out);
@@ -63,7 +65,9 @@ function watch(f: Entity, dt: number) {
     fx.shooed(f);
   }
   const before = Shoved.age[f], age = Shoved.age[f] += dt;
-  if (!leaving || age > shoveArrival + longestShove || (age > shoveArrival && gap < letGoAt)) { Shoved.remove(f); return; }
+  const enough = !leaving || age > shoveArrival + longestShove || (age > shoveArrival && gap < letGoAt);
+  if (enough || Shoved.ending[f]) Shoved.ending[f] += dt;
+  if (outward < -.3 || (enough && age < shoveArrival) || Shoved.ending[f] > letGo) { Shoved.remove(f); return; }
   Shoved.facing[f] = heading(out.x, out.y);
   if (before < shoveArrival && age >= shoveArrival) {
     Shoved.entry.at(f).copy(velocity);
@@ -75,7 +79,7 @@ function watch(f: Entity, dt: number) {
 // What her hands do to their run: it is stopped short, and then turned round.
 export function shove(f: Entity, velocity: Vector2) {
   const pushing = Shoved.age[f] - shoveArrival, caught = smootherstep(pushing, 0, .24), yaw = Shoved.facing[f];
-  const back = shoveSpeed * lerp(.55, 1.25, heave(pushing));
+  const back = shoveSpeed * lerp(.55, 1.25, heave(pushing)) * (1 - Shoved.ending[f] / letGo);
   velocity.set(lerp(Shoved.entry.x[f], Math.sin(yaw) * back, caught), lerp(Shoved.entry.y[f], Math.cos(yaw) * back, caught));
 }
 // Near the end of the world they share, a run away from the partner dies down.
