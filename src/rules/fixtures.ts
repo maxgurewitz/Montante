@@ -27,7 +27,7 @@ export interface Fixture {
   seasons?: true;
   // There it is only for the music, of the seasons or of the bosses.
   music?: "seasons" | "bosses";
-  // The back of the cape is looked at from near by, with a sun on it.
+  // The back of the cape is looked at from near by, for the sun on it.
   // A companion with the moon on theirs is there from the start.
   sun?: true;
   stand?: readonly [x: number, z: number];

@@ -282,7 +282,7 @@ export class StudyTools {
     this.sun.ariaPressed = this.partner.ariaPressed = "true";
     this.intruders.ariaPressed = "false";
     this.angle.textContent = capeViews[0];
-    this.show.embroider(!!scene.sun);
+    this.show.embroider(true);
   }
   // The crests are looked at from near by, at the height of the eyes.
   get near() { return !!this.scene.sun && this.angle.textContent !== capeViews[3]; }

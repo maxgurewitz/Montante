@@ -74,7 +74,7 @@ export class Show implements Screen {
     this.lifts = new LiftView(stage, this.views, guide.dialogue, () => this.me, gift => hands.push({ k: "take", gift }));
   }
   // Whether the capes have their crests on.
-  private crests = false;
+  private crests = true;
   embroider(on: boolean) {
     this.crests = on;
     for (const view of this.views) view.embroider(on);
