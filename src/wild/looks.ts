@@ -8,6 +8,7 @@ import { tilePainter } from "../paint";
 import { canvasPressShader } from "../rewardCanvas";
 import { seasonShader, winter, yearUniforms } from "../season";
 import type { FigureShadows } from "../shadows";
+import { type Gore, goreShader } from "./gore";
 import { barkScan } from "../treeSurface";
 import { groundY } from "../world";
 
@@ -25,6 +26,7 @@ ${cloudShader}
 ${fairyLightShader}
 ${seasonShader}
 ${grassPigmentShader}
+${goreShader}
 uniform float time, shadowSpan;
 uniform vec2 shadowOrigin, shadowSlope;
 uniform sampler2D figureMask;
@@ -58,8 +60,8 @@ vec4 shadowOf(vec3 p){
 const castFragment = "void main(){gl_FragColor=vec4(1.,gl_FragCoord.z,0.,1.);}";
 
 export interface Ground { hatch: T.Vector4; canvasClearing: T.Vector3; partnerCanvas: T.Vector4 }
-export const sharedUniforms = (shadows: FigureShadows, ground: Ground) => ({
-  ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...yearUniforms, snowCover: winter.cover, seasonTurn: winter.turn, fairy: fairyLight,
+export const sharedUniforms = (shadows: FigureShadows, ground: Ground, gore: Gore) => ({
+  ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...yearUniforms, ...gore.uniforms, snowCover: winter.cover, seasonTurn: winter.turn, fairy: fairyLight,
   liftOpening: { value: ground.hatch }, canvasClearing: { value: ground.canvasClearing }, partnerCanvas: { value: ground.partnerCanvas },
   time: { value: 0 }, surface: { value: pondTop }, rockTile: { value: rock.target.texture }, barkScan,
 });
@@ -72,6 +74,8 @@ const bladesVertex = lightShader + roomShader + gustShader + castShader + /* gls
 varying vec3 light;
 varying vec3 across; // place on something round, and how round it is
 varying vec4 grown;  // metres along the leaf, a random number, how veined it is, how withered
+varying vec3 ink;     // blood on it, in this light
+varying float gore;
 #endif
 #ifdef MIRROR
 varying vec3 light;
@@ -214,6 +218,12 @@ void main(){
   light=tone*irradiance;
   // Smooth leaves shine where they face the light.
   if(leaf && !tuft)light+=.014*(1.-cold)*low*daylight.direct*sun*pow(max(0.,1.-abs(dot(tangent,normalize(eye+daylight.direction)))),12.);
+  // Some leaves of a plant catch more of it than others, and what has pooled
+  // at the root soaks up from there.
+  vec4 blood=bloodAt(root+way*(.03+.08*lone));
+  float wet=bloodWet(blood,time), caught=max(blood.r,blood.g);
+  gore=caught*smoothstep(-.15,.55,caught+.5-age_)+.8*min(1.,blood.a)*(1.-smoothstep(.05,.45,s));
+  ink=bloodTone(blood,wet)*irradiance+.010*wet*low*daylight.direct*sun;
   across=vec3(side,type==2. ? 1. : 0.,s);
   grown=vec4(size*full*s+3.*lone,lone,leaf && !tuft ? 1. : 0.,age_);
   vec4 mvPosition=viewMatrix*vec4(p,1.);
@@ -224,8 +234,9 @@ void main(){
 }`;
 const bladesFragment = /* glsl */`
 #include <fog_pars_fragment>
-varying vec3 light, across;
+varying vec3 light, across, ink;
 varying vec4 grown;
+varying float gore;
 float speck(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float mottle(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
   return mix(mix(speck(i),speck(i+vec2(1.,0.)),f.x),mix(speck(i+vec2(0.,1.)),speck(i+1.),f.x),f.y);}
@@ -249,6 +260,11 @@ void main(){
     rgb=mix(rgb,rgb*vec3(1.55,1.02,.55),.75*grown.w*smoothstep(.52,.74,blotch));
     rgb*=1.-.45*fine*grown.w*smoothstep(.70,.82,dirt);
   }else rgb*=.86+.14*smoothstep(0.,.35,abs(x));
+  if(gore>.02){
+    // Drops and runs along the leaf, that join as there is more.
+    float drops=.62*mottle(vec2(1.6*x+11.*grown.y,grown.x*38.))+.38*mottle(vec2(3.*x+5.*grown.y,grown.x*9.));
+    rgb=mix(rgb,ink*(.7+.5*round),.94*smoothstep(.80-.62*min(1.,gore),.88-.62*min(1.,gore),drops));
+  }
   gl_FragColor=vec4(rgb,1.);
   #include <fog_fragment>
 }`;
@@ -258,7 +274,8 @@ const leavesVertex = lightShader + roomShader + gustShader + /* glsl */`
 #include <fog_pars_vertex>
 attribute vec3 shape;
 attribute vec4 spot, kind, track, cut;
-varying vec3 light, glint;
+varying vec3 light, glint, lit;
+varying vec2 hit;   // where it is on the map of blood
 varying vec4 leafy; // place on the leaf, a random number, and what it is
 void main(){
   vec2 root=spot.xy;
@@ -302,6 +319,7 @@ void main(){
     tone=mix(tone,mix(vec3(.300,.215,.040),vec3(.205,.105,.032),fract(own*5.1)),yearLook.y*smoothstep(.15,.45,own+.5*edge));
   }
   leafy=vec4(position.xz,own,shape.y>.5 ? 2. : 1.);
+  hit=root+q.xz*size;
 #else
   float up=position.y, lone=fract(sin(shape.x*51.7+own*77.1)*43.7), angle=shape.x+spot.w+.5*(lone-.5);
   size*=mix(1.,.78,yearLook.x)*mix(1.,.70,cold);
@@ -324,13 +342,15 @@ void main(){
   low=mix(.40,1.,smoothstep(0.,.20,p.y-SOIL));
   glow=.22;
   leafy=vec4(position.x,up,own,0.);
+  hit=root+along*up*way+across.xz*position.x*half_;
 #endif
   makeRoom(p,root,.10+size);
   vec3 eye=normalize(cameraPosition-p);
   float sun=sunAt(p), facing=dot(n,daylight.direction);
   // Leaves let some of the light through.
   float diffuse=max(0.,facing)*.86+glow*(.35+pow(max(0.,dot(-eye,daylight.direction)),2.))+.05;
-  light=tone*low*(daylight.ambient*(.72+.36*n.y)+daylight.direct*sun*diffuse+lampsAt(p,n));
+  lit=low*(daylight.ambient*(.72+.36*n.y)+daylight.direct*sun*diffuse+lampsAt(p,n));
+  light=tone*lit;
   glint=vec3(0.);
 #ifdef PADS
   if(shape.y<.5){
@@ -345,8 +365,12 @@ void main(){
 }`;
 const leavesFragment = /* glsl */`
 #include <fog_pars_fragment>
-varying vec3 light, glint;
+varying vec3 light, glint, lit;
+varying vec2 hit;
 varying vec4 leafy;
+uniform sampler2D rockTile;
+uniform float time;
+${goreShader}
 void main(){
   vec3 rgb=light+glint;
 #ifdef PADS
@@ -373,6 +397,13 @@ void main(){
   rgb*=1.+near*(.42*smoothstep(.07,.02,place)-.30*smoothstep(.10,.40,place)+.12*sin(46.*x+9.*place));
   rgb=mix(rgb,rgb*vec3(1.85,1.02,.48),(.25+.6*step(.72,which))*max(hem*near,smoothstep(.80,1.,x)));
 #endif
+  vec4 blood=bloodAt(hit);
+  float load=max(blood.r,blood.g)+.25*min(1.,blood.a);
+  if(load>.02){
+    float wet=bloodWet(blood,time), drops=.45*texture2D(rockTile,hit*5.3).b+.55*texture2D(rockTile,hit*15.1+.3).b;
+    float cover=smoothstep(1.02-.95*load,1.10-.95*load,drops);
+    rgb=mix(rgb,mix(rgb*(blood.g>blood.r ? vec3(.2,.6,.5) : vec3(1.1,.09,.07)),bloodTone(blood,wet)*lit,.35+.6*smoothstep(1.05-.95*load,1.35-.95*load,drops))+.25*glint*wet,cover);
+  }
   gl_FragColor=vec4(rgb,1.);
   #include <fog_fragment>
 }`;
@@ -550,6 +581,22 @@ void main(){
     // Snow lies on whatever faces up.
     float snow=smoothstep(.52,.66,n.y*.72+.34*rough+.05*nature.y-1.2*(1.-year3.z)-(nature.w<0. && paint.w<.5 ? .10 : 0.));
     color=mix(color,snowLight(daylight.ambient*(.78+.22*n.y)*vec3(.96,1.,1.05)+daylight.direct*sun*clamp((facingSun+.16)/1.16,0.,1.)),snow);
+  }
+  // Blood lies in blots on top, gathers in the pits, and runs down the sides.
+  vec4 blood=bloodAt(at.xz);
+  float load=max(blood.r,blood.g), much=min(1.5,blood.a);
+  if(load>.02){
+    float steep=1.-smoothstep(.35,.75,n.y), fresh=bloodWet(blood,time);
+    vec2 wall=vec2(dot(at.xz,normalize(vec2(-facing.z,facing.x)+vec2(.0001,0.))),at.y);
+    vec4 blot=texture2D(rockTile,at.xz*1.9), run=texture2D(rockTile,wall*vec2(3.1,.22));
+    float drops=mix(.34*blot.b+.36*texture2D(rockTile,at.xz*7.3+.4).b+.30*texture2D(rockTile,at.xz*17.+.7).b,.7*run.b+.3*blot.b,steep);
+    float edge=1.0-.88*load-.22*much-.10*(1.-rough), cover=smoothstep(edge,edge+.05,drops);
+    float body=smoothstep(edge+.05,edge+.42,drops+.12*much);
+    vec3 ray=reflect(-eye,normalize(mix(n,normalize(facing),.6*body))), pigment=bloodTone(blood,fresh);
+    // Thin at its rim, where the stone shows through, and nearly black where deep.
+    vec3 film=mix(color*(blood.g>blood.r ? vec3(.10,.55,.46) : vec3(.62,.075,.06)),pigment*light*mix(1.,.48,body),.35+.65*body);
+    film+=fresh*open*(horizonLight(ray)*(.004+.16*pow(1.-max(0.,dot(n,eye)),4.))+daylight.direct*sun*.42*body*pow(max(0.,dot(ray,daylight.direction)),60.));
+    color=mix(color,film,cover);
   }
   gl_FragColor=vec4(color,1.);
   #include <fog_fragment>

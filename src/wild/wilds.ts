@@ -4,10 +4,12 @@ import { turfCover } from "../soil";
 import { groundY } from "../world";
 import { snowLies, snowTop, springAt, year } from "../season";
 import { treeSpacing } from "../trunk";
+import type { BloodPigment } from "../enemyWounds";
 import type { Stage } from "../view/stage";
 import { Animals, type Spot, type Walker } from "./animals";
 import { Batch } from "./batch";
 import { Creatures } from "./creatures";
+import { Gore } from "./gore";
 import { cutLasts, makeLooks, paintRock, rimMaterial, sharedUniforms } from "./looks";
 import { acornModel, bladesModel, capModel, fernModel, padModel, rootsModel, stoneModel } from "./models";
 import { cellSpan, inStone, placesIn, sorts, stoneTop, tuft, width, type Land, type Places, type Sort } from "./places";
@@ -30,6 +32,7 @@ export type Foot = Readonly<Spot>;
 export class Wilds {
   readonly root = new T.Group();
   readonly animals: Animals;
+  private readonly gore = new Gore();
   private readonly uniforms;
   private readonly looks;
   private readonly batches: Record<Sort, Batch>;
@@ -48,7 +51,7 @@ export class Wilds {
 
   constructor(private readonly stage: Stage) {
     const { ground, shadows, scene, renderer } = stage;
-    this.uniforms = sharedUniforms(shadows, ground);
+    this.uniforms = sharedUniforms(shadows, ground, this.gore);
     const { uniforms } = this, made = this.looks = makeLooks(uniforms);
     paintRock(renderer);
     this.batches = {
@@ -107,6 +110,7 @@ export class Wilds {
 
   // Another land lies here now.
   settle() {
+    this.gore.clear();
     this.cells.clear();
     this.laid.clear();
     for (const sort of sorts) this.stale.add(sort);
@@ -258,6 +262,42 @@ export class Wilds {
     if (many) this.animals.startle((x0 + x1) / 2, (z0 + z1) / 2, 2.6);
     return many;
   }
+  // Blood comes down here. True when a stone has caught it, so that none of it
+  // reaches the ground. `speed` is that of a flying drop.
+  bleed(p: T.Vector3, radius: number, deposit: number, pigment?: BloodPigment, speed?: T.Vector3) {
+    if (!this.root.visible) return false;
+    const { clock } = this.stage;
+    let { x, z } = p, caught = this.height(x, z) > .02;
+    // A drop on its way here may have met the side of a stone before.
+    if (speed && speed.y < -.2) for (const high of [.32, .24, .16, .08]) {
+      const back = high / -speed.y, bx = p.x - speed.x * back, bz = p.z - speed.z * back;
+      if (this.height(bx, bz) < high) continue;
+      x = bx; z = bz; caught = true;
+      break;
+    }
+    const pace = speed ? hypot(speed.x, speed.z) : 0, pool = deposit > 0;
+    if (pool) this.gore.add(x, z, .05 + .50 * Math.sqrt(deposit), .62, pigment, clock);
+    else {
+      // It bursts where it hits, and throws small specks ahead.
+      const yaw = speed ? Math.atan2(speed.x, speed.z) : 6.28 * Math.random();
+      this.gore.add(x, z, .014 + 1.5 * radius, .92, pigment, clock, 1 + .18 * pace, yaw);
+      for (let k = 0; k < 4; k++) {
+        const a = yaw + 2.6 * (Math.random() - .5), far = (.03 + .17 * Math.random() ** 1.6) * (1 + .15 * pace);
+        this.gore.add(x + far * Math.sin(a), z + far * Math.cos(a), .009 + .016 * Math.random(), .95, pigment, clock, 1 + Math.random(), a);
+      }
+    }
+    return caught;
+  }
+  // The fan of fine drops that a cut throws over all that stands in its way.
+  spatter(p: T.Vector3, travel: T.Vector3, lethal: boolean, pigment?: BloodPigment) {
+    if (!this.root.visible) return;
+    const reach = lethal ? 2.15 : 1.38, yaw = Math.atan2(travel.x, travel.z);
+    for (let k = lethal ? 60 : 32; k > 0; k--) {
+      const far = reach * Math.random() ** .8, a = yaw + 1.1 * (Math.random() - .5) * (Math.random() + .3), size = .012 + .045 * Math.random() ** 3;
+      this.gore.add(p.x + far * Math.sin(a), p.z + far * Math.cos(a), size, .65 + .35 * Math.random(), pigment, this.stage.clock, 1 + 1.3 * Math.random(), a);
+    }
+  }
+  fadeBlood(amount: number) { this.gore.fade(amount); }
   startle(at: { x: number; z: number }, far: number) { if (this.root.visible) this.animals.startle(at.x, at.z, far); }
 
   private height(x: number, z: number) {
@@ -306,6 +346,7 @@ export class Wilds {
     const [at] = feet, light = dayNight.uniform.value;
     this.uniforms.time.value = clock;
     this.stream(at.x, at.z, camera);
+    this.gore.update(this.stage.renderer, at.x, at.z);
     this.layRims(at.x, at.z);
     const walkers: Walker[] = [];
     for (const foot of new Set([...feet, ...foes])) {
@@ -336,6 +377,7 @@ export class Wilds {
     this.root.removeFromParent();
     this.casts.removeFromParent();
     this.mirror.removeFromParent();
+    this.gore.dispose();
     this.creatures.dispose();
     for (const sort of sorts) this.batches[sort].dispose();
     for (const model of this.rims.models.values()) model.dispose();

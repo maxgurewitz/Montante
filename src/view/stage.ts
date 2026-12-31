@@ -265,9 +265,9 @@ export class Stage {
     this.wilds?.press(at, vx, vz, radius, weight, this.clock);
     return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock, shock) : 0;
   }
-  // Blood reaches the ground. True when that is under water.
+  // Blood reaches the ground. True when that is under water or a stone.
   readonly bleed: NonNullable<BloodSpill["waterContact"]> = (p, radius, deposit, pigment, speed) => {
-    if (this.ponds?.bleed(p, radius, deposit, pigment)) return true;
+    if (this.wilds?.bleed(p, radius, deposit, pigment, speed) || this.ponds?.bleed(p, radius, deposit, pigment)) return true;
     this.lawn?.grid.bleed(p, radius, deposit, this.clock, pigment);
     // It also falls on the soil below, which shows where the snow has gaps.
     if (snowLies(p.x, p.z)) this.snow.bleed(p, radius, deposit, pigment, speed);
@@ -275,6 +275,7 @@ export class Stage {
   };
   // The spray that a cut throws over whatever stands or lies behind it.
   spatter(p: T.Vector3, travel: T.Vector3, lethal: boolean, pigment?: BloodPigment) {
+    this.wilds?.spatter(p, travel, lethal, pigment);
     if (this.meadow?.root.visible) this.meadow.grid.stain(p, travel, this.clock, lethal, pigment);
     if (snowLies(p.x, p.z)) this.snow.spatter(p, travel, lethal, pigment);
   }
