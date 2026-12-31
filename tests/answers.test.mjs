@@ -406,3 +406,22 @@ test("the driving cut comes down to the smallest of them, with or without a graf
       assert.ok(ticks.some(t => t.struck), `form ${form} at ${distance} m`);
     }
 });
+
+// ---- What makes a strike look strong is that the blade nearly stops first
+test("the blade gathers before each of these strikes, and then comes all at once", () => {
+  const crossing = { straight: false, heading: k => [0, 1.3][k], strikes: 2, at: 1 };
+  for (const [name, { at = 0, ...options }] of Object.entries({ highCross: crossing, lowCross: { ...crossing, form: small }, overhead: {}, about: { heading: () => Math.PI } })) {
+    const { passes, ticks } = play({ strikes: 1, ...options }), own = ticks.filter(t => t.swinging && t.pass === at);
+    assert.equal(passes[at].attack, name);
+    const speed = own.slice(1).map((t, i) => t.tip.distanceTo(own[i].tip) * 60), peak = Math.max(...speed), when = speed.indexOf(peak);
+    assert.ok(peak > 45, `${name} comes at ${peak.toFixed(0)} m/s`);
+    // Within a quarter of a second.
+    const still = Math.min(...speed.slice(when - 15, when));
+    assert.ok(still < .2 * peak, `${name} still moves at ${still.toFixed(0)} m/s before ${peak.toFixed(0)}`);
+    // From half of that speed and back to it.
+    let from = when, to = when;
+    while (speed[from - 1] > peak / 2) from--;
+    while (speed[to + 1] > peak / 2) to++;
+    assert.ok(to - from < 11, `${name} is fast for ${to - from + 1} ticks`);
+  }
+});
