@@ -93,25 +93,25 @@ export const hornLighting = /* glsl */`
     // Dark and dense at the root, clear at the tip.
     vec3 body=hornPigment*mix(mix(vec3(.62,.60,.58),vec3(.74,.58,.40),tooth),
       mix(vec3(1.55,1.30,.98),vec3(1.14,1.10,1.03),tooth),mix(tip,.6*tip,1.-horn-tooth));
-    body*=1.+(fibre-.5)*mix(.22,.55,horn);
+    body*=1.+(fibre-.5)*mix(.22,1.15,horn);
     // The deeper one looks into it, the warmer.
-    body*=mix(vec3(1.),mix(vec3(1.10,.90,.66),vec3(1.05,.97,.84),tooth),facing*(.35+.65*tip));
+    body*=mix(vec3(1.),mix(vec3(1.14,.90,.62),vec3(1.05,.97,.84),tooth),facing*(.35+.65*tip));
     float clear=mix(.10,1.,tip*tip)*mix(.45,1.,horn+tooth), soft=.12+.40*clear;
     float sunny=cloud*clamp((dot(n,key)+soft)/(1.+soft),0.,1.), struck=cloud*smoothstep(-.05,.35,dot(n,key));
     vec3 result=body*(1.22*fillLight+.66*sunny*daylight.direct+emberColor*(.16+.5*fireDiffuse));
     // Light that went in at the back.
     vec3 amber=mix(vec3(1.,.52,.20),vec3(1.,.86,.68),tooth);
     float behind=pow(clamp(dot(viewDirection,-normalize(key+.35*n)),0.,1.),3.);
-    float through=mix(1.,.42,tooth)*clear*(.80*behind+.26*smoothstep(.15,-.85,dot(n,key))+.20*edge*edge);
+    float through=mix(.50,.42,tooth)*clear*(.80*behind+.26*smoothstep(.15,-.85,dot(n,key))+.20*edge*edge);
     result+=amber*sqrt(max(hornPigment,vec3(0.)))*through*(cloud*daylight.direct+.35*daylight.ambient);
     result+=amber*body*emberColor*clear*1.4*max(0.,-dot(n,emberLight.xyz));
     // A sheen across the fibres, and the glint of a polished skin over them.
     float bend=dot(way,halfway), silk=pow(sqrt(max(0.,1.-bend*bend)),26.);
     float shine=max(0.,dot(n,halfway));
-    result+=struck*daylight.direct*mix(vec3(.90,.94,1.),vec3(1.),tooth)*silk*pow(shine,3.)*mix(.05,.095,horn)*(.55+.9*fibre);
-    result+=struck*daylight.direct*(mix(.42,.62,tooth)*pow(shine,mix(120.,90.,tooth))+mix(.10,.34,tooth)*pow(shine,22.))*(.6+.4*horn+.4*tooth);
+    result+=struck*daylight.direct*mix(vec3(.90,.94,1.),vec3(1.),tooth)*silk*pow(shine,3.)*mix(.05,.035,horn)*(.55+.9*fibre);
+    result+=struck*daylight.direct*(mix(.42,.62,tooth)*pow(shine,mix(120.,90.,tooth))+mix(.05,.34,tooth)*pow(shine,22.))*(.6+.4*tooth)*mix(1.,.25+1.7*fibre,horn);
     vec3 mirrored=reflect(-viewDirection,n);
-    result+=daylight.ambient*(.05+.15*tooth+.10*horn+.85*edge*edge*edge*edge)*smoothstep(-.25,.65,mirrored.y)*mix(.75,1.,tooth);
+    result+=daylight.ambient*(.05+.15*tooth+mix(.85,.45,horn)*edge*edge*edge*edge)*smoothstep(-.25,.65,mirrored.y)*mix(.75,1.,tooth);
     lit=mix(lit,result*hornOpen,hornShine);
   }
   #endif

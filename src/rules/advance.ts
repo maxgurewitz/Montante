@@ -10,7 +10,7 @@ import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
 import { companionInput } from "./companion";
 import { finishCuts, sweepBlades } from "./contact";
-import { buryCyclops, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
+import { buryCyclops, cyclopsWaking, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
 import { fx } from "./effects";
 import { gather, sayReady } from "./gathering";
 import { heldStill, stepEnemies, woundEnemies } from "./enemies";
@@ -86,10 +86,9 @@ function play(dt: number) {
   stepAcid(dt);
   stepShots(dt);
   const still = heldStill();
-  if (!still) {
-    stepCentipede(dt);
-    stepCyclops(dt);
-  }
+  if (!still) stepCentipede(dt);
+  // It gets up and opens its eye first.
+  if (!still || cyclopsWaking()) stepCyclops(dt);
   if (sharingGifts()) stepGifts(dt);
   else {
     if (!still) {

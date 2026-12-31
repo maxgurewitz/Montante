@@ -98,10 +98,10 @@ export function nextWave(staged = false, lead = 0) {
     const next = picked ?? (first && (scene.id === "centipede" || scene.id === "grizzly") ? scene.id : nextBoss(BossStory.last.of(arena)));
     if (scene.horns) {
       // Near by, in front of the sun.
-      const { x, z } = Position.at(living.fighters.first), away = next === "cyclops" ? 7.5 : 6, yaw = hornsYaw + Math.PI;
+      const { x, z } = Position.at(living.fighters.first), away = next === "cyclops" ? 13 : 6, yaw = hornsYaw + Math.PI;
       entry.set(x - away * Math.sin(hornsYaw), 0, z - away * Math.cos(hornsYaw));
       if (next === "grizzly") raiseGrizzly(entry, yaw, strength);
-      else if (next === "cyclops") bringCyclops(entry, yaw - Math.PI, strength, entranceSeconds);
+      else if (next === "cyclops") raiseCyclops(entry, yaw - Math.PI, strength);
       else if (next === "centipede") raiseCentipede(entry, yaw - Math.PI, undefined, strength);
       else raiseChimera(entry, yaw, undefined, strength);
     } else if (next === "grizzly") {
