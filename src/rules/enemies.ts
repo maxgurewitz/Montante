@@ -68,7 +68,7 @@ export interface EnemyCues extends ShotCues, AcidCues {
 // ---- A tick
 export function stepEnemies(dt: number) {
   // The ranks that a pistol is tried on hold still until they are shaken.
-  if (now >= Wave.ranksHoldUntil[arena] && !Study.still[arena]) {
+  if (now >= Wave.ranksHoldUntil[arena]) {
     chooseTargets(dt);
     sizeUp(dt);
     grantAttackSlots();

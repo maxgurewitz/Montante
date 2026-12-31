@@ -129,10 +129,6 @@ export const Study = component("Study", group({
   // The pistol is handled in a new way: bigger poses, no swing at the empty air,
   // and a sign of what broke off the draw.
   handling: flag(),
-  // How large the heads of the enemies are. Nought is what suits each of them.
-  heads: num(1),
-  // They stand and are looked at.
-  still: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.
