@@ -23,8 +23,6 @@ export interface Fixture {
   picks?: true;
   // The pistol is handled in the way that is being tried out.
   handling?: true;
-  // A study of the hair of the enemies. They come in a row and can hold still.
-  hair?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
   // There it is only for the music, of the seasons or of the bosses.
@@ -56,7 +54,6 @@ export const fixtures = [
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: heirOf(monkeyForm) },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
-  { id: "hair", label: "Enemies up close", wave: 3, picks: true, hair: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];
@@ -67,10 +64,6 @@ export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const
 type Species = Exclude<typeof bestiary[number]["species"], `folk-${string}`>;
 export const foes = [...bestiary.map(({ species }) => species).filter((name): name is Species => !name.startsWith("folk-")), ...bossKinds] as const;
 export type Foe = typeof foes[number];
-// Those with a coat, in the order in which they stand for the study of the hair.
-export const furred = ["monkey", "hyena", "wolf", "bull", "goat", "jackal"] as const satisfies readonly Foe[];
-// Those that are something nearly human, in the same study.
-export const redrawn = ["monkey", "hyena", "crocodile", "wolf", "goat"] as const satisfies readonly Foe[];
 export const formOf = (foe: Foe) => heirOf(bestiary.findIndex(({ species }) => species === foe));
 export const mostFoes = 9, usualFoes = 3;
 export const isBoss = (foe: Foe | undefined): foe is typeof bossKinds[number] => bossKinds.some(kind => kind === foe);
