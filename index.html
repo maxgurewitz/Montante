@@ -69,6 +69,12 @@
         <label class="for-oaks">View <select id="oaks-view"><option value="">In the game</option><option value="near">Closer</option><option value="low">From the grass</option><option value="above">From above</option></select></label>
         <button id="frame-cost" type="button">Measure</button> <output id="frame-costs" for="frame-cost"></output>
       </section>
+      <div id="face-tools" role="group" aria-label="New face for the fighter" hidden>
+        <button id="face-new" aria-pressed="true" title="The new face, or the old one">New face</button>
+        <button id="face-view" title="Switch the camera">Face</button>
+        <button id="face-turn" title="Turn the camera an eighth of a turn">Turn</button>
+        <button id="face-enemies" aria-pressed="false">Enemies</button>
+      </div>
       <section id="fight-tools" aria-label="The fight" hidden>
         <label>Fight <select id="fight-foe"></select></label>
         <label id="fight-many">How many <select id="fight-count"></select></label>

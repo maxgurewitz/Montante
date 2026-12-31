@@ -761,3 +761,16 @@ small {
   #waiting-join, #waiting-word, #waiting-server { margin:0; }
   #waiting-word, #waiting-server { flex:1 0 100%; }
 }
+#face-tools:not([hidden]) {
+  position:absolute; z-index:4; left:50%; transform:translateX(-50%); top:calc(1rem + env(safe-area-inset-top));
+  display:flex; background:#1a1519c9; border:1px solid #cfbb9870;
+}
+#face-tools button {
+  width:auto; min-width:0; min-height:36px; margin:0; padding:0 clamp(5px,1.8vw,16px); border:0; background:none;
+  color:#efe1c3; cursor:pointer; font:small-caps clamp(12px,3vw,16px) Georgia,serif; letter-spacing:.04em; white-space:nowrap;
+}
+#face-tools button + button { border-left:1px solid #cfbb985e; }
+#face-tools button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
+#face-tools :focus-visible { outline:2px solid #ffdea2; outline-offset:2px; }
+#game[data-face] .wave { visibility:hidden; }
+@media (max-width:740px) { #face-tools:not([hidden]) { top:calc(5.6rem + env(safe-area-inset-top)); } }

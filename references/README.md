@@ -12,7 +12,7 @@ The swordsman's skeleton and armor fit use the CC0 MakeHuman HM08 body with its 
 
 *Infinite, 3D Head Scan* by Lee Perry-Smith (Infinite-Realities, based on work at Triplegangers) is used under [Creative Commons Attribution 3.0 Unported](https://creativecommons.org/licenses/by/3.0/). The derived `src/face.b64` reshapes the jaw and skull, regrades the skin, changes the eye and scar, and stores positions, normals and colors as quantized Gaussian surface samples. Hair, clothing, armor and weapons are generated separately. Original scan and color texture are distributed in [the Three.js r180 example assets](https://github.com/mrdoob/three.js/tree/r180/examples/models/gltf/LeePerrySmith). The upstream [license notice](https://github.com/mrdoob/three.js/blob/r180/examples/models/gltf/LeePerrySmith/LeePerrySmith_License.txt) credits [Triplegangers](https://triplegangers.com/) and [Infinite-Realities](https://www.ir-ltd.net/).
 
-To regenerate the compact face, run `python3 tools/bake_face.py LeePerrySmith.glb Map-COL.jpg src/face.b64` with those two source assets, NumPy and Pillow installed.
+To regenerate the compact face, run `python3 tools/bake_face.py LeePerrySmith.glb Map-COL.jpg src/face.b64` with those two source assets, NumPy and Pillow installed. The finer `src/heroFace.bin` comes from the same two files: it reshapes the face, opens the eyes, and adds brows, lashes and a beard. Run `python3 tools/bake_hero_face.py LeePerrySmith.glb Map-COL.jpg src/heroFace.bin`.
 
 ## Creature reconstructions
 

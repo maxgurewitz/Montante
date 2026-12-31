@@ -31,6 +31,8 @@ export interface Fixture {
   oaks?: true;
   // There it is only for the music, of the seasons or of the bosses.
   music?: "seasons" | "bosses";
+  // The fighter's new face is looked at from near by.
+  face?: true;
   stand?: readonly [x: number, z: number];
   // Only reached by its address.
   unlisted?: true;
@@ -40,6 +42,7 @@ export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
   { id: "pistol-handling", label: "Pistol handling · new moves", wave: 3, gifts: ["wheellock"], picks: true, handling: true },
+  { id: "face", label: "New face for the fighter", wave: 1, repeats: true, face: true, stand: besideOak },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "oaks", label: "New oaks", wave: 2, repeats: true, seasons: true, oaks: true, ponds: true },
   { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },
