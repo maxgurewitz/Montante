@@ -102,7 +102,7 @@ function subject(): Subject {
 const seasonNow = () => scene().campaign ? seasonOf(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives() && !grizzlyLives()) : study.picked;
 // The title shows the season that a waiting run has come to.
 function country(at = saved?.seed === seed ? saved : undefined): Country {
-  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock" && !scene().sun, season: scene().campaign ? seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") : study.picked };
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", season: scene().campaign ? seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") : study.picked };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -149,7 +149,7 @@ function startRun(next: FixtureId | undefined) {
   // Two fighters gather in the clearing first.
   if (!coop()) {
     change(begin);
-    if (!scene().campaign && !scene().offer && !scene().music && !scene().sun) show.announce();
+    if (!scene().campaign && !scene().offer && !scene().music) show.announce();
   }
   ui("playing", mode !== "ready");
 }
@@ -238,7 +238,7 @@ function launch() {
     party.playAgain();
     menus.say("Starting again…");
   } else if (mode === "dead" && scene().campaign && farewell) startDawn();
-  else if (mode === "ready" && fixture && requested === fixture && (scene().offer || scene().sun || coop())) startRun(fixture);
+  else if (mode === "ready" && fixture && requested === fixture && (scene().offer || coop())) startRun(fixture);
   else if (mode === "ready" && !fixture && saved) resumeRun(saved);
   else if (mode === "ready" || mode === "dead") menus.askForNew();
   else if (mode === "paused" || mode === "menu") ui("playing");
@@ -490,8 +490,7 @@ function draw(dt: number) {
   else if (farewell) {
     farewell.update(dt);
     if (farewell.over && mode === "dying") ui("dead");
-  } else if (study.near && mode === "playing") study.frame();
-  else if (dt) cameraman.follow(subject(), dt);
+  } else if (dt) cameraman.follow(subject(), dt);
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle);
   meadow?.update(middle, clock, camera);

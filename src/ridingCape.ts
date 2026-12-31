@@ -231,13 +231,10 @@ export class RidingCape {
     joint("spine").add(...this.trimmings);
   }
   // The crest goes wherever the cape does, and is stained and lit along with it.
-  private crest?: T.Mesh;
-  embroider(kind: Crest | undefined) {
-    if (kind && !this.crest) {
-      this.mesh.add(this.crest = cut(`Cape ${kind}`, crest(kind)));
-      this.crest.traverse(part => { if (part instanceof T.Mesh) part.material = this.mesh.material; });
-    }
-    if (this.crest) this.crest.visible = !!kind;
+  embroider(kind: Crest) {
+    const { material } = this.mesh, sewn = cut(`Cape ${kind}`, crest(kind));
+    sewn.traverse(part => { if (part instanceof T.Mesh) part.material = material; });
+    this.mesh.add(sewn);
   }
   show(on: boolean) { for (const part of this.trimmings) part.visible = on; }
   update(time: number) { for (const tassel of this.tassels) tassel.update(time); }

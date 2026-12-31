@@ -73,15 +73,8 @@ export class Show implements Screen {
     this.field = new FieldView(stage, this.views, dirt, this.remains, this.sweeps, who => this.isMine(who));
     this.lifts = new LiftView(stage, this.views, guide.dialogue, () => this.me, gift => hands.push({ k: "take", gift }));
   }
-  // Whether the capes have their crests on.
-  private crests = true;
-  embroider(on: boolean) {
-    this.crests = on;
-    for (const view of this.views) view.embroider(on);
-  }
   prepareSecond() {
     if (this.views.length < 2) this.views.push(new FighterView(this.stage, 1));
-    this.views[1].embroider(this.crests);
     this.lifts.prepareGhost();
     return this.views[1];
   }
