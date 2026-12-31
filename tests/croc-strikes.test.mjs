@@ -72,7 +72,7 @@ test("what the crocodile does near its prey can hit it", async () => {
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   pickFight("crocodile", 1);
   r.Study.still[r.arena] = 0;
-  for (let k = 0; k < 40 * 60; k++) {
+  for (let k = 0; k < 80 * 60; k++) {
     game.enter();
     r.Health.left[r.fighterAt(0)] = 100;
     r.advance([{ ...r.idle(), acts: [] }]);
@@ -83,4 +83,20 @@ test("what the crocodile does near its prey can hit it", async () => {
     }
   }
   assert.ok(count.bites > 8 && count.hits > .4 * count.bites, `it bites past someone who stands still: ${JSON.stringify(count)}`);
+});
+
+test("large crocodiles come one at a time", async () => {
+  const { pickFight } = await r.load("/src/rules/waves.ts"), { waveSpawnSlot } = await r.load("/src/bestiary.ts");
+  const game = new r.Game().enter();
+  r.setInputs([r.idle()]);
+  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true, folk: true } });
+  r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
+  const crocs = () => { game.enter(); return r.living.enemies.list().filter(e => r.Enemy.form[e] === crocForm).length; };
+  for (const [foe, all] of [["crocodile", 1], [undefined, 5], ["wolf", 3]]) {
+    pickFight(foe, 3);
+    assert.equal(r.living.enemies.count, all);
+    assert.equal(crocs(), foe === "wolf" ? 0 : 1);
+  }
+  // Nor does a wave send a second one while the first is there.
+  assert.equal(waveSpawnSlot([crocForm, 0], new Set(["chimera"]), [crocForm], () => 0), 1);
 });
