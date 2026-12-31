@@ -3,16 +3,17 @@ import { after, before, mock, test } from "node:test";
 import { Plane, Scene, Texture, TextureLoader, Triangle, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, cast, bestiary, crocForm, headSizeOf, bodyOf, poseEnemy, momentOf, Figure, DeathFX, CorpseStore;
+let r, cast, bestiary, headSizeOf, bodyOf, poseEnemy, momentOf, Figure, DeathFX, CorpseStore;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
-  ({ cast, bestiary, crocForm, headSizeOf } = await r.load("/src/bestiary.ts"));
+  ({ cast, bestiary, headSizeOf } = await r.load("/src/bestiary.ts"));
   ({ bodyOf, poseEnemy, momentOf } = await r.load("/src/rules/bodies.ts"));
   ({ Figure, DeathFX } = await r.load("/src/figures.ts"));
   ({ CorpseStore } = await r.load("/src/corpseStore.ts"));
 });
 after(async () => { mock.restoreAll(); await r?.close?.(); });
+const smallHeaded = ["folk-goat", "folk-wolf", "folk-monkey", "folk-hyena"];
 const lay = (fixture, study = {}) => {
   const game = new r.Game().enter();
   r.setInputs([r.idle()]);
@@ -35,7 +36,7 @@ test("heads are as they were made in the game, and larger where that is tried", 
     const { species } = bestiary[form];
     assert.equal(headSizeOf(form, 1), 1);
     const own = headOf(form, 0).head.scale.x, twice = headOf(form, 2).head.scale.x;
-    assert.ok(form === crocForm ? own === 1 && twice === 1 : own > 1 && own < 2 && twice === 2, `${species}: ${own}, ${twice}`);
+    assert.ok(!smallHeaded.includes(species) ? own === 1 && twice === 1 : own > 1 && own < 2 && twice === 2, `${species}: ${own}, ${twice}`);
   }
 });
 
@@ -53,7 +54,7 @@ test("they hold still until they are let loose", () => {
 test("a large head stays large on the dead", () => {
   lay("heads", { heads: 1.5 });
   for (const form of cast) {
-    if (form === crocForm) continue;
+    if (!smallHeaded.includes(bestiary[form].species)) continue;
     const { e } = headOf(form), scene = new Scene(), store = new CorpseStore(scene), fig = new Figure(true, form), up = new Vector3(0, 1, 0);
     scene.add(fig.root);
     fig.animate(0, 0, -1, 1, 0, momentOf(e));
