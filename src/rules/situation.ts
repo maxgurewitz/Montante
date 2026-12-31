@@ -11,7 +11,7 @@ import type { Entity } from "./ecs";
 import { owns } from "./fighter";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { grizzlyAimPoint } from "./grizzlyWounds";
-import { arena, Enemy, Exposed, Facing, living, Position, Runner, Study } from "./schema";
+import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study } from "./schema";
 
 // What a strike has to answer. The player says where. What lies there, and
 // which way the fighter is going, say how. The same moment always gets the same
@@ -52,6 +52,20 @@ const extraReach = (f: Entity) => Study.straight[arena] && owns(f, "grafted-poin
 const crowd = 2, crowdRoom = 5;
 // How long a boss stays open once its attack is over.
 const openSeconds = 1.1;
+
+// Nobody can get to the sword before a swing that begins now is over. Each has
+// its own distance, from the pace it walks at and how far it springs, with a good
+// margin. A boss is as far as its longest rush.
+const roomToDraw = 6, swingLasts = .8, springShare = .25;
+const bossRoom = { [chimera]: 13, [centipede]: 20, [cyclops]: 15, [grizzly]: 14 } as Record<Entity, number>;
+export function nobodyNear(f: Entity) {
+  const at = Position.at(f), extra = extraReach(f);
+  for (const e of living.enemies) {
+    const { pace, lunge } = bestiary[Enemy.form[e]], p = Position.at(e);
+    if (Math.hypot(p.x - at.x, p.z - at.z) < roomToDraw + swingLasts * pace + springShare * lunge + extra) return false;
+  }
+  return bossesSeen(at).every(({ id, x, z, radius }) => Math.hypot(x - at.x, z - at.z) - radius > (bossRoom[id] ?? bossRoom[centipede]) + extra);
+}
 
 // How tall an enemy stands, whatever it is doing at the moment.
 const tall = (e: Entity) => 1.7 * bestiary[Enemy.form[e]].size;

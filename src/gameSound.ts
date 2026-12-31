@@ -430,6 +430,34 @@ export class GameSound {
     }
     this.mixer?.play("combat",this.lockSnap,0,this.lockSnap.duration,at,.42,.97+Math.random()*.06);
   }
+  private clips=new Map<string,AudioBuffer>();
+  private playMade(name:string,seconds:number,at:Point,volume:number,sample:(t:number,noise:number)=>number){
+    const {context}=this;
+    if(!this.active || this.muted || context?.state!=="running")return;
+    let clip=this.clips.get(name);
+    if(!clip){
+      const rate=32000, pcm=(clip=context.createBuffer(1,Math.ceil(seconds*rate),rate)).getChannelData(0);
+      let low=0;
+      for(let i=0;i<pcm.length;i++){
+        const noise=2*Math.random()-1;
+        low+=.22*(noise-low);
+        pcm[i]=Math.tanh(sample(i/rate,noise-low)+low*Math.exp(-60*i/rate))*Math.min(1,20*(1-i/pcm.length));
+      }
+      this.clips.set(name,clip);
+    }
+    this.mixer?.play("combat",clip,0,clip.duration,at,volume,.96+Math.random()*.08);
+  }
+  // The stock knocks against the plate and rattles on its hook.
+  pistolKnock(at:Point){
+    this.playMade("pistolKnock",.5,at,.62,(t,noise)=>[[0,1],[.13,.4],[.24,.22]].reduce((sum,[start,level])=>{
+      const s=t-start;
+      return s<0 ? sum : sum+level*(.5*noise*Math.exp(-160*s)+.55*Math.sin(2*Math.PI*205*s)*Math.exp(-34*s)+.22*Math.sin(2*Math.PI*1130*s)*Math.exp(-42*s));
+    },0));
+  }
+  // A glove slides off the walnut.
+  pistolScrape(at:Point){
+    this.playMade("pistolScrape",.2,at,.34,(t,noise)=>.7*noise*Math.sin(Math.PI*Math.min(1,t/.2))*(.65+.35*Math.sin(2*Math.PI*46*t)));
+  }
   private pistolReport?: AudioBuffer;
   private waveAir?: AudioBuffer;
   // Render once at equip time. A dry snap, pressure pulse and turbulent

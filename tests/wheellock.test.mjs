@@ -3,13 +3,14 @@ import { after, before, test } from "node:test";
 import { Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let rules, ringLeft, pistolStats, Wheellock, Figure, skeletons, poseSwordsman, supportPalm;
+let rules, ringLeft, pistolStats, Wheellock, Figure, skeletons, poseSwordsman, supportPalm, forms;
 before(async()=>{
   rules=await openRules();
   for(const name of ["moves","arsenal","enemies"])Object.assign(rules,await rules.load(`/src/rules/${name}.ts`));
   ({pistolStats,Wheellock}=await rules.load("/src/wheellock.ts"));
   ({Figure}=await rules.load("/src/figures.ts"));
   ({poseSwordsman,supportPalm}=await rules.load("/src/swordsmanPose.ts"));
+  ({bestiary:forms}=await rules.load("/src/bestiary.ts"));
   skeletons=await rules.load("/src/skeleton.ts");
   ringLeft=await openRing();
 });
@@ -734,4 +735,103 @@ test("a click never moves the hand, and a sudden turn sends it back",()=>{
   g.tick({k:"hold",x:0,y:1,heading:Math.PI});
   g.wait(.15);
   assert.ok(rules.Gait.grasp[g.f]<.5);
+});
+
+// ---- The new way to handle it, which its own fixture tries out
+// Alone in the field, but for whoever is asked for.
+function handled(species,distance=0,{on=1,gifts}={}){
+  const g=afterShot(gifts);
+  g.tick({k:"lift",fired:false});
+  g.wait(.5);
+  for(const e of rules.living.enemies.list())rules.destroy(e);
+  g.tick();
+  rules.Study.handling[rules.arena]=on;
+  const at=rules.Position.at(g.f);
+  if(species)g.foe=rules.addEnemy(forms.findIndex(b=>b.species===species),at.x,at.z-distance);
+  const place={x:at.x,z:at.z-distance};
+  // The enemy stays where it is.
+  g.play=(seconds,...acts)=>{
+    const seen=[];
+    for(let i=0;i<Math.round(seconds*60);i++){
+      if(g.foe)rules.Position.at(g.foe).set(place.x,0,place.z);
+      g.tick(...i ? acts.filter(a=>a.k==="hold") : acts);
+      seen.push({swing:g.swinging(),grasp:rules.Gait.grasp[g.f],slip:rules.Gait.slip[g.f],pose:{...rules.pistolPose(g.f)}});
+    }
+    return seen;
+  };
+  g.press=[{k:"press"},g.aim,{k:"strike",heading:0}];
+  return g;
+}
+
+test("with nobody near, a hold draws the pistol at once and a click swings when it is let go",()=>{
+  const held=handled(), seen=held.play(1.5,...held.press);
+  assert.ok(seen.every(t=>!t.swing));
+  const at=seen.findIndex(t=>t.grasp===1)/60;
+  assert.ok(at>.2 && at<.45,`${at}`);
+  held.play(1/60,{k:"lift",fired:true});
+  assert.ok(held.play(1).every(t=>!t.swing),"letting go halfway does nothing else");
+  assert.equal(rules.Gait.grasp[held.f],0);
+
+  const clicked=handled();
+  assert.ok(clicked.play(.1,...clicked.press).every(t=>!t.swing));
+  assert.ok(clicked.play(.1,{k:"lift",fired:true})[0].swing);
+  assert.ok(!clicked.holding());
+
+  const full=handled();
+  full.play(pistolStats.holdSeconds+.1,...full.press);
+  assert.ok(rules.pistolAiming(full.f));
+});
+
+test("how far is near depends on how fast each kind of enemy is",()=>{
+  // The furthest that each could be and still walk into the swing.
+  const arrives={bull:7.2,wolf:6.2,crocodile:4.1,goat:4.2,hyena:4.3};
+  for(const [species,distance] of Object.entries(arrives)){
+    const near=handled(species,distance+1);
+    assert.ok(near.play(.1,...near.press)[0].swing,species);
+    const far=handled(species,16);
+    assert.ok(far.play(1,...far.press).every(t=>!t.swing),species);
+  }
+  const first=species=>[...Array(60)].findIndex((_,i)=>{const g=handled(species,6+i*.25);return !g.play(1/60,...g.press)[0].swing;});
+  assert.ok(first("bull")>first("crocodile"));
+});
+
+test("with somebody near, the hand leaves the sword as soon as the cut is done",()=>{
+  const reach=on=>{
+    const g=handled("crocodile",5,{on}), seen=g.play(1.9,...g.press);
+    assert.ok(seen[0].swing);
+    return seen.findIndex(t=>t.grasp>0)/60;
+  };
+  const sooner=reach(1), usual=reach(0);
+  assert.ok(sooner<usual-.2 && sooner>.5,`${sooner} ${usual}`);
+});
+
+test("unsteady aim makes the hand slip, and a blow knocks it away",()=>{
+  const g=handled(), cues=[];
+  g.play(1,...g.press);
+  rules.listen(name=>cues.push(name));
+  try{
+    const turned={k:"hold",x:1,y:0,heading:-Math.PI/2};
+    g.play(1/60,turned);
+    assert.ok(g.play(.12,turned).at(-1).slip>.9);
+    assert.ok(g.holding());
+    const after=g.play(.6,turned).at(-1);
+    assert.ok(after.slip===0 && after.grasp===1);
+    assert.deepEqual(cues.filter(c=>c.startsWith("pistol")),["pistolSlipped"]);
+    const by=rules.addEnemy(forms.findIndex(b=>b.species==="bull"),0,-5);
+    rules.clearHits();rules.strikeHero(g.f,by,1,v(0,0,-1),0,{strength:.64});rules.hurtFighters();rules.clearHits();rules.destroy(by);
+    assert.ok(!g.holding());
+    const thrown=g.play(.7);
+    assert.ok(Math.max(...thrown.map(t=>t.pose.knock ?? 0))>.95);
+    assert.equal(thrown.at(-1).pose.knock ?? 0,0);
+    assert.equal(cues.filter(c=>c==="pistolLost").length,1);
+  }finally{rules.listen();}
+});
+
+test("circling for the gloves goes straight into the spin",()=>{
+  const g=handled(undefined,0,{gifts:["gale-gloves"]});
+  g.play(1,...g.press);
+  g.play(1/60,{k:"hold",x:1,y:0,heading:-Math.PI/2});
+  assert.equal(rules.Gait.slip[g.f],0);
+  g.play(1/60,{k:"whirl",way:1});
+  assert.ok(rules.Whirling.has(g.f) && !g.holding());
 });

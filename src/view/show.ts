@@ -276,6 +276,8 @@ export class Show implements Screen {
     // Their gifts
     bombsThrown: (_who, from) => { this.stage.sound.castBombs(from); },
     bombBurst: (who, slot, at, blast, time) => this.view(who).burst(slot, at, blast, time),
+    pistolLost: (_who, at) => this.stage.sound.pistolKnock(at),
+    pistolSlipped: (_who, at) => this.stage.sound.pistolScrape(at),
     cocked: (_who, at) => this.stage.sound.lockClick(at),
     shot: (who, muzzle, direction, span) => {
       this.view(who).kit.pistol?.fire(now, muzzle, direction, span);

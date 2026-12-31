@@ -2,7 +2,7 @@ import { MathUtils, Vector2, Vector3 } from "three";
 import { cutStart, resetSkid, type RunPose, turnSkid, updateSkid } from "../motion";
 import { advanceTripPath, alongLine, obstacleStumble, plantSteps, startTripCatch, stepsPlanted, stepsTouchdown, stumbleFeet,
   tripDistance, tripFromImpact, tripSpeedAt } from "../stumble";
-import { pistolCancel } from "./arsenal";
+import { pistolKnocked } from "./arsenal";
 import { centipedeBody, centipedeLives } from "./centipede";
 import { chimeraLives } from "./chimera";
 import { chimeraRig } from "./chimeraPose";
@@ -156,7 +156,7 @@ export const trips = (f: Entity, velocity: Vector2, normal: Vector2, radius: num
 export function startTrip(f: Entity, normal: Vector2, airborne: boolean) {
   // Only a stroke that hasn't begun to cut is given up.
   if (Swinging.has(f) && !Gait.special.of(f) && Swinging.phase[f] < cutStart) Swinging.unwinding[f] = 1;
-  pistolCancel(f);
+  pistolKnocked(f, normal);
   releaseTurnPlant(f);
   const { foot, support } = catchFoot(f, Tripping.heading.at(0));
   steady(f);
