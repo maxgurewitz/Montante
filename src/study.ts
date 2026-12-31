@@ -50,7 +50,6 @@ export class StudyTools {
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly handling = input("handling-new");
-  private readonly wild = input("wilds-new");
   private readonly tempers = input("tempers-new");
   private readonly newHorns = input("horns-new");
   private readonly closer = input("horns-close");
@@ -111,7 +110,6 @@ export class StudyTools {
       return node;
     };
     this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
-    this.wild.onchange = () => { this.wild.blur(); void this.applyWilds(); };
     for (const box of [this.newHorns, this.closer]) box.onchange = () => { box.blur(); this.lookAtHorns(); };
     this.still.onchange = () => { this.still.blur(); this.tell(); };
     this.sun.oninput = () => { this.time.value = String(Math.round(this.sun.valueAsNumber * 60)); this.applyTime(); };
@@ -238,7 +236,7 @@ export class StudyTools {
   // Before a fixture is laid out, everything goes back to how it starts.
   reset(fixture: FixtureId | undefined) {
     // Nobody disturbs the music until they are asked to.
-    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music && !fixtureOf(fixture).wilds;
+    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.scene = fixtureOf(fixture);
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     const { scene } = this;
@@ -251,21 +249,10 @@ export class StudyTools {
     const begins = seasonNames.find(name => name === query.get("season")) ?? (query.get("fixture") === "winter" ? "winter" : "spring");
     this.season.value = begins;
     this.applySnow();
-    void this.applyWilds();
     this.stage.syncLighting();
     this.sun.value = String(dayNight.hour);
     this.lookAtHorns();
     this.cameraman.range = devFixtures && this.pistol;
-  }
-  // The plants and animals that are on trial come with their own code.
-  private async applyWilds() {
-    if (!devFixtures) return;
-    const { stage } = this, wanted = () => !!this.scene.wilds && this.wild.checked;
-    if (wanted() && !stage.wilds) {
-      const { Wilds } = await import("./wild/wilds");
-      if (wanted() && !stage.wilds) stage.wilds = new Wilds(stage);
-    }
-    stage.wilds?.show(wanted());
   }
   private lookAtHorns() {
     const { horns } = this.scene;
@@ -317,7 +304,6 @@ export class StudyTools {
     game.toggleAttribute("data-music", !!this.scene.music);
     el("season-music").hidden = !this.scene.music;
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
-    document.querySelector<HTMLElement>(".for-wilds")!.hidden = !this.scene.wilds;
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
   }
