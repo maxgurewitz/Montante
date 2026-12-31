@@ -662,9 +662,24 @@ export function bindTo(splats: Splat[], free: number, fixed: number, about: V3 |
     p.parentSlope = [slope * along.dot(axis.set(1, 0, 0).applyQuaternion(p.q)), slope * along.dot(axis.set(0, 1, 0).applyQuaternion(p.q))];
   }
 }
-// Tails are thin, and mostly hair.
+// Tails are thin, and mostly hair. The monkey's is as thick as its wrist where it
+// leaves the body, and narrows slowly over the whole of its length.
+const apeTail = (t: number) => .058 * (1 - t) ** .62 + .012 + .022 * (1 - step(t, -.02, .10));
+function longTail(index: number) {
+  const { tailSegments: count } = bestiary[apeFolk], s = folkSkin[apeFolk], [, drop, long] = tailLink(apeFolk), last = index === count - 1;
+  const clay = new Clay().add((x, y, z) => {
+    const t = (index + z / long) / count, r = apeTail(clamp01(t));
+    return max(Math.hypot(x, y - drop * z / long) - r, z - long - (last ? 0 : .03), -z - .04);
+  }, .01, false).raise((_x, _y, z) => .0018 * cos((index + z / long) * 2 * PI * 3));
+  const splats = skinClay(clay, { from: [-.11, -.13, -.06], to: [.11, .11, long + .05], grain: .010, paint: (p, n, _s, out) => {
+    hide(out, s.base, s.blood, s.stain, p, .2); ink(out, 0x4f3e2e, .82 + .10 * step(n.y, -.3, .5));
+  } });
+  bindTo(splats, .07, -.035, 2);
+  return splats;
+}
 function tail(form: number, index: number) {
-  const { tailSegments: count } = bestiary[form], s = folkSkin[form], long = tailLink(form), r = (i: number) => (form === apeFolk ? .024 : form === ramFolk ? .040 : .034) * (1 - .62 * i / count);
+  if (form === apeFolk) return longTail(index);
+  const { tailSegments: count } = bestiary[form], s = folkSkin[form], long = tailLink(form), r = (i: number) => (form === ramFolk ? .040 : .034) * (1 - .62 * i / count);
   const clay = new Clay().add(rod([0, 0, -.01], [0, long[1], long[2] + .01], r(index), r(index + 1)), 0, false);
   const splats = skinClay(clay, { from: [-.08, -.14, -.06], to: [.08, .08, long[2] + .08], grain: .010, paint: (p, _n, _s, out) => { hide(out, s.base, s.blood, s.stain, p, .2); } });
   return splats;

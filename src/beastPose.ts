@@ -1132,6 +1132,12 @@ function poseTail(
         -.39*g.sweep+.23*pad+.10*idle+distal*(.52*drive.lift[e]-.28*g.follow)+.58*pitchLag;
       yaw=.29*pad+.25*idle+.14*t*flick+.34*g.weight-.34*g.plant+.47*g.coil-.61*g.sweep
         +.32*g.press-.53*g.follow+distal*(.74*drive.turn[e]+.67*drive.lateral[e]);
+    } else if (rig.look === apeFolk) {
+      // At rest it hangs from its root in one slack curve and turns up at the
+      // tip. On the move it trails out behind, and every step runs down it.
+      const hangs = 1.15 * Math.sin(.35 + 2.9 * t), trails = .62 * Math.cos(.35 + 2.5 * t);
+      pitch = lerp(hangs, trails, smooth(gait, .1, .8)) + .13 * Math.sin(2 * beat - 2.6 * t) * gait - .30 * load * t;
+      yaw = (.10 + .22 * t) * Math.sin(beat - 2.4 * t) * gait + (.06 + .20 * t) * Math.sin(1.35 * time + m.rhythm - 2.2 * t) * (1 - .7 * gait) + .14 * t * flick - .24 * strike;
     } else if (form === monkeyForm) {
       pitch = -.19 - 1.02*Math.sin(t*2.2) + .22*stride;
       yaw = .30*Math.sin(beat-2.5*t)*gait + .20*t + .16*flick;
