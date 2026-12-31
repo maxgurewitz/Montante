@@ -19,6 +19,7 @@ import type { Stage } from "./stage";
 
 const { clamp, damp, degToRad, lerp, smoothstep } = T.MathUtils;
 export const gameplayFrame = { height: 12.5, back: 8.4, aim: .5, lead: 1.1 };
+const closeFrame = { height: 2.5, back: 3.4, aim: 1.55, lead: 3 };
 const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead);
 // Past the farthest useful view the camera returns to its own fighter, and an
 // arrow at the edge of the picture shows the way to the partner.
@@ -44,6 +45,8 @@ export interface Subject {
 // One player's view of the game. The rules only hear where it looks.
 export class Cameraman implements Eyes {
   yaw = 0;
+  // Over the shoulder and one way only, to study what somebody is made of.
+  close?: number;
   // The pistol is checked against a row of targets that has to fit the picture.
   range = false;
   private sprint = 0;
@@ -157,12 +160,13 @@ export class Cameraman implements Eyes {
       return;
     }
     const shakeX = Math.sin(clock * 43) * shake, shakeY = Math.cos(clock * 56) * shake;
-    if (opponent) {
+    if (this.close !== undefined) this.yaw = this.close;
+    else if (opponent) {
       this.yaw = this.bossCamera.follow(camera, target, at, opponent, sprint, shakeX, shakeY, dt);
       this.tremble();
       return;
     }
-    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = gameplayFrame;
+    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.close === undefined ? gameplayFrame : closeFrame;
     const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
     // Move the pair to the middle of what the choices leave of the picture.
     if (subject.covered) {

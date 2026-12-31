@@ -10,10 +10,10 @@ import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
 import { companionInput } from "./companion";
 import { finishCuts, sweepBlades } from "./contact";
-import { buryCyclops, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
+import { buryCyclops, cyclopsWaking, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
 import { fx } from "./effects";
 import { gather, sayReady } from "./gathering";
-import { stepEnemies, woundEnemies } from "./enemies";
+import { heldStill, stepEnemies, woundEnemies } from "./enemies";
 import { everyFighter, isStanding, recallStance, rigOf } from "./fighter";
 import { sharingGifts, stepGifts, stepRefill } from "./gifts";
 import { recallGrizzly, showGrizzly, stepGrizzly } from "./grizzly";
@@ -85,12 +85,16 @@ function play(dt: number) {
   // Everything else decides, moves and takes its pose, and says what it struck.
   stepAcid(dt);
   stepShots(dt);
-  stepCentipede(dt);
-  stepCyclops(dt);
+  const still = heldStill();
+  if (!still) stepCentipede(dt);
+  // It gets up and opens its eye first.
+  if (!still || cyclopsWaking()) stepCyclops(dt);
   if (sharingGifts()) stepGifts(dt);
   else {
-    stepChimera(dt);
-    stepGrizzly(dt);
+    if (!still) {
+      stepChimera(dt);
+      stepGrizzly(dt);
+    }
     stepEnemies(dt);
   }
   exposeBosses(dt);
