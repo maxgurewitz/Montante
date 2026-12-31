@@ -1,5 +1,5 @@
 import { MathUtils, Vector2, Vector3 } from "three";
-import { attackOf, bestiary, wolfClawsFrom, crocForm, greatbow, jackalAttack, jackalForm, monkeyAttack, monkeyForm, monkeyThrow, vultureForm,
+import { attackOf, bestiary, wolfClawsFrom, crocForm, timingOf, greatbow, jackalAttack, jackalForm, monkeyAttack, monkeyForm, monkeyThrow, vultureForm,
   turnRate, vultureSpit } from "../bestiary";
 import { advanceBeastFeet, stepCount } from "../beastPose";
 import { cutEnd, rhythmOf } from "../motion";
@@ -240,7 +240,7 @@ export function moveEnemies(dt: number) {
 export function stepFeet(e: Entity, mx: number, mz: number, distance: number, dt: number) {
   const form = kindOf(e), yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
   // The leapers have all four feet off the ground.
-  const airborne = Melee.has(e) && (form === 3 || form === monkeyForm || Enemy.form[e] === crocForm);
+  const airborne = Melee.has(e) && (form === 3 || form === monkeyForm || (Enemy.form[e] === crocForm && Attacking.cycle[e] >= timingOf(crocForm).push));
   const memory = { stride: Beast, archer: Archer, e, move: moveOf(e) }, before = stepCount(memory, rhythm);
   const rig = bodyOf(e);
   rig.root.rotation.set(0, yaw, 0);
