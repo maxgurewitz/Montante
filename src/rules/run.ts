@@ -1,14 +1,14 @@
 import type { Checkpoint } from "../checkpoint";
 import type { Landing } from "../worldSeed";
-import { playing } from "./ecs";
+import { type Entity, playing } from "./ecs";
 import { type FixtureId, fixtureIds, fixtureOf, type Foe } from "./fixtures";
 import { everyFighter, healthOf, isHere, maxHealth } from "./fighter";
 import { beginReward, grant } from "./gifts";
 import { see, type View, viewFrom } from "./input";
 import { giveLuck } from "./luck";
-import { stand, walkIn } from "./presence";
-import { arena, Away, Belongings, BossStory, Clock, Companion, fighterAt, type GiftId, Health, OwedGift, Position, Run, seatOf,
-  SpawnBag, Study, Wave } from "./schema";
+import { isAttending, stand, walkIn } from "./presence";
+import { arena, AsksAgain, Away, Belongings, BossStory, Clock, Companion, fighterAt, type GiftId, Health, OwedGift, Position,
+  Run, Runner, type Seat, seatOf, SpawnBag, Study, Wave } from "./schema";
 import { setTime } from "./time";
 import { nextWave } from "./waves";
 
@@ -75,23 +75,29 @@ export function begin() {
     beginReward(f);
   }
 }
-// Both fell. Another run, on new ground, unless this one isn't over after all.
-export function playAgain(seed: number) {
+// Both fell. One of them asks for another run, unless this one isn't over after all.
+export function askAgain(f: Entity, seed: number) {
+  if (Run.stage.of(arena) === "falling" && Runner.has(f) && !AsksAgain.has(f)) AsksAgain.add(f, { seed });
+}
+// It begins, on new ground, once both have asked. A partner whose line dropped
+// may still come back and ask. One who has left holds nobody up.
+export function startAgain() {
   if (Run.stage.of(arena) !== "falling") return false;
-  const missing = ([0, 1] as const).filter(seat => { const f = fighterAt(seat); return !isHere(f) || Away.has(f); });
+  const pair = ([0, 1] as const).map(fighterAt), asking = pair.filter(f => AsksAgain.has(f));
+  if (!asking.length || pair.some(f => (isHere(f) || isAttending(f)) && !AsksAgain.has(f))) return false;
+  const seed = AsksAgain.seed[asking[0]], since = pair.map(f => isAttending(f) ? undefined : Away.has(f) ? 0 : -Infinity);
   playing().clear();
   layRun({ seed, players: 2 });
   begin();
-  // Wait for them as if their line had only just dropped.
-  for (const seat of missing) Away.add(fighterAt(seat), { since: 0 });
+  // Wait a while for a line that dropped, and not for somebody who left.
+  for (const [seat, from] of since.entries()) if (from !== undefined) Away.add(fighterAt(seat as Seat), { since: from });
   return true;
 }
 // After a night in the grass, the partner has to catch up first.
 export function bringPartner(companion: boolean) {
   enlist(companion);
   const f = fighterAt(1);
-  OwedGift.add(f, { at: Position.at(f) });
-  OwedGift.at.z[f] += 30;
+  OwedGift.add(f);
 }
 
 // ---- Saving between fights

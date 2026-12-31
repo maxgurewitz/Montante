@@ -469,8 +469,12 @@ small {
   pointer-events: auto;
   cursor: pointer;
 }
-#action:hover {
+#action:hover:enabled {
   background: #514034;
+}
+#action:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 small {
   display: block;

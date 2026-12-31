@@ -233,7 +233,7 @@ game = memory ?? storedCopyIfNewerThanCheckpoint ?? build(checkpoint) ?? build(s
 | The server restarts mid-fight | Both browsers still have the game in memory. The first to reconnect sets the room's tick, and the other takes its copy if it is behind. |
 | A new device, or storage was cleared, and nobody else is connected | Nothing to continue from. The run is gone. |
 | A friend joins the waiting room | They take the host's copy. The server adds a `join` action to the input stream. |
-| "Play again" after both fall | The server adds an `again` action with a new seed to the input stream. The rules accept it only if the run is lost, and both browsers then build the new run from that seed. |
+| "Play again" after both fall | The server adds an `again` action with a new seed to the input stream, on the seat that pressed it. The rules accept it only if the run is lost, and remember who asked. Once both have, both browsers build the new run from the first seat's seed. A partner whose line dropped has a minute to come back and ask. One who left the game isn't waited for. |
 
 The server can't see the game, so it can't check for itself that a run is lost before starting another. That is why "Play again" goes through the rules **(detail)**. It also means the server's tick is only a count of its decisions. The game's own clock restarts with a new run or a resumed checkpoint, and each browser remembers the difference. With every hash, a browser also reports which run it is in and how far along, which is how the server keeps `seed` and `progress` current.
 

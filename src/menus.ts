@@ -106,6 +106,7 @@ export class Menus {
     this.occasion = occasion;
     const { mode, online, tally, saved, invited, again } = occasion, { action, pause } = this;
     game.dataset.mode = mode;
+    action.disabled = false;
     if (this.asked && mode === "ready") void this.openEncyclopedia(this.asked);
     this.asked = null;
     const newRun = el("new-run");
@@ -132,7 +133,12 @@ export class Menus {
     el("rejoin").hidden = !again;
     if (again) el("rejoin").textContent = again;
   }
-  say(text: string) { el("subtitle").textContent = text; }
+  say(text: string) { const line = el("subtitle"); if (line.textContent !== text) line.textContent = text; }
+  // Both players have fallen, and it takes the two of them to go again.
+  rematch({ note, waiting }: { note?: string; waiting: boolean }) {
+    this.say(note ?? this.occasion!.tally);
+    this.action.disabled = waiting;
+  }
 
   // ---- Sound and settings
   private wireSettings(sound: GameSound) {

@@ -29,16 +29,17 @@ export function companionInput(seat: Seat): Input {
   Companion.hold[f] = 0;
   if (!isStanding(f) || !partner || Run.stage.of(arena) === "falling") halt(f);
   else {
-    chooseGift(f, acts);
+    chooseGift(f, partner, acts);
     think(f, partner, acts);
   }
   return { x: Companion.x[f], z: Companion.z[f], jump: Companion.hold[f] === 1, acts };
 }
 
-// Look over the cloth for a moment, then take whatever seems nice.
-function chooseGift(f: Entity, acts: Act[]) {
+// Look over the cloth for a moment, then take whatever seems nice. A partner on
+// the ground comes first.
+function chooseGift(f: Entity, partner: Entity, acts: Act[]) {
   const lift = liftOf(f);
-  if (!Lift.has(lift)) { Companion.dawdle[f] = 0; return; }
+  if (!Lift.has(lift) || Downed.has(partner)) { Companion.dawdle[f] = 0; return; }
   if (!liftSelectable(Lift, lift) || GiftWalk.has(f) || (Companion.dawdle[f] += step) <= 1.6) return;
   Companion.dawdle[f] = 0;
   const { offers } = Lift, chosen = lift * offers.room + Math.floor(roll(f) * offers.count[lift]);

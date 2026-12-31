@@ -1,4 +1,4 @@
-// Two weakened players fall together, and either can start a new run.
+// Two weakened players fall together. It takes both of them to start a new run.
 // node tools/qa/online-falls.mjs [folder for screenshots]
 import assert from "node:assert/strict";
 import { openPair } from "./online.mjs";
@@ -18,7 +18,15 @@ try {
   await o.until("both to be asked", async () => (await states()).every(s => s.mode === "dead"), 20);
   const [host, guest] = o.pair, before = (await host.state()).seed;
   assert.match(await guest.page.textContent("#action"), /again/i);
+  const told = () => both(g => g.page.textContent("#subtitle")), pressable = () => both(g => g.page.isEnabled("#action"));
   await guest.page.click("#action");
+  await o.until("the host to hear of it", async () => /wants to play again/.test((await told())[0]), 5);
+  assert.match((await told())[1], /Waiting for your partner/);
+  assert.deepEqual(await pressable(), [true, false]);
+  await shoot("asked");
+  await o.step(300);
+  assert.deepEqual((await states()).map(s => [s.mode, s.seed]), [["dead", before], ["dead", before]], "one of them can't start it alone");
+  await host.page.click("#action");
   await o.until("a new run", async () => (await states()).every(s => s.mode === "playing" && s.me.health === 100 && s.partner.health === 100), 40);
   await o.step(20);
   const s = await states();

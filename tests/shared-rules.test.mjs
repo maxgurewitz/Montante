@@ -304,7 +304,7 @@ test("someone gone for good returns with the next wave", () => {
   assert.equal(r.healthOf(b), 70);
 });
 
-test("a boss is shared, and its death owes both fighters a gift", () => {
+test("a boss is shared, and its death brings both fighters a gift", () => {
   const game = midway({ wave: 5, kills: 20 }), [a, b] = [r.fighterAt(0), r.fighterAt(1)];
   assert.ok(r.chimeraLives());
   assert.equal(r.living.enemies.count, 0);
@@ -316,6 +316,121 @@ test("a boss is shared, and its death owes both fighters a gift", () => {
   assert.equal(r.takeCheckpoint("reward").lastBoss, "chimera");
   assert.ok(play(game, 30, [], () => r.offered(a) && r.offered(b)));
   assert.equal(r.Wave.number[r.arena], 5);
+});
+
+// A boss has just come apart, with one of them on the ground at some distance.
+function halfVictory(plan, down, gap = 9) {
+  const game = lay({ seed: 99, players: 2, ...plan });
+  r.resume(save());
+  alone();
+  const fallen = r.fighterAt(down), other = r.fighterAt(1 - down), at = f => r.Position.at(f);
+  at(fallen).set(0, 0, 3); at(other).set(gap, 0, 3);
+  r.Runner.invincibleUntil[fallen] = 0;
+  drop(fallen);
+  play(game, 1.5);
+  assert.ok(r.Downed.has(fallen));
+  r.finishBossEncounter("chimera", at(other).clone().setZ(-6));
+  return { game, fallen, other, at };
+}
+
+test("a fighter on the ground gets their gifts too, once the partner has woken them", () => {
+  const { game, fallen, other, at } = halfVictory({}, 1), { Lift, Wave, arena } = r, lift = r.liftOf(fallen);
+  assert.ok(Lift.has(lift) && Lift.has(r.liftOf(other)), "both lifts rise at once");
+  assert.ok(play(game, 30, [], () => r.offered(fallen) && r.offered(other)));
+  const theirs = r.offered(fallen), before = r.ownedBy(fallen).length;
+  play(game, 1 / 60, [() => act({ k: "take", gift: r.offered(other) }), () => act({ k: "take", gift: theirs })]);
+  assert.ok(r.GiftWalk.has(other) && !r.GiftWalk.has(fallen), "nobody picks from the ground");
+  const quiet = why => assert.ok(!play(game, 60, [], () => Wave.number[arena] !== 3 || r.living.enemies.count || r.offered(fallen) !== theirs), why);
+  quiet("nothing goes on while they lie there");
+  assert.ok(!Lift.has(r.liftOf(other)) && r.Downed.has(fallen));
+  at(other).copy(at(fallen)).x += .8;
+  assert.ok(play(game, 5, [], () => r.isStanding(fallen)), "the partner wakes them");
+  quiet("nor before they have chosen");
+  play(game, 1 / 60, [undefined, () => act({ k: "take", gift: theirs })]);
+  assert.ok(play(game, 40, [], () => Wave.number[arena] === 4), "the next wave comes");
+  assert.equal(r.ownedBy(fallen).length, before + 1);
+});
+
+test("a companion wakes the player before it picks a gift, and the player still gets one", () => {
+  const { game, fallen, other } = halfVictory({ companion: true }, 0, 22);
+  // Slow to get there: the gifts lie ready first.
+  const gifts = r.ownedBy(other).length;
+  assert.ok(play(game, 30, [], () => {
+    if (!r.offered(other)) r.Position.at(other).set(22, 0, 3);
+    if (r.Downed.has(fallen)) assert.ok(!r.GiftWalk.has(other));
+    return r.isStanding(fallen);
+  }), "it comes and wakes them");
+  assert.ok(play(game, 20, [], () => r.ownedBy(other).length > gifts), "then it picks");
+  assert.ok(!play(game, 20, [], () => r.Wave.number[r.arena] !== 3 || !r.offered(fallen)), "and waits for the player");
+  play(game, 1 / 60, [() => act({ k: "take", gift: r.offered(fallen) })]);
+  assert.ok(play(game, 40, [], () => r.Wave.number[r.arena] === 4));
+});
+
+test("no lift comes up on somebody who lies there, or in the way of whoever wakes them", () => {
+  for (let seed = 1; seed <= 24; seed++) for (const down of [0, 1]) {
+    const { fallen, other, at } = halfVictory({ seed }, down, 2 + seed % 6), shaft = at(fallen).clone();
+    for (const f of [fallen, other]) {
+      const lift = r.liftOf(f), cloth = r.Lift.at.at(lift);
+      r.liftOpening(r.Lift, lift, shaft);
+      assert.ok(cloth.distanceTo(at(fallen)) > 3.1, `the cloth, with seed ${seed}`);
+      assert.ok(Math.hypot(shaft.x - at(fallen).x, shaft.z - at(fallen).z) > 3.1, `the shaft, with seed ${seed}`);
+    }
+  }
+});
+
+// Both have fallen, and the run is lost.
+function lost() {
+  const game = midway(), pair = [r.fighterAt(0), r.fighterAt(1)];
+  alone();
+  for (const f of pair) r.Runner.invincibleUntil[f] = 0;
+  for (const f of pair) drop(f);
+  play(game, .5);
+  assert.equal(r.Run.stage.of(r.arena), "falling");
+  return { game, pair, again: seed => () => act({ k: "again", seed }), fresh: () => r.Run.seed[r.arena] !== 99 };
+}
+
+test("another run begins only when both players have asked for it", () => {
+  for (const first of [0, 1]) {
+    const { game, pair, again, fresh } = lost(), hands = seat => seat ? [undefined, again(7)] : [again(7)];
+    play(game, 1 / 60, hands(first));
+    assert.ok(r.AsksAgain.has(pair[first]) && !r.AsksAgain.has(pair[1 - first]));
+    assert.ok(!play(game, 90, [], fresh), "one of them can wait as long as they like");
+    play(game, 1 / 60, hands(first));
+    assert.ok(!play(game, 1, [], fresh), "asking twice doesn't count for two");
+    play(game, 1 / 60, hands(1 - first));
+    assert.deepEqual([r.Run.seed[r.arena], r.Run.stage.of(r.arena), r.Clock.tick[r.arena]], [7, "playing", 0]);
+    for (const f of pair) assert.ok(r.isStanding(f) && !r.AsksAgain.has(f) && r.healthOf(f) === 100 && r.Lift.has(r.liftOf(f)));
+  }
+});
+
+test("a partner who dropped out holds up another run for a minute, and one who left doesn't", () => {
+  const away = leaving => [undefined, () => act({ k: "away", leaving })];
+  let { game, pair: [, b], again, fresh } = lost();
+  play(game, 1 / 60, away(false));
+  play(game, 1 / 60, [again(7)]);
+  assert.ok(!play(game, 55, [], fresh), "their line may come back");
+  assert.ok(play(game, 6, [], fresh));
+  play(game, .1);
+  assert.ok(!r.isHere(b) && !r.Lift.has(r.liftOf(b)), "the new run doesn't wait for them as well");
+
+  ({ game, pair: [, b], again, fresh } = lost());
+  play(game, 1 / 60, [again(7)]);
+  assert.ok(!play(game, 2, [], fresh));
+  play(game, 1 / 60, away(true));
+  assert.ok(play(game, 1, [], fresh));
+
+  // Out of the fight, but back in time to be asked.
+  ({ game, pair: [, b], again, fresh } = lost());
+  play(game, 1 / 60, away(true));
+  play(game, 1);
+  assert.ok(r.Gone.has(b));
+  play(game, 1 / 60, [undefined, () => act({ k: "back" })]);
+  play(game, 1 / 60, [again(7)]);
+  assert.ok(!play(game, 90, [], fresh));
+  play(game, 1 / 60, [undefined, again(8)]);
+  assert.ok(fresh());
+  play(game, .1);
+  assert.ok(r.isStanding(b) && !r.Away.has(b), "and they are in it from the start");
 });
 
 test("the moccasins quicken a fighter who is aiming the pistol by the same share as one who is running", () => {

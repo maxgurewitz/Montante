@@ -34,6 +34,8 @@ const unreachable = host?.transport === "websocket" ? "The room can't be reached
   : "The room can't be reached. Some networks block the kind of connection that it needs.";
 // Free hosts, which take only WebSockets, put a server to sleep while nobody plays.
 const waking = "The server may be asleep, as nobody has played for a while. Waking it can take a minute.", wakesWithin = 90;
+// How long the room may take to pass on that somebody wants to play again.
+const answersWithin = 3;
 // How long to look for somebody before the panel changes its advice.
 const lateAfter = 20;
 
@@ -176,7 +178,27 @@ export class Party {
   }
   // This same tab was in a game a moment ago.
   get interrupted() { return !!host && tickets.resuming(host); }
-  playAgain() { this.link?.send({ k: "again" }); }
+  // ---- After both have fallen
+  private askedAt = -Infinity;
+  playAgain() {
+    if (!this.link?.up || this.rematch.waiting) return;
+    this.link.send({ k: "again" });
+    this.askedAt = performance.now();
+  }
+  // Another run takes both players. What to tell this one meanwhile, and
+  // whether there is nothing left for them to press.
+  get rematch(): { note?: string; waiting: boolean } {
+    const { session, link } = this;
+    if (!session || !link) return { waiting: false };
+    if (!link.up || !session.ready) return { note: "Reconnecting…", waiting: true };
+    const { table, seat } = session, mine = table[seat], theirs = table[1 - seat];
+    // The room takes a moment to answer. If it never does, they can ask again.
+    const waiting = mine.asks || performance.now() - this.askedAt < answersWithin * 1000;
+    if (theirs.away) return { note: waiting ? "Your partner's connection dropped. Waiting for them…" : "Your partner's connection dropped.", waiting };
+    if (!theirs.here) return { note: waiting ? "Starting again…" : "Your partner has left.", waiting };
+    if (theirs.asks) return { note: waiting ? "Starting again…" : "Your partner wants to play again.", waiting };
+    return { note: waiting ? "Waiting for your partner to press Play again…" : undefined, waiting };
+  }
   sleep(on: boolean) {
     if (on && this.link) this.session?.keep();
     this.link?.sleep(on);
@@ -190,6 +212,7 @@ export class Party {
     this.link = this.session = this.awaited = undefined;
     this.parts = [];
     this.searching = this.shown = false;
+    this.askedAt = -Infinity;
   }
 
   // The best game to go on from without anyone's help. What is in memory is

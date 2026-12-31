@@ -232,6 +232,8 @@ export const Fallen = component("Fallen", group({ at: num() }), fighters);
 // The player's line dropped. After a minute the fighter is gone until the next wave.
 export const Away = component("Away", group({ since: num() }), fighters);
 export const Gone = component("Gone", group({ since: num(), returning: flag() }), fighters);
+// The run is lost, and their player has asked for another one, on this ground.
+export const AsksAgain = component("AsksAgain", group({ seed: int() }), fighters);
 
 // Shut in the fist of the Cyclops. Three strokes open it.
 export const Held = component("Held", group({ strokes: tiny(), readyAt: num() }), fighters);
@@ -269,7 +271,8 @@ export const DrawnBlood = component("DrawnBlood", group({ kills: list({ at: num(
 export const GiftWalk = component("GiftWalk", group({
   gift: name(...giftIds), stand: vec3(), mark: vec3(), elapsed: num(-1), claimed: flag(),
 }), fighters);
-export const OwedGift = component("OwedGift", group({ at: vec3() }), fighters);
+// Still catching up with a partner who was here first. Their keeper waits for them.
+export const OwedGift = component("OwedGift", group({}), fighters);
 
 // Plays the second fighter with the same controls as a person.
 export const Companion = component("Companion", group({
