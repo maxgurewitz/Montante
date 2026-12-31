@@ -1,7 +1,7 @@
 import type { Color, Vector3 } from "three";
 import { bindTo, eyeballs, folkOrbit, folkSkin, mouthParts, shadeTo as ink, skinTone, socketEyes } from "./beastfolk";
 import { crocForm } from "./bestiary";
-import { abs, bump, Clay, clamp01, cloudy, cos, edgeOf, egg, max, min, PI, rod, sin, skinClay, step, type V3 } from "./carve";
+import { abs, bump, Clay, clamp01, cloudy, cos, edgeOf, egg, max, min, PI, rod, sin, skinClay, step, strand, type V3 } from "./carve";
 import type { Splat } from "./splats";
 
 // The crocodile that walks: a person whose back was drawn out until there was
@@ -10,13 +10,13 @@ import type { Splat } from "./splats";
 // run through all of them.
 export const crocBelly = [.10, .40, .70] as const;   // where each link of the back begins, from the pelvis
 export const crocChest = .98, crocNeck = 1.32, crocThroat: V3 = [0, .20, -.035], crocCrown: V3 = [0, .20, -.075];
-export const crocShoulder: V3 = [.150, .22, -.01], crocPelvis = .125;
+export const crocShoulder: V3 = [.205, .21, -.01], crocPelvis = .134;
 export const crocTailRoot: V3 = [0, -.05, .05], crocTailLink: V3 = [0, -.012, .325];
 export const crocHinge: V3 = [0, .095, -.045];
 export const crocLip: V3 = [0, .10, -.72];
 
-const wide = (y: number) => .146 + .030 * bump(y - 1.08, .24) + .012 * bump(y - .02, .16) - .010 * bump(y - .42, .24);
-const deep = (y: number) => .132 + .040 * bump(y - 1.06, .26) + .012 * bump(y, .15) - .018 * bump(y - .40, .22) + .020 * bump(y - 1.22, .16);
+const wide = (y: number) => .146 + .078 * bump(y - 1.12, .23) + .012 * bump(y - .02, .16) - .010 * bump(y - .42, .24);
+const deep = (y: number) => .134 + .058 * bump(y - 1.08, .25) + .012 * bump(y, .15) - .018 * bump(y - .40, .22) + .020 * bump(y - 1.22, .16);
 const lean = (y: number) => y < crocNeck ? .012 : -.10 * step(y, crocNeck, crocNeck + .34);
 let whole: Clay | undefined;
 function trunk() {
@@ -28,11 +28,20 @@ function trunk() {
   // Shoulders like a person's, a pelvis, and the blades behind.
   clay.add(rod([.02, crocChest + .245, .012], [.140, crocChest + .225, -.004], .046, .050), .06).add(egg([.080, crocChest + .10, .085], [.050, .100, .030], .1, .2), .04)
     .add(rod([.018, crocChest + .20, -.110], [.140, crocChest + .245, -.035], .013, .012), .016).add(egg([.066, crocChest + .11, -.105], [.062, .060, .028]), .03)
-    .add(egg([.075, -.03, .03], [.080, .11, .085]), .06).add(rod([.03, .09, -.075], [.115, .07, -.03], .020, .020), .03)
-    // The cords of its throat.
-    .add(rod([.03, crocChest + .23, -.09], [.065, 1.62, -.17], .030, .034), .04);
+    .add(egg([.080, -.03, .045], [.088, .125, .100]), .05).add(rod([.03, .09, -.075], [.115, .07, -.03], .020, .020), .03)
+    // All its strength is in the trunk: two columns up the whole of the back, the
+  // broad muscles under the arms, a chest, and slips between the ribs.
+  clay.add(strand([[.050, -.10, .108], [.056, .30, .112], [.060, .75, .134], [.062, 1.10, .160], [.050, 1.34, .104]], [.044, .048, .052, .058, .044]), .014)
+    .add(strand([[.176, crocChest + .20, .035], [.190, crocChest + .04, .050], [.150, .76, .068], [.105, .44, .085]], [.046, .064, .054, .020]), .016)
+    .add(strand([[.040, 1.62, .015], [.086, 1.38, .040], [.168, crocChest + .225, .018]], [.044, .068, .052]), .022)
+    .add(egg([.080, crocChest + .150, -.158], [.088, .096, .044], .25), .020);
+  for (let i = 0; i < 5; i++) clay.add(egg([.150 - .009 * i, crocChest - .02 - .066 * i, -.082 + .006 * i], [.022, .028, .060], .45), .018);
+  // The belly in pads, in two rows.
+  clay.raise((x, y, z) => { if (z > 0) return 0; const ax = abs(x), on = step(y, -.06, .02) * (1 - step(y, .92, 1.0)), v = (y - .10) / .125; return on * (.016 * (1 - step(ax, .070, .088)) * abs(sin(PI * v)) ** .5 - .010 * bump(x, .009) - .010 * bump(ax - .094, .014)); });
+  // The cords of its throat.
+  clay.add(rod([.03, crocChest + .23, -.09], [.058, 1.62, -.145], .030, .026), .04);
   // Ribs, all the way down. They circle it, and drop towards the breastbone.
-  clay.raise((x, y, z) => { const m = step(y, .12, .22) * (1 - step(y, 1.10, 1.18)); return m ? .0040 * m * (.35 + .65 * step(y, .45, .70)) * (.75 + .25 * cos(y * 23)) * step(abs(x) + max(0, z) * .4, .03, .06) * cos((y + .30 * abs(x) * (z < 0 ? 1 : -.6)) * 2 * PI / .062) : 0; });
+  clay.raise((x, y, z) => { const m = step(y, .12, .22) * (1 - step(y, 1.10, 1.18)); return m ? .0012 * m * (.35 + .65 * step(y, .45, .70)) * (.75 + .25 * cos(y * 23)) * step(abs(x) + max(0, z) * .4, .03, .06) * cos((y + .30 * abs(x) * (z < 0 ? 1 : -.6)) * 2 * PI / .062) : 0; });
   // Knuckles of the spine down the middle of the back, and folds in the neck.
   clay.raise((x, y, z) => z > 0 ? .012 * bump(x, .017) * step(y, -.1, 0) * (.4 + .6 * cos(y * 2 * PI / .062)) : -.005 * bump(x, .010) * step(y, .15, .3));
   clay.raise((x, y, z) => y > 1.3 ? .0017 * step(-z, .02, .06) * cos(y * 150 + 3 * abs(x) * 30 + 2 * cos(y * 31)) : 0);
@@ -70,11 +79,12 @@ function crest(rows: { x: number; y: number; z: number; tall: number }[], along:
   } });
 }
 function piece(from: number, to: number, origin: V3, neck = false): Splat[] {
-  const clay = trunk(), splats = skinClay(clay, { from: [-.30, from, -.30], to: [.30, to, .26], grain: .0115, paint: (p, n, _s, out) => {
+  const clay = trunk(), splats = skinClay(clay, { from: [-.36, from, -.34], to: [.36, to, .32], grain: .0115, paint: (p, n, _s, out) => {
     const belly = step(-n.z, .30, .72) * step(-p.z, -.01, .04), back = step(n.z, .1, .7);
     tone(p, out, belly, back);
+    ink(out, 0x5f6048, .60 * belly * (1 - step(p.y, .06, .30)));
     const m = step(p.y, .12, .22) * (1 - step(p.y, 1.10, 1.18)), c = cos((p.y + .30 * abs(p.x) * (p.z < 0 ? 1 : -.6)) * 2 * PI / .062);
-    ink(out, 0xb2b592, .16 * m * step(c, .3, 1) * step(abs(n.x), .3, .8)); ink(out, 0x2f3a30, .16 * m * step(-c, .3, 1) * step(abs(n.x), .3, .8));
+    ink(out, 0xb2b592, .05 * m * step(c, .3, 1) * step(abs(n.x), .3, .8)); ink(out, 0x2f3a30, .05 * m * step(-c, .3, 1) * step(abs(n.x), .3, .8));
   } });
   const rows = [];
   for (let i = 0; i < 40; i++) {
@@ -91,10 +101,12 @@ const link = (i: number) => crocBelly[i] ?? crocChest;
 
 function tailPiece(index: number): Splat[] {
   const count = 8, long = crocTailLink[2], at = (z: number) => clamp01((index + z / long) / count);
-  const w = (t: number) => (.70 + .30 * step(t, -.02, .13)) * .134 * (1 - t) ** .92 + .010, h = (t: number) => (.62 + .38 * step(t, -.02, .15)) * .152 * (1 - t) ** .80 + .016;
+  const w = (t: number) => (.84 + .16 * step(t, -.02, .10)) * .172 * (1 - t) ** .92 + .010, h = (t: number) => (.76 + .24 * step(t, -.02, .12)) * .186 * (1 - t) ** .80 + .016;
   const clay = new Clay().add((x, y, z) => { const t = at(z), a = w(t), b = h(t), r = Math.hypot(x / a, (y + .012 * z / long) / b); return max((r - 1) * min(a, b), index === count - 1 ? z - long : z - long - .03, -z - .05); }, 0)
-    .raise((_x, y, z) => .0040 * (1 - at(z)) * cos((z + index * long) * 2 * PI / .055 + abs(y) * 8));
-  const splats = skinClay(clay, { from: [-.18, -.21, -.05], to: [.18, .20, long + .05], grain: .0105, paint: (p, n, _s, out) => tone(p, out, step(-n.y, .3, .7), step(n.y, .1, .7)) });
+    // Four thick bundles run along it, with a groove between each two, and the
+    // muscles in them lie in chevrons.
+    .raise((x, y, z) => { const t = at(z), a = Math.atan2(y / h(t), x / w(t)), k = (1 - t) ** .8; return -.0230 * k * (1 - .65 * step(abs(sin(a)), .86, .97)) * cos(4 * a) + .0052 * k * cos((z + index * long) * 2 * PI / .078 + abs(abs(y) - h(t) * .5) * 26); });
+  const splats = skinClay(clay, { from: [-.23, -.25, -.05], to: [.23, .25, long + .05], grain: .0105, paint: (p, n, _s, out) => tone(p, out, step(-n.y, .3, .7), step(n.y, .1, .7)) });
   const rows = [];
   for (let k = 0; k < 5; k++) { const z = (k + .5) * long / 5, t = at(z), tall = (.066 - .036 * t); if (t > .96) continue; for (const x of t < .42 ? [-w(t) * .42, w(t) * .42] : [0]) rows.push({ x, y: h(t) * (t < .42 ? .84 : .94) - .012 * z / long - .005, z, tall }); }
   splats.push(...crest(rows, 2));
@@ -109,29 +121,34 @@ const snout = (z: number) => step(-z, .16, .30);
 const crocClay = new Clay()
   // The low flat skull of a crocodile on a neck of the same width, with the
   // eyes and the brows on top of it, and the muscle of its jaws bulging behind.
-  .add(egg([0, .175, .010], [.132, .082, .165]), .05).add(egg([0, .125, -.06], [.120, .080, .125]), .05).add(egg([0, .108, .070], [.122, .098, .110]), .07).add(rod([0, .110, .075], [0, -.080, .050], .124, .106), .06)
+  .add(egg([0, .175, .010], [.132, .082, .165]), .05).add(egg([0, .125, -.06], [.120, .080, .125]), .05).add(egg([0, .108, .070], [.122, .098, .110]), .07).add(rod([0, .110, .075], [0, -.080, .072], .124, .084), .06)
   .add(egg([.112, .100, .010], [.046, .062, .095]), .04)
   // Forehead, temples and cheekbones.
   .add(egg([0, .206, -.030], [.112, .082, .116]), .05).add(egg([.080, .200, -.112], [.034, .024, .034]), .025)
   .add(rod([0, .118, -.11], [0, .116, -.36], .082, .044, .85), .035).add(rod([0, .118, -.30], [0, .104, -.70], .033, .024, .85), .03)
   .add(rod([0, .062, -.05], [0, .068, -.34], .082, .036, .85), .05).add(rod([0, .072, -.30], [0, .076, -.695], .026, .019, .8), .03)
-  // The knob at its tip, with two nostrils.
-  .add(egg([0, .116, -.715], [.040, .027, .036]), .02).add(egg([0, .074, -.710], [.032, .018, .030]), .015).dig(egg([.014, .142, -.722], [.007, .010, .010]), .005)
+  // Its tip is an upper lip.
+  .add(egg([0, .108, -.708], [.037, .020, .034]), .02).add(egg([0, .074, -.710], [.032, .018, .030]), .015)
   .add(rod([.020, .264, -.146], [.092, .244, -.100], .017, .014), .036)
-  // The bridge of a nose that has been drawn out into the snout.
-  .add(rod([0, .262, -.142], [0, .210, -.196], .016, .021), .025).add(rod([0, .210, -.196], [0, .148, -.340], .022, .018), .035)
   .raise((x, y, z) => step(-z, .04, .09) * bump(abs(x), .07) * (.0036 * bump(y - .286, .024) * cos((y - .55 * max(0, .05 - abs(x))) * 250) - .0055 * bump(abs(x) - .010, .0045) * bump(y - .262, .020)))
   .dig(egg([.060, .222, -.172], [.030, .017, .024]), .030)
   .add(egg([.140, .185, .030], [.014, .034, .024], .1), .012).dig(egg([.154, .188, .024], [.010, .022, .015], .1), .006)
-  .raise((x, y, z) => .0032 * step(-z, .13, .19) * step(y, .11, .125) * cos(z * 2 * PI / .029) * (.6 + .4 * cos(x * 160)))
+  .raise((x, y, z) => .0032 * step(-z, .13, .19) * (1 - step(-z, .64, .68)) * step(abs(x), .012, .030) * step(y, .11, .125) * cos(z * 2 * PI / .029) * (.6 + .4 * cos(x * 160)))
+  // A person's nose, stretched with the rest of the face: it starts between the
+  // eyes, its bridge runs the whole length of the snout, and the tip with its
+  // wings and nostrils sits at the very end.
+  .add(strand([[0, .262, -.142], [0, .214, -.200], [0, .172, -.310], [0, .150, -.440], [0, .141, -.570], [0, .144, -.690]], [.016, .017, .0145, .0125, .0120, .0145]), .016)
+  .add(egg([0, .143, -.724], [.0205, .0200, .0260]), .016).add(egg([0, .132, -.736], [.0100, .0120, .0130]), .010).add(egg([.0260, .1335, -.712], [.0115, .0140, .0215], .15), .0065)
+  .dig(egg([.0145, .1205, -.7310], [.0070, .0095, .0125]), .003).raise((x, y, z) => -.0035 * bump(Math.hypot(abs(x) - .022, (y - .150) * .9, (z + .712) * .5) - .010, .004) * step(-z, .68, .70) * step(y, .138, .146))
+  .raise((x, y, z) => -.0030 * bump(x, .0055) * bump(y - .112, .010) * step(-z, .70, .72))
   // Plates over the skull and the cheeks.
   .raise((x, y, z) => .0024 * step(z, -.06, .0) * step(y, .15, .19) * (max(abs(cos(x * 80 + 1.2 * cos(z * 40))), abs(cos(z * 74 + 1.1 * cos(x * 50)))) < .92 ? 1 : -.4));
 const crocHead = {
-  clay: crocClay, back: crocHinge[2], from: [-.21, -.21, -.79] as V3, to: [.21, .40, .27] as V3,
+  clay: crocClay, back: crocHinge[2], tongue: .36, from: [-.21, -.21, -.81] as V3, to: [.21, .40, .27] as V3,
   // The line of the lips wanders like a real one's.
   mouth: (_x: number, z: number) => .094 + .016 * step(z, -.20, -.10) + .0035 * cos(z * 52) * snout(z), gap: (_x: number, z: number) => .010 * step(z, -.10, -.16),
   throat: new Clay().add(rod([0, .092, -.08], [0, .092, -.30], .036, .017), .01).add(rod([0, .092, -.30], [0, .094, -.70], .015, .012), .01),
-  face: { from: [-.13, .02, -.785] as V3, to: [.13, .37, -.035] as V3 },
+  face: { from: [-.13, .02, -.800] as V3, to: [.13, .37, -.035] as V3 },
   tint(p: Vector3, n: Vector3, _shade: number, out: Color) {
     const { x, y, z } = p, ax = abs(x), belly = step(-n.y, .2, .7) * step(.10 - y, 0, .02);
     tone(p, out, belly, .7 * step(n.y, .3, .8) * step(-z, .15, .3));
@@ -142,7 +159,10 @@ const crocHead = {
     ink(out, 0x8f6c56, .62 * (1 - step(Math.hypot((ax - .058) / .046, (y - .222) / .032), .55, 1.1)) * step(-z, .08, .12));
     ink(out, 0x23261c, .70 * bump(ax - .056, .036) * bump(y - .206, .016) * step(-z, .08, .11));
     ink(out, 0x1c2018, .70 * bump(y - (.268 - .22 * ax), .009) * step(-z, .07, .09) * step(ax, .012, .022) * (1 - step(ax, .082, .096)));
-    ink(out, 0x0d0a08, bump(ax - .014, .008) * bump(y - .140, .012) * step(-z, .705, .712)); 
+    // So is that of the nose, which grows paler up the bridge.
+    const tip = step(-z, .655, .70) * step(y, .118, .128) * (1 - step(ax, .036, .046)), bridge = (1 - step(ax, .008, .020)) * step(n.y, .35, .75) * step(-z, .15, .20);
+    ink(out, 0x8a6e54, max(.40 * tip, .22 * bridge)); ink(out, 0x7a4c3c, .16 * tip);
+    ink(out, 0x0d0a08, bump(ax - .0145, .0068) * bump(y - .121, .0080) * step(-z, .716, .724));
     ink(out, 0x8f6a58, .4 * step(ax, .138, .148) * bump(y - .185, .03));
   },
 };
