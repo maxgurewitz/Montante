@@ -19,31 +19,27 @@
   ],
   "down": [
     {"says":{"newest":9,"early":2,"ticks":[{"tick":8,"seats":[{"how":"sent"},{"how":"again"}]},{"tick":9,"seats":[{"how":"stopped"},{"how":"input","input":{"x":0.5,"z":-0.5,"jump":false,"view":{"eye":[1.5,12.5,8.25],"look":[0,0.5,-1.125],"fov":46,"aspect":1.75,"yaw":0.25},"acts":[{"k":"strike","heading":0.5}]}}]}]},"bytes":"00000009820200010001000002030c3f000000bf0000003fc000004148000041040000000000003f000000bf900000423800003fe000003e80000001003f000000"},
-    {"says":{"newest":70000,"early":-128,"ticks":[{"tick":69400,"seats":[{"how":"sent","more":[{"k":"begin"}]},{"how":"again","more":[{"k":"take","gift":"wheellock"},{"k":"away","leaving":true},{"k":"away","leaving":false},{"k":"back"},{"k":"join"},{"k":"again","seed":-5}]}]}]},"bytes":"0001117000010258040109050608040a010a000b0c0dfffffffb"},
+    {"says":{"newest":70000,"early":-128,"ticks":[{"tick":69400,"seats":[{"how":"sent","more":[{"k":"back"}]},{"how":"again","more":[{"k":"take","gift":"wheellock"},{"k":"away"},{"k":"back"},{"k":"join"}]}]}]},"bytes":"000111700001025804010b050408040a0b0c"},
     {"says":{"newest":0,"early":127,"ticks":[]},"bytes":"00000000ff00"}
   ],
   "toRoom": [
-    {"says":{"k":"hello","protocol":3,"edition":4000000000,"want":"invite","seed":31},"bytes":"0000000b0003ee6b2800000000001f00"},
-    {"says":{"k":"hello","protocol":3,"edition":1,"want":"find","seed":-1},"bytes":"0000000b00030000000101ffffffff00"},
-    {"says":{"k":"hello","protocol":3,"edition":1,"want":"join","seed":0,"code":"BCDFG"},"bytes":"000000100003000000010200000000014243444647"},
-    {"says":{"k":"hello","protocol":3,"edition":1,"want":"return","seed":5,"code":"BCDFG","token":"000a141e28323c46505a646e78828c96a0aab4bec8d2dce6"},"bytes":"000000280003000000010300000005034243444647000a141e28323c46505a646e78828c96a0aab4bec8d2dce6"},
-    {"says":{"k":"hello","protocol":3,"edition":1,"want":"return","seed":5,"code":"BCDFG","token":"000a141e28323c46505a646e78828c96a0aab4bec8d2dce6","holds":{"seed":-9,"progress":100000,"begun":true}},"bytes":"000000310003000000010300000005074243444647000a141e28323c46505a646e78828c96a0aab4bec8d2dce6fffffff7000186a001"},
-    {"says":{"k":"begin"},"bytes":"0000000001"},
-    {"says":{"k":"again"},"bytes":"0000000002"},
-    {"says":{"k":"leave"},"bytes":"0000000003"},
-    {"says":{"k":"lost"},"bytes":"0000000004"},
-    {"says":{"k":"copy","epoch":9,"bytes":[1,2,3]},"bytes":"000000040509010203"},
-    {"says":{"k":"report","tick":60,"hash":4000000000,"seed":-5,"progress":59},"bytes":"00000010060000003cee6b2800fffffffb0000003b"}
+    {"says":{"k":"hello","protocol":4,"edition":4000000000,"want":"invite","seed":31,"me":"00112233445566778899aabbccddeeff"},"bytes":"0000001b0004ee6b2800000000001f0000112233445566778899aabbccddeeff"},
+    {"says":{"k":"hello","protocol":4,"edition":1,"want":"find","seed":-1,"me":"00112233445566778899aabbccddeeff"},"bytes":"0000001b00040000000101ffffffff0000112233445566778899aabbccddeeff"},
+    {"says":{"k":"hello","protocol":4,"edition":1,"want":"code","seed":0,"me":"00112233445566778899aabbccddeeff","code":"BCDFG"},"bytes":"00000020000400000001030000000001424344464700112233445566778899aabbccddeeff"},
+    {"says":{"k":"hello","protocol":4,"edition":1,"want":"link","seed":5,"me":"00112233445566778899aabbccddeeff","code":"BCDFG"},"bytes":"00000020000400000001020000000501424344464700112233445566778899aabbccddeeff"},
+    {"says":{"k":"hello","protocol":4,"edition":1,"want":"link","seed":5,"me":"00112233445566778899aabbccddeeff","code":"BCDFG","holds":{"seed":-9,"progress":100000,"seat":1}},"bytes":"000000290004000000010200000005054243444647fffffff7000186a00100112233445566778899aabbccddeeff"},
+    {"says":{"k":"leave"},"bytes":"0000000001"},
+    {"says":{"k":"lost"},"bytes":"0000000002"},
+    {"says":{"k":"copy","epoch":9,"bytes":[1,2,3]},"bytes":"000000040309010203"},
+    {"says":{"k":"report","tick":60,"hash":4000000000,"seed":-5,"progress":59},"bytes":"00000010040000003cee6b2800fffffffb0000003b"}
   ],
   "fromRoom": [
-    {"says":{"k":"seat","code":"BCDFG","token":"000a141e28323c46505a646e78828c96a0aab4bec8d2dce6","seat":1},"bytes":"0000001e004243444647000a141e28323c46505a646e78828c96a0aab4bec8d2dce601"},
-    {"says":{"k":"room","running":true,"seats":["here","gone"]},"bytes":"0000000301010103"},
-    {"says":{"k":"room","running":false,"seats":["away","open"]},"bytes":"0000000301000200"},
-    {"says":{"k":"refused","why":"full"},"bytes":"000000010200"},
-    {"says":{"k":"refused","why":"version"},"bytes":"000000010203"},
-    {"says":{"k":"start","how":"copy","epoch":3,"tick":70000,"seed":-2147483647},"bytes":"0000000a0302030001117080000001"},
-    {"says":{"k":"give","epoch":255,"tick":70001},"bytes":"0000000504ff00011171"},
-    {"says":{"k":"part","first":true,"last":false,"bytes":[1,2,3]},"bytes":"000000040501010203"},
-    {"says":{"k":"part","first":false,"last":true,"bytes":[]},"bytes":"000000010502"}
+    {"says":{"k":"seat","code":"BCDFG","seat":1},"bytes":"0000000600424344464701"},
+    {"says":{"k":"refused","why":"full"},"bytes":"000000010100"},
+    {"says":{"k":"refused","why":"version"},"bytes":"000000010103"},
+    {"says":{"k":"start","how":"copy","epoch":3,"tick":70000,"seed":-2147483647},"bytes":"0000000a0202030001117080000001"},
+    {"says":{"k":"give","epoch":255,"tick":70001},"bytes":"0000000503ff00011171"},
+    {"says":{"k":"part","first":true,"last":false,"bytes":[1,2,3]},"bytes":"000000040401010203"},
+    {"says":{"k":"part","first":false,"last":true,"bytes":[]},"bytes":"000000010402"}
   ]
 }

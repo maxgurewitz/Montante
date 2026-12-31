@@ -302,11 +302,12 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float crosswise=uv.x>=0. ? uv.x-.5 : position.x*3.;
       splash=vec4(load,(h-pigment.z)/(.025+.132*load),
         (crosswise+.30*axis.y)/(.37+.43*load),1.-smoothstep(.25,7.,since));
-      irradiance=visibility.y*daylight.ambient+visibility.x*daylight.direct*sun*diffuse
-        +occlusion*(fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
+      vec3 heaven=visibility.y*daylight.ambient+visibility.x*daylight.direct*sun*diffuse;
+      vec3 lamps=occlusion*(fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
           +haloIrradiance(fairy.halo,fairy.bend,p.xz-fairy.halo.xy,p.y)
           +beaconIrradiance(fairy.beacon,fairy.course,p.xz-fairy.beacon.xy,p.y));
-      light=tone*irradiance;
+      irradiance=heaven+lamps;
+      light=spike ? moonlit(tone)*heaven+tone*lamps : tone*irradiance;
       vec4 mvPosition=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mvPosition;
       #include <fog_vertex>

@@ -283,7 +283,7 @@ test("whatever a browser keeps is enough to go on from", () => {
   run(world, 11);
   assert.ok(a.kept.length === 2 || a.kept.length === 3, `${a.kept.length} copies in eleven seconds`);
   const { copy, about } = a.kept.at(-1);
-  assert.deepEqual({ seed: about.seed, begun: about.begun }, { seed: 99, begun: true });
+  assert.deepEqual({ seed: about.seed, seat: about.seat }, { seed: 99, seat: 0 });
   assert.ok(about.progress > 4000 + 280 && about.progress <= 4000 + 660);
   const other = new r.Game().load(copy.state).enter();
   assert.deepEqual([r.Run.played[r.arena], r.Run.stage.of(r.arena)], [about.progress, "playing"]);
@@ -293,7 +293,7 @@ test("whatever a browser keeps is enough to go on from", () => {
   assert.equal(r.Run.played[r.arena], 1234);
 });
 
-test("from the clearing to the end of a run, and into another", () => {
+test("from the clearing to the end of a run, and back to the clearing", () => {
   const world = open(undefined), { room } = world;
   const state = layShared(41, 0);
   world.truth.load(state);
@@ -317,10 +317,6 @@ test("from the clearing to the end of a run, and into another", () => {
   run(world, 1);
   assert.equal(look(host, stage), "playing");
   settle(world);
-  // Asking for another run does nothing while this one goes on.
-  room.say(0, { k: "again", seed: 7 });
-  run(world, .5);
-  assert.equal(look(host, () => r.Run.seed[r.arena]), 41);
   // They take a gift each, walk apart, so neither can help the other up, and
   // wait for the wave.
   for (const p of world.pair) p.hand = () => {
@@ -330,20 +326,28 @@ test("from the clearing to the end of a run, and into another", () => {
   for (let i = 0; i < 90 && look(host, stage) !== "falling"; i++) run(world, 1);
   assert.equal(look(host, stage), "falling");
   assert.equal(host.kept.at(-1).about.seed, 41);
-  // One of them watches the scene that follows. The other asks for more, and
-  // both hear of it, but it takes the two of them.
+  // One of them watches the scene that follows. Later both stand in the
+  // clearing, on the same new ground.
   host.session.rest();
   const cues = host.cues.length;
   run(world, 1);
   assert.equal(host.cues.length, cues, "nobody hears the old run behind the scene");
-  room.say(1, { k: "again", seed: 7 });
-  run(world, 2);
-  for (const p of world.pair) assert.deepEqual([look(p, () => r.Run.seed[r.arena]), p.session.table.map(({ asks }) => asks)], [41, [false, true]]);
-  room.say(0, { k: "again", seed: 8 });
-  run(world, .5);
+  run(world, 14);
+  assert.deepEqual(world.pair.map(p => look(p, stage)), ["waiting", "waiting"]);
+  const [ground, same] = world.pair.map(p => look(p, () => r.Run.seed[r.arena]));
+  assert.ok(ground === same && ground !== 41);
   assert.deepEqual(world.pair.map(p => p.arrivals.at(-1)), [true, true]);
-  for (const p of world.pair) assert.deepEqual(look(p, () => [r.Run.seed[r.arena], stage()]), [8, "playing"]);
-  assert.equal(host.kept.at(-1).about.seed, 8, "the new run is kept at once");
-  assert.ok(host.kept.at(-1).about.progress < 30);
+  assert.ok(host.kept.every(({ about }) => about.seed === 41), "nothing in the clearing is worth keeping");
+  // They may set off again.
+  for (const p of world.pair) p.hand = () => r.idle();
+  run(world, 8);
+  room.say(1, { k: "ready", on: true });
+  run(world, 2);
+  assert.equal(look(host, stage), "waiting");
+  room.say(0, { k: "ready", on: true });
+  run(world, 3);
+  assert.deepEqual(world.pair.map(p => look(p, stage)), ["playing", "playing"]);
+  run(world, 6);
+  assert.equal(host.kept.at(-1).about.seed, ground, "the new run is kept");
   settle(world);
 });

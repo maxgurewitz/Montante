@@ -2,7 +2,6 @@
 // ROOMS_SERVER is the server's program, which has a repository of its own.
 // TRANSPORT=websocket has both sides use that instead of WebTransport.
 import { spawn } from "node:child_process";
-import { createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { blind, Game, launch, pairSave, serve } from "./game.mjs";
@@ -14,7 +13,7 @@ export async function hostRooms({ lag = 0, loss = 0, env = {}, port = 20000 + Ma
   if (!binary || !existsSync(binary)) throw Error("Set ROOMS_SERVER to the room server's program, montante-rooms");
   const start = async () => {
     const child = spawn(binary, [], { cwd: root, stdio: ["ignore", "pipe", "inherit"],
-      env: { ...process.env, TRANSPORT: transport, PORT: port, HOST: "127.0.0.1", QA_STEPPED: "1", QA_LAG: lag, QA_LOSS: loss, ROOMS_KEY: "qa", ...env } });
+      env: { ...process.env, TRANSPORT: transport, PORT: port, HOST: "127.0.0.1", QA_STEPPED: "1", QA_LAG: lag, QA_LOSS: loss, ...env } });
     await new Promise((ok, no) => { child.stdout.once("data", ok); child.once("exit", code => no(Error("The room server stopped: " + code))); child.once("error", no); });
     return child;
   };
@@ -27,12 +26,6 @@ export async function hostRooms({ lag = 0, loss = 0, env = {}, port = 20000 + Ma
     close: stop,
   };
 }
-// The proof of who holds a seat, as the server would sign it.
-export function tokenFor(code, seat, key = "qa") {
-  const nonce = Buffer.alloc(8, seat + 1);
-  return Buffer.concat([nonce, createHmac("sha256", key).update(code).update(Buffer.from([seat])).update(nonce).digest().subarray(0, 16)]).toString("hex");
-}
-
 // Notes where every enemy first shows up, or jumps to, and how far outside this
 // player's real camera that is. The rules only know what the room was told of
 // it. An enemy whose death was guessed and taken back has been seen before.
@@ -66,14 +59,14 @@ const watch = `
 `;
 
 export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, scale = 1, env, extra = "", draw = false, save, linked = false } = {}) {
-  // Start from a saved room by leaving the run, and a ticket, in each browser.
+  // Start from a saved room by leaving the run, and the way back to it, in each browser.
   const code = "BCDFG", rooms = await hostRooms({ lag, loss, env }), site = await serve(`
 { const { SharedSession: Shared } = await import("/src/session.ts"), { replay, begin } = Shared.prototype;
   let replays=0, played=0, longest=0, starts=0;
   const spent=[];
   Shared.prototype.begin=function(...a){starts++;return begin.apply(this,a);};
   Shared.prototype.replay=function(){replays++;const n=this.playedTo-this.confirmedTo;played+=n;longest=Math.max(longest,n);const from=qaClock();try{return replay.call(this);}finally{spent.push(qaClock()-from);}};
-  window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:link?.ticket?.code,seat:s?.seat,ahead:s?.ahead,starts,replays,played,longest,
+  window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:party.code,seat:s?.seat,ahead:s?.ahead,starts,replays,played,longest,
     replayMs:[.5,.95,1].map(q=>+(spent.slice().sort((a,b)=>a-b)[Math.min(spent.length-1,Math.floor(spent.length*q))]??0).toFixed(1))};};
   window.qaLine=on=>party.sleep(!on);
   const line=()=>{const l=party.link?.line;return l?.way?.qa?{id:l.way.qa,...l.tally}:undefined;};
@@ -90,7 +83,7 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
   const { host } = new URL(rooms.url), server = linked ? `${host}&cert=${(await fetch(rooms.url + "/rooms.json").then(r => r.json())).hash}` : encodeURIComponent(rooms.url);
   const at = extra => `${site.url}?fixture=co-op&server=${server}&transport=${transport}${extra}`;
   const open = (name, seat, extra = "") => Game.open(browser, at(extra), { name, width, height, scale,
-    storage: save ? { "montante-room": JSON.stringify({ server: rooms.url, code, token: tokenFor(code, seat), begun: true }), "montante-room-run": JSON.stringify({ room: code, save: pairSave(save) }) } : {} });
+    storage: save ? { "montante-room": JSON.stringify({ server: rooms.url, code, who: "friend", begun: true }), "montante-room-run": JSON.stringify({ room: code, seat, save: pairSave(save) }) } : {} });
   const pair = await Promise.all([open("host", 0), open("guest", 1, "&seed=77")]);
   // Software rendering takes most of the time. Draw only what will be looked at.
   for (const g of pair) await g.draw(false);
@@ -145,6 +138,13 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
     async rejoin() {
       for (const g of pair) { await g.page.click("#action"); await step(2); await g.page.click("#waiting-return"); await step(2); }
       await until("both to be back", async () => (await Promise.all(pair.map(g => this.room(g)))).every(r => r.entered), 40);
+    },
+    // Somebody else, in a browser of their own.
+    async join(url, name = "third") {
+      const g = await Game.open(browser, url, { name, width, height, scale });
+      await g.draw(false);
+      pair.push(g);
+      return g;
     },
     async begin() {
       for (const g of pair) { await g.page.click("#waiting-ready"); await step(24); }

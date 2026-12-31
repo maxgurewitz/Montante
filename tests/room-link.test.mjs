@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openRules } from "./rules.support.mjs";
 
-let rules, hostNamed, tickets;
+let rules, hostNamed, shelfFor, browserFor, wayBack, roomStore;
 const shelf = () => { const kept = new Map(); return { getItem: k => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); }, removeItem: k => { kept.delete(k); } }; };
 before(async () => {
   rules = await openRules();
-  ({ tickets } = await rules.load("/src/roomLink.ts"));
+  ({ shelfFor, browserFor } = await rules.load("/src/ux/shelf.ts"));
+  ({ wayBack } = await rules.load("/src/ux/kept.ts"));
+  ({ roomStore } = await rules.load("/src/roomStore.ts"));
   ({ hostNamed } = await rules.load("/src/roomTransport.ts"));
 });
 after(() => rules?.close());
@@ -32,43 +34,48 @@ test("a damaged link leads nowhere", () => {
     assert.equal(hostNamed(server, cert), undefined, server);
   for (const cut of [cert.slice(1), cert + "a", cert.slice(1) + "+"]) assert.equal(hostNamed("rooms.example:1", cut), undefined, cut);
 });
-test("a ticket is only ever shown to the server that gave it", () => {
-  const { sessionStorage: tab, localStorage: all } = globalThis;
-  Object.defineProperty(globalThis, "sessionStorage", { value: shelf(), configurable: true });
+// A browser without anything in it yet.
+async function inNewBrowser(run) {
+  const { localStorage: usual } = globalThis;
   Object.defineProperty(globalThis, "localStorage", { value: shelf(), configurable: true });
-  try {
-    const mine = { url: "https://rooms.example:1", local: false }, other = { url: "https://stranger.example:1", local: false };
-    const ticket = { server: mine.url, code: "BCDFG", token: "secret" };
-    tickets.save(ticket);
-    assert.deepEqual(tickets.load(mine), ticket);
-    assert.equal(tickets.resuming(mine), true);
-    assert.equal(tickets.load(other), undefined);
-    assert.equal(tickets.resuming(other), false);
-    // A new tab has only what every tab shares.
-    globalThis.sessionStorage.removeItem("montante-room-tab");
-    assert.deepEqual(tickets.load(mine), ticket);
-    assert.equal(tickets.load(other), undefined);
-
-    // Only a run is worth going back to.
-    assert.equal(tickets.back(mine), undefined);
-    const run = { ...ticket, who: "friend", begun: true };
-    tickets.save(run);
-    assert.deepEqual(tickets.back(mine), run);
-    // Stepping out of it keeps the place, but a reload no longer leads there.
-    tickets.keep(run);
-    assert.equal(tickets.resuming(mine), false);
-    assert.equal(tickets.load(mine), undefined);
-    assert.deepEqual([tickets.back(mine), tickets.back(other)], [run, undefined]);
-    // Looking for somebody else doesn't lose it, and going back for good does.
-    const next = { ...ticket, code: "XWNBG", token: "another" };
-    tickets.save(next);
-    assert.deepEqual([tickets.load(mine), tickets.back(mine)], [next, run]);
-    tickets.forget(next);
-    assert.deepEqual(tickets.back(mine), run);
-    tickets.forget(run);
-    assert.equal(tickets.back(mine), undefined);
-  } finally {
-    Object.defineProperty(globalThis, "sessionStorage", { value: tab, configurable: true });
-    Object.defineProperty(globalThis, "localStorage", { value: all, configurable: true });
+  try { await run(globalThis.localStorage); } finally { Object.defineProperty(globalThis, "localStorage", { value: usual, configurable: true }); }
+}
+test("a place in a room is remembered for the server that has the room", () => inNewBrowser(() => {
+  const server = "https://rooms.example:1", mine = shelfFor(server), other = shelfFor("https://stranger.example:1"), nobody = shelfFor(undefined);
+  const put = (shelf, seat) => { const before = shelf.read(); shelf.write(before, { ...before, seat }); };
+  const seat = { code: "BCDFG", who: "partner", begun: false };
+  put(mine, seat);
+  assert.deepEqual(mine.read().seat, seat);
+  for (const shelf of [other, nobody]) assert.equal(shelf.read().seat, undefined);
+  // Only a run is worth going back to.
+  assert.equal(wayBack(mine.read()), undefined);
+  put(mine, { ...seat, begun: true });
+  assert.deepEqual(wayBack(mine.read()), { ...seat, begun: true });
+  // The copy of a run goes with the last way back to it, and not before.
+  const holds = { seed: 3, progress: 700, seat: 1 };
+  roomStore.keep("BCDFG", { tick: 0, last: [], state: new Uint8Array(rules.slotBytes()) }, holds);
+  put(mine, { ...seat, begun: true, who: "friend" });
+  assert.deepEqual(roomStore.best("BCDFG")?.holds, holds);
+  put(mine, undefined);
+  assert.deepEqual([mine.read().seat, roomStore.best("BCDFG")], [undefined, undefined]);
+  // Whatever else lies there is no place.
+  for (const odd of ["{", "null", JSON.stringify({ server }), JSON.stringify({ server, code: 7 })]) {
+    globalThis.localStorage.setItem("montante-room", odd);
+    assert.equal(mine.read().seat, undefined, odd);
   }
-});
+}));
+test("every server knows this browser by another number, which it keeps", () => inNewBrowser(async store => {
+  const [one, two] = ["https://one.example:1", "https://two.example:1"].map(server => [server, browserFor(server)]);
+  assert.match(one[1], /^[0-9a-f]{32}$/);
+  assert.notEqual(one[1], two[1]);
+  assert.equal(browserFor(one[0]), one[1]);
+  assert.deepEqual(JSON.parse(store.getItem("montante-browser")), Object.fromEntries([one, two]), "for the next visit");
+  // The next visit finds it, unless somebody has tampered with it.
+  const again = "https://again.example:1", known = "0123456789abcdef".repeat(2);
+  store.setItem("montante-browser", JSON.stringify({ [again]: known }));
+  assert.equal(browserFor(again), known);
+  const odd = "https://odd.example:1";
+  store.setItem("montante-browser", JSON.stringify({ [again]: known, [odd]: "somebody" }));
+  assert.match(browserFor(odd), /^[0-9a-f]{32}$/);
+  assert.equal(JSON.parse(store.getItem("montante-browser"))[again], known);
+}));

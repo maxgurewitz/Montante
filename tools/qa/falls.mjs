@@ -1,10 +1,11 @@
 // Weakened fighters fall, are revived, and return at dawn when both are lost.
 // node tools/qa/falls.mjs <you|partner|both|alone> [folder for screenshots]
 import assert from "node:assert/strict";
-import { Game, launch, serve } from "./game.mjs";
+import { blind, Game, launch, serve } from "./game.mjs";
 
 const [what = "both", folder] = process.argv.slice(2);
-const server = await serve(), browser = await launch();
+// Only pictures need the forest drawn, which takes minutes to load without a graphics card.
+const server = await serve(folder ? "" : blind), browser = await launch(), patience = folder ? 300000 : undefined;
 const shoot = async (game, name) => { if (folder) { await game.draw(true); await game.step(1); await game.shot(`${folder}/${what}-${name}.png`); await game.draw(false); } };
 // Whatever a player has to know, the fairy says.
 const spoken = new Set();
@@ -17,9 +18,9 @@ const play = game => s => game.play(s);
 try {
   let game, s;
   if (what === "alone") {
-    game = await Game.open(browser, server.url, { width: 960, height: 540, storage: { "montante-run": JSON.stringify({ version: 1, seed: 4242, wave: 2, stage: "fight", health: 1, kills: 3, owned: ["feather-cloak"], defeated: [] }) } });
+    game = await Game.open(browser, server.url, { width: 960, height: 540, patience, storage: { "montante-run": JSON.stringify({ version: 1, seed: 4242, wave: 2, stage: "fight", health: 1, kills: 3, owned: ["feather-cloak"], defeated: [] }) } });
     await game.page.click("#action"); await game.draw(false);
-  } else game = await Game.resume(browser, server.url, { wave: what === "partner" ? 1 : 2, ...weak[what] }, { width: 960, height: 540 });
+  } else game = await Game.resume(browser, server.url, weak[what], { width: 960, height: 540, patience });
 
   if (what === "you") {
     s = await until(game, "you to fall", 40, s => s.me.downed);
