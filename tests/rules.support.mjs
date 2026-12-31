@@ -15,7 +15,7 @@ export async function openRules() {
     "grizzly", "grizzlyPose", "grizzlyWounds", "tether"])
     Object.assign(modules, await load(`/src/rules/${name}.ts`));
   const time = await load("/src/rules/time.ts");
-  const { liftSelectable } = await load("/src/keeperVisit.ts"), { Lift, GiftWalk, Belongings } = modules;
+  const { liftOpening, liftSelectable } = await load("/src/keeperVisit.ts"), { Lift, GiftWalk, Belongings } = modules;
   // The gift that lies at a place on a fighter's cloth, once it can be taken.
   const offered = (f, k = 0) => {
     const e = modules.liftOf(f);
@@ -29,7 +29,7 @@ export async function openRules() {
     modules.clearHits();
   };
   const ownedBy = f => Belongings.gifts.list(f);
-  return { offered, wound, ownedBy, ...modules, load, close: () => vite.close(), get now() { return time.now; }, step: time.step };
+  return { offered, liftOpening, wound, ownedBy, ...modules, load, close: () => vite.close(), get now() { return time.now; }, step: time.step };
 }
 
 const angle = (x, z) => Math.atan2(-x, -z);

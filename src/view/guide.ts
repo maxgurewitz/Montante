@@ -149,7 +149,7 @@ export class Guide {
     }
     // The partner's fairy speaks to somebody who has none in the fight.
     dialogue.update(dt, (isHere(me) || !mate ? view : mate.view).fairy.root, camera, canvas.clientWidth, canvas.clientHeight,
-      !tutorial.enabled && !!lift.keeper?.fairySpeaking && !collecting);
+      !tutorial.enabled && listening && !!lift.keeper?.fairySpeaking && !collecting);
     this.giant.update(dt, giant, camera, canvas.clientWidth, canvas.clientHeight, dialogue.speaking);
   }
 }
