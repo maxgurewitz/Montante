@@ -72,6 +72,9 @@ interface HealingTouch {
   age:number;
 }
 
+// On her way round to the front of somebody, and then with her hands on them.
+interface Shove { angle:number; radius:number; height:number }
+
 const vHover=new T.Vector3();
 export class Fairy {
   readonly root=new T.Group();
@@ -86,6 +89,7 @@ export class Fairy {
   private wingPhase=0;
   private yaw=0;
   private touch?:HealingTouch;
+  private shove?:Shove;
   readonly contactPoint=new T.Vector3();
   private readonly hand=new T.Vector3();
   private readonly outward=new T.Vector3();
@@ -140,6 +144,7 @@ export class Fairy {
 
   reset(player: T.Vector3) {
     this.endHealing();
+    this.shove=undefined;
     this.time=this.wingPhase=this.yaw=0;
     this.root.position.copy(player).add(new T.Vector3(1.42,1.71,-.30));
     this.speed.set(0,0,0);
@@ -176,6 +181,37 @@ export class Fairy {
 
   endHealing() { this.touch = undefined; }
 
+  // She flies round in front of a fighter at `around`, who faces `facing`, and
+  // pushes at `mark` with both hands. `arrived` goes from 0 to 1 on the way.
+  push(dt: number, mark: T.Vector3, around: T.Vector3, facing: number, arrived: number, heave: number) {
+    const { root, body, figure } = this, { lerp, damp, smootherstep, smoothstep } = T.MathUtils, front = Math.atan2(-Math.sin(facing), -Math.cos(facing));
+    const x = root.position.x - around.x, z = root.position.z - around.z;
+    const shove = this.shove ??= { angle: Math.atan2(x, z), radius: Math.hypot(x, z), height: root.position.y - around.y };
+    this.time += dt;
+    const flown = smootherstep(arrived, 0, 1), pushing = smoothstep(arrived, .55, 1);
+    this.previous.copy(root.position);
+    // Head first into it, eye to eye.
+    const turn = Math.atan2(Math.sin(facing + Math.PI - this.yaw), Math.cos(facing + Math.PI - this.yaw));
+    this.yaw += turn * lerp(-Math.expm1(-dt * 9), 1, smoothstep(arrived, .6, 1));
+    root.rotation.y = this.yaw;
+    body.rotation.x = damp(body.rotation.x, lerp(-.75, -1.30 - .12 * heave, pushing), 14, dt);
+    body.rotation.z = damp(body.rotation.z, lerp(.4 * turn, .07 * Math.sin(this.time * 19), pushing), 14, dt);
+    figure.pose(this.time, lerp(6, 0, pushing), 0, turn, 0, 0, false, dt, false, 0, pushing, heave);
+    // Where she has to be for both palms to lie on the mark.
+    figure.palms(this.hand).sub(root.position).negate().add(mark);
+    // Round the shoulder and not through it, then straight in from the front.
+    const lead = Math.atan2(Math.sin(front - shove.angle), Math.cos(front - shove.angle));
+    const angle = shove.angle + lead * smootherstep(arrived, 0, .72);
+    const near = Math.hypot(this.hand.x - around.x, this.hand.z - around.z);
+    const radius = lerp(shove.radius, near, flown) + .85 * Math.sin(Math.PI * smoothstep(arrived, 0, 1)) ** 2;
+    root.position.set(around.x + Math.sin(angle) * radius, lerp(around.y + shove.height, this.hand.y, flown), around.z + Math.cos(angle) * radius);
+    if (arrived >= 1) root.position.copy(this.hand);
+    if (dt > 0) this.speed.subVectors(root.position, this.previous).divideScalar(dt).clampLength(0, 9);
+    this.acceleration = 0;
+    this.wingPhase += dt * 26 * pushing;
+    this.flap(dt, 1, turn, pushing);
+  }
+
   private touchShoulder(dt: number) {
     const touch = this.touch!;
     const before = touch.age;
@@ -206,6 +242,7 @@ export class Fairy {
     this.halo.scale.setScalar(2.5 * this.glow * dayNight.uniform.value.fairyGlowScale);
     this.time+=dt;
     if(this.touch)return this.touchShoulder(dt);
+    this.shove=undefined;
     const t=this.time, stride=fallen?0:Math.min(travel.length()/8,1);
     const a=t*.76+.57*Math.sin(t*.43);
     this.target.set(player.x+1.45*Math.cos(a)+travel.x*.17,
@@ -235,12 +272,13 @@ export class Fairy {
     return 0;
   }
 
-  private flap(dt:number,cruise:number,turn:number) {
+  // Behind a push the wings stand across her back, and drive the air away.
+  private flap(dt:number,cruise:number,turn:number,pushing=0) {
     this.wingPhase+=dt*(22+5*cruise+2.4*Math.max(0,this.speed.y)+1.5*Math.sin(this.time*1.7));
     for(const {pivot,side,hind} of this.wings) {
       const beat=Math.sin(this.wingPhase-(hind?.45:0));
       pivot.rotation.z=side*(.43+(.61+.10*side*Math.sin(turn))*beat);
-      pivot.rotation.x=(hind?.16:.06) + .12*Math.cos(this.wingPhase);
+      pivot.rotation.x=(hind?.16:.06) + .12*Math.cos(this.wingPhase) + (1.62 + .16*beat)*pushing;
     }
   }
 }

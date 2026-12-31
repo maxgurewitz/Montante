@@ -3,7 +3,7 @@ import { nextBoss } from "../bestiary";
 import type { Cyclops as Giant } from "../cyclops";
 import { CyclopsSpeech } from "../cyclopsSpeech";
 import { FairyDialogue } from "../fairyDialogue";
-import { fairyWords, fallenHeadLines, type FairyText, reminders } from "../fairyScript";
+import { demands, fairyWords, fallenHeadLines, type FairyText, reminders } from "../fairyScript";
 import { GrizzlyDialogue } from "../grizzlyDialogue";
 import { grizzlyWords, type Moment } from "../grizzlyScript";
 import { FairyTutorial } from "../fairyTutorial";
@@ -111,6 +111,7 @@ export class Guide {
   giantBlinded() { this.dialogue.say(fairyWords.blinded); }
   giantFell() { this.dialogue.say(fairyWords.giantVictory); }
   revived() { this.dialogue.say(fairyWords.revived); }
+  shooed() { this.dialogue.demand(demands); }
 
   // ---- What the player should know about the other one
   // The partner was in the fight a moment ago.

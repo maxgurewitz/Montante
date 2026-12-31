@@ -25,6 +25,8 @@ export class FairyDialogue {
   private invitationSpoken = false;
   private reminder?: Line;
   private clock = 0;
+  private demanded = 0;
+  private demandsAgain = 0;
   private reminderSince = 0;
   private readonly reminded = new Map<FairyText, number>();
 
@@ -40,6 +42,13 @@ export class FairyDialogue {
     if (this.current?.text === text) return;
     if (this.current) this.finishLine();
     this.explanation = {text};
+  }
+
+  // Over anything else, in other words each time, but not twice in one breath.
+  demand(lines: readonly FairyText[]) {
+    if (this.clock < this.demandsAgain) return;
+    this.demandsAgain = this.clock + 5;
+    this.explain(lines[this.demanded++ % lines.length]);
   }
 
   private finishLine() {

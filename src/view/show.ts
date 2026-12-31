@@ -259,6 +259,8 @@ export class Show implements Screen {
       this.stage.sound.featherBeat(this.view(who).at);
       if (this.isMine(who)) this.guide.revived();
     },
+    shooed: who => { if (this.isMine(who)) this.guide.shooed(); },
+    shoved: who => { this.view(who).shoved(); },
     rage: (who, tier, velocity) => {
       this.stage.sound.rage(tier, this.from(who));
       this.view(who).steam.burst(tier, this.stage.clock, velocity);

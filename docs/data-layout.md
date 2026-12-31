@@ -53,7 +53,8 @@ nothing has to list what a game consists of.
 ```ts
 function play(dt) {
   clearHits()
-  followInputs(); settleSwords(); tumble(); runFighters(); swingSwords()  // Input → Position, Sword
+  followInputs(); turnBack()                                              // Input → Runner, Shoved
+  settleSwords(); tumble(); runFighters(); swingSwords()                  // Input → Position, Sword
   keepTogether(); observe(); poseFighters()                               // → Joints
   stepAcid(); stepShots(); stepCentipede(); stepChimera(); stepEnemies()  // move, pose → HeroHits
   sweepBlades(); finishCuts(); stepRounds(); stepBombs(); stepSlamWaves(); stepHounds() // → Hits, Shoves

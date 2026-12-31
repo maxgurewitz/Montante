@@ -13,7 +13,7 @@ import { finishCuts, sweepBlades } from "./contact";
 import { buryCyclops, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
 import { fx } from "./effects";
 import { stepEnemies, woundEnemies } from "./enemies";
-import { everyFighter, isHere, isStanding, mateOf, recallStance, rigOf } from "./fighter";
+import { everyFighter, isStanding, recallStance, rigOf } from "./fighter";
 import { sharingGifts, stepGifts, stepRefill } from "./gifts";
 import { recallGrizzly, showGrizzly, stepGrizzly } from "./grizzly";
 import { woundGrizzly } from "./grizzlyWounds";
@@ -27,6 +27,7 @@ import { begin, join, playAgain } from "./run";
 import { arena, Clock, Companion, fighterAt, Gait, living, Position, Rage, Run, Runner, seatOf, Wheeling, type Seat } from "./schema";
 import { stepShots } from "./shots";
 import { poseFighters, runFighters, settleSwords, swingSwords, tumble } from "./stride";
+import { keepTogether, turnBack } from "./tether";
 import { now, setTime, step } from "./time";
 import { advanceWave, settleGifts } from "./waves";
 import { wood } from "./wood";
@@ -68,6 +69,7 @@ function play(dt: number) {
 
   // The fighters answer their players: Input -> Runner, Sword -> Position -> Joints.
   followInputs();
+  turnBack(dt);
   settleSwords(dt);
   tumble(dt);
   runFighters(dt);
@@ -132,20 +134,6 @@ function followInputs() {
   }
 }
 
-// The pack, the trees and the camera all live around the fighters. Two people
-// can split up, but not walk out of each other's world.
-const farthestApart = 30;
-function keepTogether() {
-  if (Run.stage.of(arena) === "falling") return;
-  for (const f of everyFighter()) {
-    const partner = mateOf(f);
-    if (!partner || !isHere(partner)) continue;
-    const dx = Position.x[f] - Position.x[partner], dz = Position.z[f] - Position.z[partner], gap = Math.hypot(dx, dz);
-    if (gap <= farthestApart) continue;
-    Position.x[f] -= dx / gap * (gap - farthestApart);
-    Position.z[f] -= dz / gap * (gap - farthestApart);
-  }
-}
 // Enemies lead a steady run, not every twitch of the stick.
 function observe(dt: number) {
   const blend = -Math.expm1(-dt / .10), { observed, before } = Runner;

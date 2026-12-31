@@ -12,7 +12,7 @@ export async function openRules() {
   const modules = {};
   for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "cyclops", "effects", "waves", "harm", "gifts", "wood",
     "presence", "luck", "moves", "enemies", "bodies", "attacks", "hits", "stride", "chimeraPose", "chimeraWounds",
-    "grizzly", "grizzlyPose", "grizzlyWounds"])
+    "grizzly", "grizzlyPose", "grizzlyWounds", "tether"])
     Object.assign(modules, await load(`/src/rules/${name}.ts`));
   const time = await load("/src/rules/time.ts");
   const { liftSelectable } = await load("/src/keeperVisit.ts"), { Lift, GiftWalk, Belongings } = modules;
@@ -29,7 +29,7 @@ export async function openRules() {
     modules.clearHits();
   };
   const ownedBy = f => Belongings.gifts.list(f);
-  return { offered, wound, ownedBy, ...modules, load, close: () => vite.close(), get now() { return time.now; } };
+  return { offered, wound, ownedBy, ...modules, load, close: () => vite.close(), get now() { return time.now; }, step: time.step };
 }
 
 const angle = (x, z) => Math.atan2(-x, -z);
