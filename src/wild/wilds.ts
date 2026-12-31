@@ -6,6 +6,7 @@ import { snowLies, snowTop, springAt, year } from "../season";
 import { treeSpacing } from "../trunk";
 import type { BloodPigment } from "../enemyWounds";
 import type { Stage } from "../view/stage";
+import type { ReturnSite } from "../worldSeed";
 import { Animals, type Spot, type Walker } from "./animals";
 import { Batch } from "./batch";
 import { Creatures } from "./creatures";
@@ -14,6 +15,7 @@ import { cutLasts, makeLooks, paintRock, rimMaterial, sharedUniforms } from "./l
 import { acornModel, bladesModel, capModel, fernModel, padModel, rootsModel, stoneModel } from "./models";
 import { cellSpan, inStone, placesIn, sorts, stoneTop, tuft, width, type Land, type Places, type Sort } from "./places";
 import { rimModel } from "./rim";
+import { stoneSunk } from "./room";
 import { heightOver } from "./sweep";
 
 // The small things of the land, and the animals among them: reeds, lilies and
@@ -108,8 +110,10 @@ export class Wilds {
     }
   }
 
-  // Another land lies here now.
-  settle() {
+  // Another land lies here now. What grew around a fallen sword stays as it is,
+  // but no stone may hide the sword or stand in the way to it.
+  settle(clearing?: ReturnSite) {
+    this.kept = clearing && { ...clearing, parts: this.keep(clearing) };
     this.gore.clear();
     this.cells.clear();
     this.laid.clear();
@@ -118,6 +122,24 @@ export class Wilds {
     const { ponds } = this.stage;
     if (ponds) ponds.mirrors.also.add(this.mirror);
     for (const mesh of this.rims.meshes) mesh.visible = false;
+  }
+  private kept?: ReturnSite & { parts: Map<string, Partial<Cell["parts"]>> };
+  private keep({ area }: ReturnSite) {
+    const kept = new Map<string, Partial<Cell["parts"]>>();
+    for (const { i, j, parts } of this.near(area.x, area.z, area.radius)) {
+      const some: Partial<Cell["parts"]> = {};
+      for (const sort of sorts) {
+        // The oaks and the ponds are others now.
+        if (sort === "roots" || sort === "pads") continue;
+        const all = parts[sort], size = isLiving(sort) ? step : width;
+        some[sort] = all.filter((_, n) => {
+          const k = n - n % size, x = all[k], z = all[k + 1];
+          return area.contains(x, z) && !(sort === "stones" && hypot(x - area.x, z - area.z) < all[k + 2] + 1.1) && !(sort === "blades" && all[k + 4] < tuft);
+        });
+      }
+      kept.set(i + "," + j, some);
+    }
+    return kept;
   }
   show(on: boolean) {
     this.root.visible = this.casts.visible = this.mirror.visible = on;
@@ -137,6 +159,14 @@ export class Wilds {
     if (!places) {
       if (this.laid.size > 900) this.laid.clear();
       this.laid.set(key, places = placesIn(this.land, i, j));
+      const { kept } = this;
+      if (kept) for (const sort of sorts) {
+        const all = places[sort], old = isLiving(sort) ? undefined : kept.parts.get(key)?.[sort], solid = sort === "stones";
+        places[sort] = all.filter((_, n) => {
+          const k = n - n % width, x = all[k], z = all[k + 1];
+          return hypot(x - kept.area.x, z - kept.area.z) > kept.area.radius + (solid ? all[k + 2] : 0) && !(solid && kept.blocks(x, z));
+        }).concat(old ? Array.from(old) : []);
+      }
     }
     return places;
   }
@@ -153,7 +183,9 @@ export class Wilds {
       // Nothing grows out of a stone.
       const all = places[sort], list = sort === "stones" || sort === "roots" ? all : all.filter((_, n) => { const k = n - n % width; return !this.stoneAt(all[k], all[k + 1], roomOf(sort, all[k + 2], all[k + 4])); });
       if (!isLiving(sort)) { parts[sort] = Float32Array.from(list); continue; }
-      const filled = parts[sort] = new Float32Array(list.length / width * step);
+      const old = this.kept?.parts.get(i + "," + j)?.[sort], many = list.length / width * step;
+      const filled = parts[sort] = new Float32Array(many + (old?.length ?? 0));
+      if (old) filled.set(old, many);
       for (let k = 0; k < list.length / width; k++) filled.set(list.slice(k * width, (k + 1) * width), k * step);
     }
     const cell: Cell = { i, j, seen: false, parts };
@@ -237,6 +269,10 @@ export class Wilds {
       }
     }
   }
+  // Part them along a sword that lies or stands there.
+  bedBlade(grip: T.Vector3, tip: T.Vector3, weight: number, now: number) {
+    for (let i = 0; i <= 6; i++) this.press(this.mark.lerpVectors(grip, tip, i / 6), 0, 0, .42, .9 * weight, now);
+  }
   // A blade sweeps from one line to the next. Returns how many plants it went through.
   cut(a: T.Vector3, b: T.Vector3, c: T.Vector3, d: T.Vector3, now: number) {
     if (!this.root.visible || Math.min(a.y, b.y, c.y, d.y) > 1.5) return 0;
@@ -300,9 +336,10 @@ export class Wilds {
   fadeBlood(amount: number) { this.gore.fade(amount); }
   startle(at: { x: number; z: number }, far: number) { if (this.root.visible) this.animals.startle(at.x, at.z, far); }
 
+  private readonly sunk = (x: number, z: number, radius: number) => stoneSunk(this.stage.ground, x, z, radius);
   private height(x: number, z: number) {
     let top = 0;
-    for (const { parts } of this.near(x, z, 1)) top = Math.max(top, stoneTop(parts.stones, x, z));
+    for (const { parts } of this.near(x, z, 1)) top = Math.max(top, stoneTop(parts.stones, x, z, this.sunk));
     return top;
   }
   // Whoever stands on a stone is drawn on top of it.
@@ -370,7 +407,7 @@ export class Wilds {
   }
   private fright = 0;
 
-  // How much there is to draw, for the study.
+  // How much there is to draw.
   get tally() { return Object.fromEntries(sorts.map(sort => [sort, this.batches[sort].count])); }
 
   dispose() {

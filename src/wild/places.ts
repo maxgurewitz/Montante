@@ -162,14 +162,16 @@ export function inStone(stones: ArrayLike<number>, x: number, z: number, margin 
 
 // How high the stones here lift a sole. They are round and low, so that nobody
 // has to walk around them.
-export function stoneTop(stones: ArrayLike<number>, x: number, z: number) {
+// `sunk` tells how much of one is in the ground at the moment, from 0 to 1.
+export function stoneTop(stones: ArrayLike<number>, x: number, z: number, sunk?: (x: number, z: number, radius: number) => number) {
   let top = 0;
   for (let k = 0; k < stones.length; k += width) {
     const dx = x - stones[k], dz = z - stones[k + 1], radius = stones[k + 2];
     if (dx * dx + dz * dz > radius * radius) continue;
     const c = Math.cos(stones[k + 3]), s = Math.sin(stones[k + 3]);
     const u = (dx * c - dz * s) / radius, v = (dx * s + dz * c) / (radius * stones[k + 6]);
-    top = Math.max(top, stones[k + 4] * smoothstep(1 - u * u - v * v, 0, .55));
+    const high = stones[k + 4] * smoothstep(1 - u * u - v * v, 0, .55);
+    if (high > top) top = Math.max(top, high - (sunk?.(stones[k], stones[k + 1], radius) ?? 0) * (1.15 * stones[k + 4] + .04));
   }
   return top;
 }

@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Vector3, BoxGeometry } from "three";
 
-let server, places, Animals, luck, Batch, PondLayout, heightOver, SoilField, soilSampler, LawnGrid, Gore;
+let server, places, Animals, luck, Batch, PondLayout, heightOver, SoilField, soilSampler, LawnGrid, Gore, stoneSunk;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   places = await server.ssrLoadModule("/src/wild/places.ts");
@@ -13,6 +13,7 @@ before(async () => {
   ({ SoilField, soilSampler } = await server.ssrLoadModule("/src/soil.ts"));
   ({ LawnGrid } = await server.ssrLoadModule("/src/lawn.ts"));
   ({ Gore } = await server.ssrLoadModule("/src/wild/gore.ts"));
+  ({ stoneSunk } = await server.ssrLoadModule("/src/wild/room.ts"));
   ({ heightOver } = await server.ssrLoadModule("/src/wild/sweep.ts"));
 });
 after(async () => { await server?.close(); });
@@ -179,4 +180,22 @@ test("a fight clears the air, and peace brings them back", () => {
   assert.ok(animals.frogs.every(({ state }) => state === "gone"));
   run(animals, 14, me(), spring);
   assert.ok(animals.insects.some(({ here }) => here));
+});
+
+test("stones sink where the keeper comes up or rolls out the cloth, and are back afterwards", () => {
+  const none = { hatch: { x: 0, y: 0, z: 0, w: 0 }, canvasClearing: { x: 0, y: 0, z: 0 }, partnerCanvas: { x: 0, y: 0, z: 0, w: 0 } };
+  assert.equal(stoneSunk(none, 0, 0, .5), 0);
+  // The lift behind, and the cloth in front of it.
+  const visit = { ...none, hatch: { x: 4, y: 4, z: 1.2, w: 2 }, canvasClearing: { x: 4, y: 6.5, z: 1 } };
+  for (const [x, z] of [[4, 4], [5.5, 4], [4, 6.5], [5.2, 6.2], [2.4, 6.5]]) assert.ok(stoneSunk(visit, x, z, .6) > .9, `${x}, ${z}`);
+  assert.equal(stoneSunk(visit, 8.5, 6.5, .6), 0);
+  assert.equal(stoneSunk(visit, 4, 9.5, .6), 0);
+  // The other half is still rolled up.
+  const half = { ...visit, canvasClearing: { x: 4, y: 6.5, z: .4 } }, sides = [3, 5].map(x => stoneSunk(half, x, 6.5, .1));
+  assert.ok(Math.max(...sides) === 1 && Math.min(...sides) < .5, String(sides));
+  // A partner's cloth lies at any angle and has no lift that can be seen.
+  assert.equal(stoneSunk({ ...none, partnerCanvas: { x: -3, y: 1, z: 1, w: 1.1 } }, -3, 1, .4), 1);
+  const stone = [4, 6.5, .6, 0, .3, .5, .8, 0], sunk = (x, z, radius) => stoneSunk(visit, x, z, radius);
+  assert.ok(places.stoneTop(stone, 4, 6.5) > .29);
+  assert.equal(places.stoneTop(stone, 4, 6.5, sunk), 0);
 });

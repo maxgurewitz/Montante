@@ -7,6 +7,7 @@ import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { shadowReceiver } from "./shadowReceiver";
 import { groundY } from "./world";
+import { reveal } from "./rehearsal";
 import { tilePainter } from "./paint";
 import { seasonShader, snowLies, turnAge, winter, yearShader, yearUniforms } from "./season";
 import { mapSpan, type SnowMap } from "./snow";
@@ -116,7 +117,8 @@ class Reflections {
     mesh.setColorAt(0,this.color.setHex(0));
     mesh.count=1;
     renderer.setRenderTarget(this.target);
-    renderer.render(this.scene,camera);
+    const hide=reveal(this.also);
+    try{renderer.render(this.scene,camera);}finally{hide();}
     renderer.setRenderTarget(old);
     mesh.count=0;
   }

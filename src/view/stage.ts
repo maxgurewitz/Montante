@@ -25,6 +25,8 @@ import type { Wilds } from "../wild/wilds";
 // The ponds bring large textures, so they load beside everything else.
 const pondAssets = import("../ponds");
 type PondModule = Awaited<typeof pondAssets>;
+const wildAssets = import("../wild/wilds");
+type WildModule = Awaited<typeof wildAssets>;
 
 export interface Country {
   seed: number;
@@ -74,6 +76,7 @@ export class Stage {
   quake = 0;
   flash = 0;
   private pondModule?: PondModule;
+  private wildModule?: WildModule;
   private country?: Country & { cleared: boolean };
   private readonly syncLights: () => void;
   private readonly vignette = document.querySelector<HTMLElement>("#game .vignette")!;
@@ -106,7 +109,7 @@ export class Stage {
     this.sound = new GameSound(this.ears, () => Math.atan2(-camera.matrixWorld.elements[2], camera.matrixWorld.elements[0]), sampleSurface);
   }
   get seed() { return this.country?.seed ?? 0; }
-  async load() { this.pondModule = await pondAssets; }
+  async load() { [this.pondModule, this.wildModule] = await Promise.all([pondAssets, wildAssets]); }
 
   // Lay out a country, or the one that is there with its trees whole again.
   // A dawn return keeps the patch around the fallen sword as it was.
@@ -145,9 +148,12 @@ export class Stage {
       this.ponds?.ice(this.snow.map);
       this.bury();
       this.sound.setSnow(this.snow.depthAt.bind(this.snow), this.ponds?.frozen);
-      this.wilds?.settle();
     }
     trees.reset(seed, varied);
+    // The small things grow around the ponds and the oaks that are there now.
+    if (varied && !this.wilds) this.wilds = new this.wildModule!.Wilds(this);
+    else if (!same) this.wilds?.settle(clearing);
+    this.wilds?.show(varied);
     if (clearing) { this.season.settle(season); return; }
     this.footprints.reset();
     this.snow.clear();
@@ -232,6 +238,7 @@ export class Stage {
   bedBlade(grip: T.Vector3, tip: T.Vector3, weight: number) {
     this.meadow?.grid.bedBlade(grip, tip, weight, this.clock);
     this.lawn?.grid.bedBlade(grip, tip, weight, this.clock);
+    this.wilds?.bedBlade(grip, tip, weight, this.clock);
     this.snow.bedBlade(grip, tip);
   }
 
