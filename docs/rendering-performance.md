@@ -73,7 +73,7 @@ async function prepareShaders() {
   link(everyVariant);
   rehearse(variants, onRealGeometry, underSceneLights);  // hidden and empty things are shown for one draw
   rehearse(shadowMask); rehearse(pondReflections); rehearse(bladeWakes);
-  for (const lamp of [off, on]) rehearse(scene, lamp);   // the keeper's lift adds a spotlight
+  rehearse(scene);                                       // with the keeper's lift in it
   for (const enemy of previews) killUnseen(enemy);       // warms the code and the shadows too
 }
 ```
@@ -84,6 +84,8 @@ async function prepareShaders() {
 | Wave 6 | 34 | 0 |
 
 See `src/view/warmup.ts`, `src/rehearsal.ts` and `src/impactPrograms.ts`.
+
+The number of lights in the scene must never change. Three.js puts it into the key of every program, even of those that use no lights, so the lamp of the keeper's lift once made 73 exact copies. Its spotlight now stays in the scene all the time, dark while the lift is away.
 
 The rehearsal must not hold the page still, or the browser says that it has stopped responding. So `src/pace.ts` draws a few objects at a time and waits for the card with a fence instead of reading a pixel back. With drawing in software, the longest freeze while loading went from 10.3 seconds to 0.35.
 
