@@ -124,14 +124,16 @@ test("the first pack waits until both gifts are chosen", () => {
   assert.deepEqual(cues("checkpoint"), [["checkpoint", "fight"]]);
 });
 
-test("nobody waits forever for a gift", () => {
+test("the keeper waits for as long as somebody needs to choose", () => {
   const game = lay({ seed: 1234, players: 2 }), [a, b] = [r.fighterAt(0), r.fighterAt(1)];
   play(game, 1 / 60, [() => act({ k: "begin" })]);
   play(game, 20, [], () => r.offered(a) && r.offered(b));
   play(game, 1 / 60, [() => act({ k: "take", gift: r.offered(a) })]);
-  assert.ok(!play(game, 25, [], () => r.living.enemies.count > 0));
-  assert.ok(play(game, 40, [], () => r.living.enemies.count > 0));
-  assert.equal(r.ownedBy(b).length, 0);
+  assert.ok(!play(game, 180, [], () => r.living.enemies.count > 0 || !r.offered(b)), "three minutes later the gifts still lie there");
+  const late = r.offered(b);
+  play(game, 1 / 60, [undefined, () => act({ k: "take", gift: late })]);
+  assert.ok(play(game, 25, [], () => r.living.enemies.count > 0));
+  assert.deepEqual(r.ownedBy(b), [late]);
 });
 
 // Two fighters in the middle of a run, saved between fights.
