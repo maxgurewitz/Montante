@@ -43,8 +43,8 @@ export function growHorn(splats: readonly Splat[], kind: HornKind, tip: (splat: 
 }
 export const grainOf = (splats: readonly Splat[]) => splats.flatMap(s => s.horn ?? [0, 0, 0, 0]);
 
-// 1 where the new surface is worn. The game itself does not, until it is approved.
-export const hornShine = { value: 0 };
+// 0 shows the surface from before, to compare in the study of horns.
+export const hornShine = { value: 1 };
 
 export const hornVaryings = /* glsl */`
 #ifdef HORN_GRAIN

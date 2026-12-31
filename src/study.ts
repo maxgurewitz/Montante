@@ -256,7 +256,7 @@ export class StudyTools {
   }
   private lookAtHorns() {
     const { horns } = this.scene;
-    hornShine.value = horns && this.newHorns.checked ? 1 : 0;
+    hornShine.value = !horns || this.newHorns.checked ? 1 : 0;
     this.cameraman.close = horns && this.closer.checked ? hornsYaw : undefined;
   }
   private applySeason() { this.stage.setSeason(this.picked!); }
