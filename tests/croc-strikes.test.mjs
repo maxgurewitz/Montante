@@ -112,7 +112,7 @@ test("what the crocodile does near its prey can hit it", async () => {
   const { pickFight } = await r.load("/src/rules/waves.ts");
   const game = new r.Game().enter(), count = { bites: 0, hits: 0 }, before = new Map();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true, folk: true } });
+  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true } });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   pickFight("crocodile", 1);
   r.Study.still[r.arena] = 0;
@@ -133,7 +133,7 @@ test("large crocodiles come one at a time", async () => {
   const { pickFight } = await r.load("/src/rules/waves.ts"), { waveSpawnSlot } = await r.load("/src/bestiary.ts");
   const game = new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true, folk: true } });
+  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true } });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   const crocs = () => { game.enter(); return r.living.enemies.list().filter(e => r.Enemy.form[e] === crocForm).length; };
   for (const [foe, all] of [["crocodile", 1], [undefined, 5], ["wolf", 3]]) {

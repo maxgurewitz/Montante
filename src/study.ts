@@ -57,7 +57,6 @@ export class StudyTools {
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly handling = input("handling-new");
   private readonly newHair = input("hair-new");
-  private readonly folk = input("folk-new");
   private readonly closer = input("hair-close");
   private readonly still = input("hair-still");
   private readonly oaks = input("oaks-new");
@@ -134,7 +133,7 @@ export class StudyTools {
     this.foe.value = asked ?? "";
     this.count.value = String(Number.isInteger(many) && many >= 1 && many <= mostFoes ? many : usualFoes);
     const fight = () => { this.showFight(); change(() => { const settings = this.settings(); putRow(Study, arena, settings); pickFight(settings.foe, settings.foeCount); }); };
-    for (const choice of [this.foe, this.count, this.folk]) choice.onchange = () => { choice.blur(); fight(); };
+    for (const choice of [this.foe, this.count]) choice.onchange = () => { choice.blur(); fight(); };
     on(button("fight-again"), fight);
     // The fight goes on with the other sword.
     this.point.checked = query.get("point") === "1";
@@ -249,7 +248,7 @@ export class StudyTools {
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || !!this.scene.face && !pressed(this.intruders),
       handling: !!this.scene.handling && this.handling.checked,
-      still: this.still.checked, folk: this.folk.checked, ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
+      still: this.still.checked, ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
@@ -269,7 +268,7 @@ export class StudyTools {
     this.scene = fixtureOf(fixture);
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     const { scene } = this;
-    wearNewCoats(!!scene.hair && this.newHair.checked);
+    wearNewCoats(!scene.hair || this.newHair.checked);
     const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);

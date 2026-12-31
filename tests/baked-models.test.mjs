@@ -70,19 +70,3 @@ test("the page breathes between the parts of a long job, and draws them all in o
   assert.deepEqual(done, [...done].sort((a, b) => a - b));
   assert.ok(looks >= 3 * done.length && turns > 0);
 });
-
-test("a second pack adds its models to those of the first", async t => {
-  const get = await load(t), { baked, closePack, freeze, openPack, recordModels } = await get("/src/baked.ts");
-  t.after(closePack);
-  const shapeOf = size => new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array([0, size, .5]), 3));
-  const files = [];
-  for (const [name, size] of [["game", 1], ["looks", 2]]) {
-    const pack = await modelPacker(freeze);
-    recordModels(pack.add);
-    baked("part/" + name, () => shapeOf(size));
-    files.push(new Uint8Array(gunzipSync(pack.finish())));
-  }
-  recordModels(undefined);
-  for (const file of files) await openPack(file);
-  for (const [name, size] of [["game", 1], ["looks", 2]]) assert.equal(baked("part/" + name, never).attributes.position.getY(0), size);
-});

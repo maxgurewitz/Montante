@@ -784,7 +784,7 @@ test("with nobody near, a hold draws the pistol at once and a click swings when 
 
 test("how far is near depends on how fast each kind of enemy is",()=>{
   // The furthest that each could be and still walk into the swing.
-  const arrives={bull:7.2,wolf:6.2,crocodile:4.1,goat:4.2,hyena:4.3};
+  const arrives={bull:7.2,"folk-wolf":6.2,"folk-crocodile":5.2,"folk-goat":4.2,"folk-hyena":4.3};
   for(const [species,distance] of Object.entries(arrives)){
     const near=handled(species,distance+1);
     assert.ok(near.play(.1,...near.press)[0].swing,species);
@@ -792,12 +792,12 @@ test("how far is near depends on how fast each kind of enemy is",()=>{
     assert.ok(far.play(1,...far.press).every(t=>!t.swing),species);
   }
   const first=species=>[...Array(60)].findIndex((_,i)=>{const g=handled(species,6+i*.25);return !g.play(1/60,...g.press)[0].swing;});
-  assert.ok(first("bull")>first("crocodile"));
+  assert.ok(first("bull")>first("folk-crocodile"));
 });
 
 test("with somebody near, the hand leaves the sword as soon as the cut is done",()=>{
   const reach=on=>{
-    const g=handled("crocodile",5,{on}), seen=g.play(1.9,...g.press);
+    const g=handled("folk-crocodile",5,{on}), seen=g.play(1.9,...g.press);
     assert.ok(seen[0].swing);
     return seen.findIndex(t=>t.grasp>0)/60;
   };

@@ -146,12 +146,13 @@ function deathSetup(t,aspect=1.4){
     r.recallChimera();r.recallCentipede();r.recallGrizzly();
     death.procession?.update(1/60,i/60);
     r.tumble(1/60);
+    track.turn();
     show();
     death.update(1/60,falls.torsoAtRest(r.Knocked,f));
     death.follow(camera,aim,1/60);
   };
   show();
-  return {scene,hero,f,player,aim,camera,play,beast:(form,x,z)=>r.addEnemy(form,x,z)};
+  return {track,scene,hero,f,player,aim,camera,play,beast:(form,x,z)=>r.addEnemy(form,x,z)};
 }
 
 test("only a live visible enemy can start the drag, even if a closer archer is offscreen",t=>{
@@ -286,6 +287,29 @@ for(const species of ["chimera","centipede"])test(species+" can retrieve the pla
     for(let i=1;i<=540 && !death.showReplay;i++)play(death,i);
     assert.ok(death.showReplay && player.length()>5);
     assert.ok(death.trail.samples>45);
+  }finally{death.dispose();}
+});
+
+test("the sword lies still between two ticks too, however wildly the arm is dragged about",async t=>{
+  const {bestiary}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {track,scene,hero,f,camera,play,beast}=deathSetup(t);
+  beast(bestiary.findIndex(({species})=>species==="folk-crocodile"),1.7,-3.2);
+  const drag=DeathDrag.plan(f,camera), death=new DeathScene(hero,scene,undefined,drag), blade=hero.bladeTip.parent;
+  let lies,seen=0;
+  try{
+    for(let i=1;i<=700 && !death.showReplay;i++){
+      play(death,i);
+      if(!drag.pulling)continue;
+      for(const between of [.25,.5,.75]){
+        track.lay(hero,between);
+        hero.root.updateMatrixWorld(true);
+        const {elements}=blade.matrixWorld;
+        lies??=[...elements];
+        assert.ok(elements.every((x,k)=>Math.abs(x-lies[k])<1e-4),`${i} ${between}`);
+        seen++;
+      }
+    }
+    assert.ok(seen>300 && drag.distance>5);
   }finally{death.dispose();}
 });
 

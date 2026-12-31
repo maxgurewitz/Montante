@@ -126,8 +126,6 @@ export const Study = component("Study", group({
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of the hair they stand and are looked at.
   still: flag(true),
-  // And they are the ones that were drawn anew.
-  folk: flag(true),
   // The pistol is handled in a new way: bigger poses, no swing at the empty air,
   // and a sign of what broke off the draw.
   handling: flag(),

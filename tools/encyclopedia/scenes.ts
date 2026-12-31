@@ -285,7 +285,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["attacked"], 1) ?? unhurt(seen),
   },
   crocodile: {
-    seed: 7, lens: 1.5, foes: [["crocodile", 0, 6]],
+    seed: 8, lens: 1.5, foes: [["crocodile", 0, 6]],
     *play(sight) { yield* fight(sight, { patient: true }); },
     missing: seen => needs(seen, ["attacked"], 1) ?? unhurt(seen),
   },

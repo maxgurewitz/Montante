@@ -1,6 +1,6 @@
 import { Group, Mesh, Plane, Scene, Triangle, Vector3 } from "three";
 import { AirWake } from "../airWake";
-import { bestiary, isFolk, looks } from "../bestiary";
+import { cast } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
 import { Cyclops } from "../cyclops";
@@ -10,10 +10,8 @@ import { enemyImageLoads } from "../enemyAtlases";
 import { DeathFX, Figure } from "../figures";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
-import { openPack } from "../baked";
 import { hasHair, newCoats, wearNewCoats } from "../beastHair";
-import { fetchModels } from "../modelPack";
-import { buildLooks, buildRigs } from "../rules/rigs";
+import { buildRigs } from "../rules/rigs";
 import { PoseHistory } from "../weightedRagdoll";
 import type { Show } from "./show";
 import type { Stage } from "./stage";
@@ -40,16 +38,20 @@ export async function prepareShaders(stage: Stage, show: Show) {
   const giant = field.prepareGiant(), bear = field.prepareBear();
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
   const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...giant.bones.map(({ node }) => node), ...creatureSurfaces(bear.bones)], previews: Figure[] = [];
-  for (let form = 0; form < bestiary.length; form++) {
-    // Only the study of the new looks has those: see prepareLooks.
-    if (isFolk(form)) continue;
+  // Every animal of a kind wears the same hair. The first one grows it a little
+  // at a time here, and not all at once as it is put together.
+  const { worn } = newCoats;
+  wearNewCoats(false);
+  for (const [i, form] of cast.entries()) {
     const fig = new Figure(true, form);
+    if (hasHair(form)) for (const _ of fig.growCoat()) await pace.breathe();
     previews.push(fig);
     surfaces.push(...creatureSurfaces(fig.bones));
     skins.push(...fig.bones.map(({ node }) => node.children[0] as Mesh));
-    loadingProgress(60 + 4 * (form + 1) / bestiary.length);
+    loadingProgress(60 + 4 * (i + 1) / cast.length);
     await pace.breathe();
   }
+  wearNewCoats(worn);
   // The rules' own skeletons share the shapes that were just built.
   for (const _ of buildRigs()) await pace.breathe();
   const actors = [lion.root, elder.root, giant.root, bear.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
@@ -113,39 +115,6 @@ async function killAll(previews: readonly Figure[], { renderer, shadows, resolve
   }
 }
 
-// The new looks of the animals are a file of their own, which comes when somebody
-// asks to see them. A run can only be laid once they are there.
-let opened: Promise<void> | undefined;
-export const openLooks = (progress: (done: number) => void) => opened ??= fetchModels(progress, "looks").then(file => file && openPack(file));
-// Then everything about them that takes long, a little at a time: their skins,
-// their hair and their shaders, as above.
-let warm = false;
-export async function prepareLooks(stage: Stage, show: Show, progress: (done: number) => void) {
-  if (warm) return;
-  const { renderer, scene, camera, impacts, resolve, resolve: { pace }, shadows } = stage, previews: Figure[] = [], worn = newCoats.worn;
-  let carved = 0;
-  for (const _ of buildLooks()) { progress(.4 * Math.min(1, ++carved / 75)); await pace.breathe(); }
-  wearNewCoats(true);
-  try {
-    for (let form = 0; form < bestiary.length; form++) {
-      if (!hasHair(form)) continue;
-      const fig = new Figure(true, form);
-      previews.push(fig);
-      for (const _ of fig.growCoat()) await pace.breathe();
-      progress(.4 + .25 * (form + 1) / bestiary.length);
-      await pace.breathe();
-    }
-    const surfaces = previews.filter(({ form }) => isFolk(form)).flatMap(({ bones }) => creatureSurfaces(bones)), group = new Group().add(...previews.map(({ root }) => root));
-    await Promise.all([resolve.prepare(group, scene, camera), impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces)]);
-    progress(.72);
-    await inspectPrograms(stage);
-    await impacts.rehearse([...group.children], done => progress(.74 + .1 * done));
-    await shadows.rehearse(renderer, pace, done => progress(.84 + .04 * done));
-    group.clear();
-    await killAll(previews, stage, show, done => progress(.88 + .12 * done));
-    warm = true;
-  } finally { wearNewCoats(worn); }
-}
 // A level cut through the chest that nobody sees or hears.
 function cutDown(fig: Figure, store: CorpseStore) {
   const stage = new Scene().add(fig.root);

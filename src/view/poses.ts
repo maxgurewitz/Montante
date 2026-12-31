@@ -1,9 +1,10 @@
 import { MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import type { Figure } from "../figures";
 import { heroJoints } from "../humanFit";
+import { droppedBlade } from "../playerKnockdown";
 import { copyRow, group, table } from "../rules/columns";
 import type { Entity } from "../rules/ecs";
-import { Facing, Position, Stance } from "../rules/schema";
+import { Facing, Knocked, Position, Stance } from "../rules/schema";
 import { poseSize, readPose, type Bones } from "../skeleton";
 import { type HeroRig, type Stance as OneStance, stance, takeStance } from "../swordsmanPose";
 
@@ -181,11 +182,22 @@ function blendGrip(a: OneStance, b: OneStance, t: number, out: OneStance) {
   out.armStep[0] = b.armStep[0];
 }
 const facing = new Quaternion();
+interface Dropped { lies: boolean; at: Vector3; turn: Quaternion }
+const dropped = (): Dropped => ({ lies: false, at: new Vector3(), turn: new Quaternion() });
 export class StanceTrack extends JointTrack {
   private last = oneStance();
   private stance = oneStance();
+  // The sword of the dying lies in the grass, though it is still a joint of the
+  // hand. As their arm is dragged away, a pose halfway between two turns of the
+  // hand would throw it about, so it moves by itself.
+  private lastBlade = dropped();
+  private blade = dropped();
   constructor() { super(1 + heroJoints); }
-  protected swap() { [this.last, this.stance] = [this.stance, this.last]; }
+  forget() { super.forget(); this.lastBlade.lies = this.blade.lies = false; }
+  protected swap() {
+    [this.last, this.stance] = [this.stance, this.last];
+    [this.lastBlade, this.blade] = [this.blade, this.lastBlade];
+  }
   protected start() { copyRow(this.last, 0, this.stance, 0); }
 
   take(f: Entity) {
@@ -193,6 +205,9 @@ export class StanceTrack extends JointTrack {
     this.write(0, Position.at(f), facing.setFromAxisAngle(up, Facing.yaw[f]));
     for (let i = 0; i < heroJoints; i++) this.write(i + 1, joints.at.at(f * heroJoints + i), joints.turn.at(f * heroJoints + i));
     copyRow(this.stance, 0, Stance, f);
+    const { blade } = this;
+    blade.lies = Knocked.has(f) && !!Knocked.fatal[f];
+    if (blade.lies) droppedBlade(Knocked, f, blade.at, blade.turn);
     this.taken();
   }
   // Where they stand and which way they face, whoever poses the rest.
@@ -211,6 +226,20 @@ export class StanceTrack extends JointTrack {
     else blendGrip(last, last, 0, shown);
     takeStance(hero);
     fit?.(hero);
+    this.layBlade(figure.root, hero, t);
     figure.wear();
+  }
+  private layBlade(standing: Object3D, { root, weapon }: HeroRig, t: number) {
+    const { lastBlade: a, blade: b, moved } = this;
+    // In the tick in which it slips from the hand, it still moves with that.
+    if (!a.lies || moved && !b.lies) return;
+    at.copy(a.at);
+    turn.copy(a.turn);
+    if (moved) { at.lerp(b.at, t); turn.slerp(b.turn, t); }
+    // Only the figure stands where the fighter does. The root of its rig does not.
+    const hand = weapon.parent!;
+    weapon.position.copy(hand.worldToLocal(root.localToWorld(standing.worldToLocal(at))));
+    turn.premultiply(standing.getWorldQuaternion(q).invert()).premultiply(root.getWorldQuaternion(q));
+    weapon.quaternion.copy(hand.getWorldQuaternion(q).invert()).multiply(turn);
   }
 }

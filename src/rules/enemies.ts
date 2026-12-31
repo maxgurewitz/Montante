@@ -1,5 +1,5 @@
 import { Frustum, MathUtils, Matrix4, Sphere, type Triangle, Vector2, Vector3 } from "three";
-import { bestiary, hitsBySize, isFolk, jackalForm, monkeyForm, waveSpawnSlot } from "../bestiary";
+import { bestiary, heirOf, hitsBySize, isFolk, jackalForm, monkeyForm, ramForm, waveSpawnSlot } from "../bestiary";
 import type { BeastRig } from "../beastPose";
 import type { Blow } from "../sever";
 import { enemyDamageScale, enemyPaceBonus } from "../waves";
@@ -99,7 +99,7 @@ const sizeOf = (e: Entity) => bestiary[Enemy.form[e]].size;
 
 export function spawnEnemy(): boolean {
   const scene = fixture(), dice = () => roll(arena), drill = Wave.number[arena] === scene.wave ? scene.drill : undefined;
-  const foe = scene.picks ? Study.foe.of(arena) : undefined, only = foe && !isBoss(foe) ? bestiary.findIndex(({ species }) => species === foe) : drill;
+  const foe = scene.picks ? Study.foe.of(arena) : undefined, only = foe && !isBoss(foe) ? formOf(foe) : drill;
   const { forms } = SpawnBag, first = arena * forms.room, bag = [...forms.form.subarray(first, first + forms.count[arena])];
   const keepBag = () => { forms.count[arena] = 0; for (const form of bag) push(forms, arena, { form }); };
   const slot = only === undefined ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
@@ -171,7 +171,7 @@ export function spawnPistolRanks() {
     end.set(from.x - 10 * Math.sin(candidate), from.y, from.z - 10 * Math.cos(candidate));
     if (wood.projectileContact(from, end, .55) > 1) { yaw = candidate; break; }
   }
-  for (const [i, form] of [monkeyForm, 2, 0].entries()) {
+  for (const [i, form] of [monkeyForm, ramForm, 0].map(heirOf).entries()) {
     const distance = 5 + i * 2.2;
     addEnemy(form, at.x - distance * Math.sin(yaw), at.z - distance * Math.cos(yaw));
   }
@@ -183,10 +183,10 @@ export function spawnPistolRanks() {
 // from the front, the side and behind. Of one too large to come in company there
 // is one.
 export function spawnFurred() {
-  const at = Position.at(fighterAt(0)), folk = !!Study.folk[arena];
+  const at = Position.at(fighterAt(0));
   const asked = [...furred, ...redrawn].find(kind => kind === Study.foe.of(arena));
-  const kind = asked && bestiary[formOf(asked, folk)], most = kind && isFolk(formOf(asked, folk)) && "liveLimit" in kind ? Math.min(3, kind.liveLimit) : 3;
-  const cast: readonly Foe[] = asked ? Array<Foe>(most).fill(asked) : folk ? redrawn : furred, middle = (cast.length - 1) / 2;
+  const kind = asked && bestiary[formOf(asked)], most = kind && isFolk(formOf(asked)) && "liveLimit" in kind ? Math.min(3, kind.liveLimit) : 3;
+  const cast: readonly Foe[] = asked ? Array<Foe>(most).fill(asked) : redrawn, middle = (cast.length - 1) / 2;
   const away = asked ? 5.2 : 6.4, from = at.clone().setY(1);
   const spot = (yaw: number, i: number) => {
     const bearing = yaw - (i - middle) * (asked ? .40 : .30);
@@ -196,7 +196,7 @@ export function spawnFurred() {
   const ahead = viewOf(0).yaw, clear = [0, .4, -.4, .8, -.8, 1.3, -1.3, 2, -2, Math.PI].find(turn =>
     cast.every((_, i) => wood.projectileContact(from, spot(ahead + turn, i), .8) > 1)) ?? 0;
   return cast.filter((kind, i) => {
-    const side = i - middle, { x, z } = spot(ahead + clear, i), e = addEnemy(formOf(kind, folk), x, z);
+    const side = i - middle, { x, z } = spot(ahead + clear, i), e = addEnemy(formOf(kind), x, z);
     if (e) Facing.yaw[e] += asked ? [.35, Math.PI / 2, Math.PI - .35][i] : .55 * Math.sign(side);
     return e;
   }).length;
