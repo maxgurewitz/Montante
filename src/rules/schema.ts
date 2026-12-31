@@ -171,6 +171,9 @@ export const Gait = component("Gait", group({
   knockedAt: num(-Infinity), knockWay: num(1), knockOut: num(),
   // When the hand last slipped because the aim was unsteady, and how far off it is.
   slippedAt: num(-Infinity), slip: num(),
+  // How far that arm has come on its half circle from the front, round and behind
+  // him, to the pistol.
+  sweep: num(),
   // Bent back by two small hands on the forehead.
   pushed: num(),
   special: maybeName("slam", "backSlam"), wheelGuard: flag(), limited: flag(),
