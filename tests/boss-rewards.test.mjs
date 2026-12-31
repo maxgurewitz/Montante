@@ -627,6 +627,8 @@ test("the canopy spotlight switches at full extension and covers the reward slot
   const owned=new Set(),stage=new LiftStage(owned,new Vector3(-11,0,22),2.17,material,()=>{},undefined,lampUniforms);
   t.after(()=>{stage.dispose();material.dispose()});
   const {root,light}=stage.lamp;
+  // Another number of lights would build every shader again.
+  stage.root.traverse(part=>assert.ok(!part.isLight));
   stage.update(2.50);
   assert.equal(light.intensity,0);
   assert.equal(lampUniforms.lampSource.value.w,0);

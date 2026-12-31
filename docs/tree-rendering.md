@@ -1,6 +1,6 @@
 # Better trees: research and proposal
 
-How games draw trees with thousands of leaves cheaply, and what Montante should do about its oaks. This is a proposal. Nothing in it is built.
+How games draw trees with thousands of leaves cheaply, and what Montante should do about its oaks. The proposal is on trial in the fixture **New oaks** (`src/crown.ts`). The game itself still has the old ones.
 
 Researched December 2026.
 
@@ -178,7 +178,19 @@ Our oaks are golden in summer too, over green grass. Should they turn green in s
 | **The bake is coarse.** It stores only 16 steps per value. | Smooth it over each clump, or bake it finer. That adds some kilobytes. |
 | **Less gain than hoped.** Trees may not be what slows a phone. | Measure before step 2, and stop after step 1 if so. |
 
-## 5. Order of work
+## 5. What the trial does
+
+All three steps are in the fixture, with a switch between old and new oaks. Where it went beyond or away from the proposal:
+
+- **The branches are new as well.** 28 clumps are set out over a wide dome, and a bough grows to each from the unchanged trunk.
+- **The sun is followed through the crown** instead of baked. A coarse grid knows how thick the foliage is, and one oak at a time is lit anew when the sun has moved.
+- **Two leaf shapes.** Lobed ones within 11 metres of the camera, simpler ones beyond. A crown farther off has fewer, larger leaves.
+- **Oaks are green in summer**, gold to amber in autumn, and a third of them blossom in spring. Leaves and petals drift down and lie under the tree.
+- **Cost in a software renderer:** the oaks took 51 ms of a summer picture instead of 151, and 59 instead of 62 in winter. No phone has been measured.
+
+Still to do before it could replace the old oaks: draw it while loading, as `rendering-performance.md` asks, and measure it on a phone.
+
+## 6. Order of work
 
 1. **Fixture.** One oak up close, one at game distance, all four seasons, day and night, with a switch between old and new.
 2. **Measure on a phone.** With and without leaves, to learn what they really cost.

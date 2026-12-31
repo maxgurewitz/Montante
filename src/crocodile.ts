@@ -54,14 +54,28 @@ function trunk() {
 // Broad plates across the belly, small pebbles on the flanks.
 function scaly(out: Color, x: number, y: number, z: number, belly: number) {
   const grid = 30, u = x * grid + .5 * (Math.floor(y * grid) & 1), v = y * grid, w = z * grid, cell = max(abs(cos(PI * u)), abs(cos(PI * v)) * .9, abs(cos(PI * w)) * .7);
-  ink(out, 0x1c211a, .62 * (1 - belly) * step(cell, .84, .98));
-  ink(out, 0x5d6048, .55 * belly * step(cos(y * 2 * PI / .031), .55, .95));
+  ink(out, 0x65684a, .26 * (1 - belly) * (1 - step(cell, .45, .80)));
+  ink(out, 0x12150f, .70 * (1 - belly) * step(cell, .84, .98));
+  ink(out, 0x8a7f5c, .50 * belly * step(cos(y * 2 * PI / .031), .55, .95));
 }
-function tone(p: Vector3, out: Color, belly: number, back: number) {
+// It is all but black above and cream below, with a ragged edge between the two.
+// Broken dark bars hang from the back over the olive flanks. On the tail it is
+// the other way about: that is dark, with pale bars up its sides. `up` goes from
+// -1 under the belly to 1 along the spine, and `along` runs the length of it.
+function tone(p: Vector3, out: Color, up: number, along: number, tail = 0) {
+  const { x, y, z } = p, side = x > 0 ? 3.1 : 0, ragged = cloudy(x * 13 + side, y * 13, z * 13) - .5, soft = cloudy(x * 5 + side, y * 5 + 3, z * 5) - .5;
+  const edge = up + .50 * ragged + .34 * soft, cream = 1 - step(edge, -.46, -.26), back = step(edge, .22, .62);
   skinTone(out, folkSkin[crocForm], p);
-  ink(out, 0xb9b48c, .72 * belly); ink(out, 0x3c4a3c, .55 * back);
-  ink(out, 0x2e3a31, .55 * step(cloudy(p.x * 6, p.y * 9, p.z * 6 + 2), .55, .75) * (1 - belly));
-  scaly(out, p.x, p.y, p.z, belly);
+  ink(out, 0x5b5f3f, .80 * (1 - back) * (1 - .55 * tail));
+  // No two bars are as wide, and some stop halfway.
+  const wave = cos((along + .034 * soft + .012 * sin(along * 31 + side)) * 2 * PI / .150), broken = step(cloudy(x * 8 + side, y * 8 + 1, z * 8 + 5), .30, .52);
+  ink(out, 0x191c12, .86 * (1 - tail) * step(wave, .05, .55) * broken * step(edge, -.42, -.10));
+  ink(out, 0x1b1e14, .90 * back);
+  // A few paler scales are left on the back, or it would be one black shape.
+  ink(out, 0x595c3e, .42 * back * step(cloudy(x * 21, y * 21 + 9, z * 21), .62, .82));
+  ink(out, 0xb6b27c, .92 * cream);
+  ink(out, 0xa39970, .74 * tail * step(wave + .9 * soft + .5 * ragged, .42, .86) * (.10 + .90 * broken) * step(up + .35 * ragged, -.55, -.25) * (1 - step(up + .45 * ragged, .30, .62)));
+  scaly(out, x, y, z, cream);
 }
 // Horned plates in a double row that runs together towards the tail.
 function crest(rows: { x: number; y: number; z: number; tall: number }[], along: 1 | 2): Splat[] {
@@ -77,14 +91,13 @@ function crest(rows: { x: number; y: number; z: number; tall: number }[], along:
   }
   return skinClay(clay, { from: a, to: b, grain: .0068, rough: .42, paint: (p, _n, _s, out) => {
     let h = 0; for (const r of rows) { const d = Math.hypot(p.x - r.x, along === 1 ? p.y - r.y : p.z - r.z); if (d < r.tall) h = max(h, along === 1 ? (p.z - r.z) / r.tall : (p.y - r.y) / r.tall); }
-    out.set(0x465244); ink(out, 0x9a9a78, .75 * step(h, .35, 1)); ink(out, 0x1f2620, .5 * (1 - step(h, -.05, .2)));
+    out.set(0x23261a); ink(out, 0xc2b88e, .92 * step(h, .30, .85)); ink(out, 0x12150f, .5 * (1 - step(h, -.05, .2)));
   } });
 }
 function piece(from: number, to: number, origin: V3, neck = false): Splat[] {
   const clay = trunk(), splats = skinClay(clay, { from: [-.36, from, -.34], to: [.36, to, .32], grain: .0115, paint: (p, n, _s, out) => {
-    const belly = step(-n.z, .30, .72) * step(-p.z, -.01, .04), back = step(n.z, .1, .7);
-    tone(p, out, belly, back);
-    ink(out, 0x5f6048, .60 * belly * (1 - step(p.y, .06, .30)));
+    const round = (p.z - lean(p.y)) / Math.hypot(p.x, p.z - lean(p.y), .02);
+    tone(p, out, .6 * round + .4 * n.z, p.y);
     const m = step(p.y, .12, .22) * (1 - step(p.y, .77, .85)), c = cos((p.y + .30 * abs(p.x) * (p.z < 0 ? 1 : -.6)) * 2 * PI / .062);
     ink(out, 0xb2b592, .05 * m * step(c, .3, 1) * step(abs(n.x), .3, .8)); ink(out, 0x2f3a30, .05 * m * step(-c, .3, 1) * step(abs(n.x), .3, .8));
   } });
@@ -108,7 +121,7 @@ function tailPiece(index: number): Splat[] {
     // Four thick bundles run along it, with a groove between each two, and the
     // muscles in them lie in chevrons.
     .raise((x, y, z) => { const t = at(z), a = Math.atan2(y / h(t), x / w(t)), k = (1 - t) ** .8; return -.0230 * k * (1 - .65 * step(abs(sin(a)), .86, .97)) * cos(4 * a) + .0052 * k * cos((z + index * long) * 2 * PI / .078 + abs(abs(y) - h(t) * .5) * 26); });
-  const splats = skinClay(clay, { from: [-.23, -.25, -.05], to: [.23, .25, long + .05], grain: .0105, paint: (p, n, _s, out) => tone(p, out, step(-n.y, .3, .7), step(n.y, .1, .7)) });
+  const splats = skinClay(clay, { from: [-.23, -.25, -.05], to: [.23, .25, long + .05], grain: .0105, paint: (p, n, _s, out) => tone(p, out, .6 * p.y / Math.hypot(p.x, p.y, .02) + .4 * n.y, p.z + index * long, step(index + p.z / long, 0, 1.4)) });
   const rows = [];
   for (let k = 0; k < 5; k++) { const z = (k + .5) * long / 5, t = at(z), tall = (.066 - .036 * t); if (t > .96) continue; for (const x of t < .42 ? [-w(t) * .42, w(t) * .42] : [0]) rows.push({ x, y: h(t) * (t < .42 ? .84 : .94) - .012 * z / long - .005, z, tall }); }
   splats.push(...crest(rows, 2));
@@ -152,11 +165,12 @@ const crocHead = {
   throat: new Clay().add(rod([0, .092, -.08], [0, .092, -.30], .036, .017), .01).add(rod([0, .092, -.30], [0, .094, -.70], .015, .012), .01),
   face: { from: [-.13, .02, -.800] as V3, to: [.13, .37, -.035] as V3 },
   tint(p: Vector3, n: Vector3, _shade: number, out: Color) {
-    const { x, y, z } = p, ax = abs(x), belly = step(-n.y, .2, .7) * step(.10 - y, 0, .02);
-    tone(p, out, belly, .7 * step(n.y, .3, .8) * step(-z, .15, .3));
+    const { x, y, z } = p, ax = abs(x), lips = .094 + .016 * step(z, -.20, -.10);
+    // Cream from the lips down and along the edge of the upper jaw, and dark over the skull.
+    tone(p, out, max(clamp01((y - lips + .06) / .12) * 1.5 - .95 + .25 * n.y, clamp01((z - .02) / .10) * 1.6 - .5), z);
     // Paler over the face, as they are along the jaw.
     const face = (1 - step(ax, .070, .125)) * step(y, .12, .17) * (1 - step(y, .31, .37)) * step(-z, .02, .09) * (1 - step(-z, .20, .25));
-    ink(out, 0x7d7a58, .42 * face);
+    ink(out, 0x8a845c, .46 * face);
     // Thin sore skin is left close round the eyes, and nowhere else.
     ink(out, 0x8f6c56, .62 * (1 - step(Math.hypot((ax - .058) / .046, (y - .222) / .032), .55, 1.1)) * step(-z, .08, .12));
     ink(out, 0x23261c, .70 * bump(ax - .056, .036) * bump(y - .206, .016) * step(-z, .08, .11));
