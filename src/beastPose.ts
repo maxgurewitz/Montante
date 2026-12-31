@@ -469,7 +469,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     smooth(a, (releaseAt + contactAt) / 2, contactAt) *
     (1 - smooth(a, recoverAt, 0.95));
   rig.jaw!.rotation.x = -(
-    (bull ? .04 + .024 * breath : .095 + .045 * breath) +
+    (bull ? .04 + .024 * breath : monkey && rig.look !== form ? .024 + .020 * breath : .095 + .045 * breath) +
     0.14 * gait +
     0.66 * wind +
     0.3 * release -
@@ -690,7 +690,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
       *smooth(t,.61*stance,stance)*(1-smooth(swingT,0,.34)) : 0;
     const lift =
       Math.pow(Math.sin(Math.PI * (swingT + .13*lope*Math.sin(Math.PI*swingT))), 1.4) *
-      (0.16 + (goat ? 0.42 : reptile ? 0.2 : 0.34) * gait + .17*lope) *
+      (rig.look === crocForm ? .42 : 1) * (0.16 + (goat ? 0.42 : reptile ? 0.2 : 0.34) * gait + .17*lope) *
       stepBlend;
     const aim = new Vector3(
       sign *

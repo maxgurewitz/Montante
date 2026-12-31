@@ -180,7 +180,7 @@ vec3 personEye(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky){
   white=mix(white,vec3(.60,.12,.09),.42*smoothstep(.88,1.,vein)*smoothstep(.62,.9,radial));
   vec3 pigment=mix(iris,white,q.z<0.?1.:smoothstep(.95,1.04,r));
   // The upper lid lays its shadow across the top.
-  float shade=1.-.60*smoothstep(.10,.58,q.y);
+  float shade=1.-.72*smoothstep(-.05,.50,q.y);
   vec3 light=daylight.ambient*(.62+.30*sky)+daylight.direct*(.10+.34*max(0.,.35+.65*dot(n,key)));
   float glint=1.-smoothstep(.03,.075,length(q.xy-vec2(-.17,.19)));
   glint+=.25*(1.-smoothstep(.02,.06,length(q.xy-vec2(.15,-.17))));
@@ -196,7 +196,7 @@ uniform float folkPupil;
 // in the whites that only people show.
 vec3 folkEye(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky){
   vec3 q=normalize(sphere);
-  float radial=length(q.xy),r=radial/.64,a=atan(q.y,q.x+.00001);
+  float radial=length(q.xy),r=radial/(folkPupil==2.?.64:.86),a=atan(q.y,q.x+.00001);
   float fiber=.5+.5*sin(41.*a+3.*sin(9.*a)+5.*r),fine=.5+.5*sin(97.*a+4.*sin(7.*a));
   // Some have eyes like beads, dark from corner to corner.
   float bead=folkPupil==2.?1.:0., slot=folkPupil==1.?1.:0., slit=folkPupil==3.?1.:0.;
@@ -209,7 +209,7 @@ vec3 folkEye(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky){
   float vein=sin(a*15.+4.*sin(5.*a)+radial*17.);
   vec3 white=mix(vec3(.66,.60,.50),vec3(.46,.22,.17),smoothstep(.66,1.,radial));
   white=mix(white,vec3(.50,.10,.08),.42*smoothstep(.88,1.,vein)*smoothstep(.62,.9,radial));
-  white=mix(white,vec3(.010,.006,.005),folkPupil==2.?1.:.12);
+  white=mix(white,vec3(.010,.006,.005),folkPupil==2.?1.:.38);
   vec3 pigment=mix(iris,white,q.z<0.?1.:smoothstep(.95,1.04,r));
   float shade=1.-.60*smoothstep(.10,.58,q.y);
   vec3 light=daylight.ambient*(.62+.30*sky)+daylight.direct*(.10+.34*max(0.,.35+.65*dot(n,key)));
