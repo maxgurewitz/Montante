@@ -175,6 +175,8 @@ The cut from overhead, the stab and the turn about only take who is on their lin
 
 The Grafted point moves every one of these distances 0.85 m out. The steps stay as long.
 
+The crossing, the overhead cut, the turn and the stab each have a tempo (`tempos` in `src/wheelingStroke.ts`): the blade goes up quickly, nearly stops with the hips already open, and then comes all at once. The tempo leaves the length of the strike and the moment of contact alone.
+
 The wide answers come in a form for a high target and one for a low target. `src/rules/situation.ts` asks every boss the same questions, so a new one needs no strikes of its own. The wide strikes come from the composed rule of the montante, taken apart. The stab and the overhead cut have motion studies of their own in `tools/studies`, with plots in `docs/motion-studies`. [Open the fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=answers), or [the Chimera's](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera).
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).

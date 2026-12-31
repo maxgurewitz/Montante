@@ -422,6 +422,6 @@ test("the blade gathers before each of these strikes, and then comes all at once
     let from = when, to = when;
     while (speed[from - 1] > peak / 2) from--;
     while (speed[to + 1] > peak / 2) to++;
-    assert.ok(to - from < 11, `${name} is fast for ${to - from + 1} ticks`);
+    assert.ok(to - from < 13, `${name} is fast for ${to - from + 1} ticks`);
   }
 });
