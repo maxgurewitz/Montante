@@ -3,7 +3,7 @@ import { after, before, mock, test } from "node:test";
 import { Plane, Scene, Texture, TextureLoader, Triangle, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, isFolk, redrawn, Figure, DeathFX, CorpseStore, BeastHair, wearNewCoats, bestiary, furred, pickFight;
+let r, isFolk, Figure, DeathFX, CorpseStore, BeastHair, wearNewCoats, bestiary;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
@@ -11,10 +11,10 @@ before(async () => {
   ({ CorpseStore } = await r.load("/src/corpseStore.ts"));
   ({ BeastHair, wearNewCoats } = await r.load("/src/beastHair.ts"));
   ({ bestiary, isFolk } = await r.load("/src/bestiary.ts"));
-  ({ furred, redrawn } = await r.load("/src/rules/fixtures.ts"));
-  ({ pickFight } = await r.load("/src/rules/waves.ts"));
 });
 after(async () => { mock.restoreAll(); await r?.close?.(); });
+// The old animals have a coat as well. The game no longer brings them.
+const furred = ["monkey", "hyena", "wolf", "bull", "goat", "jackal"];
 const formOf = species => bestiary.findIndex(kind => kind.species === species);
 const hairOf = fig => fig.bones.flatMap(({ node }) => BeastHair.of(node.children[0]) ?? []);
 
@@ -92,34 +92,6 @@ test("hair parts around a wound on everyone that has any", () => {
     }
     fig.dispose();
   }
-});
-
-test("the study brings everyone with a coat, holds them still and lets them loose", () => {
-  const game = new r.Game().enter();
-  r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true } });
-  const step = n => { for (let i = 0; i < n; i++) { game.enter(); r.Health.left[r.fighterAt(0)] = 100; r.advance([{ ...r.idle(), acts: [] }]); } };
-  r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
-  const packed = () => r.living.enemies.list().map(e => bestiary[r.Enemy.form[e]].species), places = () => r.living.enemies.list().map(e => r.Position.at(e).toArray());
-  assert.deepEqual(packed(), redrawn.map(name => "folk-" + name));
-  const before = places();
-  step(240);
-  assert.deepEqual(places(), before);
-  pickFight("goat", 3);
-  assert.deepEqual(packed(), Array(3).fill("folk-goat"));
-  const stood = places();
-  r.Study.still[r.arena] = 0;
-  step(120);
-  assert.notDeepEqual(places(), stood);
-  for (const e of r.living.enemies.list()) r.destroy(e);
-  step(900);
-  assert.deepEqual(packed(), Array(3).fill("folk-goat"), "they come back");
-  pickFight("crocodile", 3);
-  assert.deepEqual(packed(), ["folk-crocodile"], "a large one comes alone");
-  pickFight("wolf", 3);
-  assert.deepEqual(packed(), Array(3).fill("folk-wolf"));
-  pickFight("bull", 3);
-  assert.deepEqual(packed(), Array(3).fill("bull"));
 });
 
 test("a head that is cut in two keeps an eye on either side, and the skin closes over every part", () => {

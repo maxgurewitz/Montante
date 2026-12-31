@@ -7,7 +7,7 @@ import { centipedeEntryDistance, centipedeFallen, centipedeLives, dismissCentipe
 import { chimeraEntryDistance, chimeraLives, dismissChimera, raiseChimera } from "./chimera";
 import { bringCyclops, cyclopsEntryDistance, cyclopsFalling, cyclopsLives, dismissCyclops, raiseCyclops } from "./cyclops";
 import { fx } from "./effects";
-import { spawnEnemy, spawnFurred, spawnPistolRanks } from "./enemies";
+import { spawnEnemy, spawnPistolRanks } from "./enemies";
 import { bossEntrance } from "./entrance";
 import { type FixtureId, fixtureOf, type Foe, isBoss } from "./fixtures";
 import { everyFighter, healthOf, isStanding, liftOf, mateOf, maxHealth } from "./fighter";
@@ -82,11 +82,6 @@ export function nextWave(staged = false, lead = 0) {
   if (scene.id === "wheellock") {
     Wave.size[arena] = 3;
     if (!staged) spawnPistolRanks();
-    return;
-  }
-  if (scene.hair) {
-    Wave.queued[arena] = 0;
-    Wave.size[arena] = spawnFurred();
     return;
   }
   const drilling = first && scene.drill !== undefined;

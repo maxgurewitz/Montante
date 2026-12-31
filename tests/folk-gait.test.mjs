@@ -3,12 +3,11 @@ import { after, before, mock, test } from "node:test";
 import { Quaternion, Texture, TextureLoader, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, bestiary, redrawn, pickFight, bodyOf, isPosed;
+let r, bestiary, pickFight, bodyOf, isPosed;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
   ({ bestiary } = await r.load("/src/bestiary.ts"));
-  ({ redrawn } = await r.load("/src/rules/fixtures.ts"));
   ({ pickFight } = await r.load("/src/rules/waves.ts"));
   ({ bodyOf, isPosed } = await r.load("/src/rules/bodies.ts"));
 });
@@ -18,10 +17,9 @@ after(async () => { mock.restoreAll(); await r?.close?.(); });
 function watch(species, seconds = 24) {
   const game = new r.Game().enter(), hz = 60, still = { ...r.idle(), acts: [] };
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true } });
+  r.layRun({ seed: 5, players: 1, fixture: "answers" });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   pickFight(species, 3);
-  r.Study.still[r.arena] = 0;
   const f = r.fighterAt(0), last = new Map(), jolts = [], slides = [], seen = { ticks: 0, aloft: 0, attacks: 0, blows: new Set(), hits: new Set(), run: 0, hands: 0 };
   for (let k = 0; k < seconds * hz; k++) {
     game.enter();
@@ -55,7 +53,6 @@ function watch(species, seconds = 24) {
 }
 
 for (const species of ["crocodile", "goat", "wolf", "hyena", "monkey"]) test(`the ${species} with a person's body walks on feet that stay where they stand`, () => {
-  assert.ok(redrawn.includes(species));
   // There is only one of the crocodile, so it takes longer to see all it does.
   const seen = watch(species, species === "crocodile" ? 120 : 24);
   if (process.env.GAIT) console.log(species, JSON.stringify(seen));
