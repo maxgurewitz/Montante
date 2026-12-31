@@ -56,7 +56,8 @@ function watch(species, seconds = 24) {
 
 for (const species of ["crocodile", "goat", "wolf", "hyena", "monkey"]) test(`the ${species} with a person's body walks on feet that stay where they stand`, () => {
   assert.ok(redrawn.includes(species));
-  const seen = watch(species);
+  // There is only one of the crocodile, so it takes longer to see all it does.
+  const seen = watch(species, species === "crocodile" ? 120 : 24);
   if (process.env.GAIT) console.log(species, JSON.stringify(seen));
   assert.ok(seen.ticks > 300 && seen.attacks > 60, `${species} hardly moved: ${JSON.stringify(seen)}`);
   if (species === "crocodile") {

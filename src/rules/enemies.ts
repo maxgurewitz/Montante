@@ -1,5 +1,5 @@
 import { Frustum, MathUtils, Matrix4, Sphere, type Triangle, Vector2, Vector3 } from "three";
-import { bestiary, hitsBySize, jackalForm, monkeyForm, waveSpawnSlot } from "../bestiary";
+import { bestiary, hitsBySize, isFolk, jackalForm, monkeyForm, waveSpawnSlot } from "../bestiary";
 import type { BeastRig } from "../beastPose";
 import type { Blow } from "../sever";
 import { enemyDamageScale, enemyPaceBonus } from "../waves";
@@ -180,11 +180,13 @@ export function spawnPistolRanks() {
 }
 
 // Everyone with a coat, in an arc around the fighter, or one kind of them seen
-// from the front, the side and behind.
+// from the front, the side and behind. Of one too large to come in company there
+// is one.
 export function spawnFurred() {
   const at = Position.at(fighterAt(0)), folk = !!Study.folk[arena];
   const asked = [...furred, ...redrawn].find(kind => kind === Study.foe.of(arena));
-  const cast: readonly Foe[] = asked ? [asked, asked, asked] : folk ? redrawn : furred, middle = (cast.length - 1) / 2;
+  const kind = asked && bestiary[formOf(asked, folk)], most = kind && isFolk(formOf(asked, folk)) && "liveLimit" in kind ? Math.min(3, kind.liveLimit) : 3;
+  const cast: readonly Foe[] = asked ? Array<Foe>(most).fill(asked) : folk ? redrawn : furred, middle = (cast.length - 1) / 2;
   const away = asked ? 5.2 : 6.4, from = at.clone().setY(1);
   const spot = (yaw: number, i: number) => {
     const bearing = yaw - (i - middle) * (asked ? .40 : .30);

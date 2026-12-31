@@ -99,7 +99,9 @@ test("the study brings everyone with a coat, holds them still and lets them loos
   pickFight(undefined, 3);
   assert.deepEqual(packed(), redrawn.map(name => "folk-" + name));
   pickFight("crocodile", 3);
-  assert.deepEqual(packed(), Array(3).fill("folk-crocodile"));
+  assert.deepEqual(packed(), ["folk-crocodile"], "a large one comes alone");
+  pickFight("wolf", 3);
+  assert.deepEqual(packed(), Array(3).fill("folk-wolf"));
 });
 
 test("a head that is cut in two keeps an eye on either side, and the skin closes over every part", () => {
