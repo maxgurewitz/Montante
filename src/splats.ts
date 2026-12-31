@@ -1,3 +1,4 @@
+import { frontShader, frontUniforms } from "./fighterFront";
 import { baked } from "./baked";
 import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
@@ -179,6 +180,10 @@ flat varying vec3 bend, cutEdge;
 attribute vec3 pigment;
 attribute vec2 finish;
 uniform vec3 brazierCenters[4];
+#ifdef FIGHTER_BLOOD
+uniform vec4 bloodMarks[8];
+flat varying int bloodNear; // a bit for each mark that reaches this splat
+#endif
 
 varying vec3 localPlane;
 varying vec3 localRay;
@@ -864,6 +869,18 @@ void main() {
   #ifdef TREE_BOTANY
     splatRadii = size;
   #endif
+  #ifdef FIGHTER_BLOOD
+    bloodNear = 0;
+    float bloodReach = 1.12*max(radii.x,max(radii.y,radii.z));
+    for (int i=0; i<8; i++) {
+      vec4 mark = bloodMarks[i];
+      vec3 apart = center-mark.xyz;
+      #ifdef BLADE_BLOOD
+        apart *= vec3(1.,.45,.58);
+      #endif
+      if (mark.w != 0. && length(apart) < 1.45*abs(mark.w)+bloodReach) bloodNear |= 1<<i;
+    }
+  #endif
   splatRotation = rotation;
   #ifdef CHIMERA_GAZE
     if(finish.x == -6.) splatRotation=posedRotation;
@@ -1209,8 +1226,10 @@ ${chimeraEyeShader}
 ${folkMaterial}
 ${killGrade}
 ${fighterInjuryShader}
+${frontShader}
 #ifdef FIGHTER_BLOOD
 uniform vec4 bloodMarks[8];
+flat varying int bloodNear;
 #endif
 #ifdef BLADE_BLOOD
 uniform float bladeBloodOpacity;
@@ -1282,6 +1301,9 @@ void main() {
   float surfaceOffset = sqrt(max(0., 1. - rr) / dd);
   float depth = centerDepth + closest - surfaceOffset;
   if (depth <= 0.) discard;
+  #if defined(BAKED_FIGHTER) && !defined(FRONT_ONLY)
+    if (behindFront(depth)) discard;
+  #endif
   #ifdef TREE_SIGHTLINE
     // Open a small sightline through foreground foliage around the fighter.
     vec3 viewerEye=(viewMatrix*vec4(treeViewer,1.)).xyz;
@@ -1366,6 +1388,12 @@ void main() {
   #ifdef CUT_SECTION
   if (dot(vec4(surface,1.),cutPlane)<0.) discard;
   #endif
+  #ifdef FRONT_ONLY
+    float frontZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
+    if (opacity < FRONT_SOLID || abs(frontZ) > 1.) discard;
+    gl_FragDepth = frontZ * .5 + .5;
+    gl_FragColor = vec4(1.);
+  #else
   // The same brush coordinates span adjacent splats within an articulated part.
   vec3 brush = vec3(surface.x*11. + surface.y*2.2, surface.y*8. - surface.z*1.8, surface.z*10. + surface.x*2.);
   float coarse = paintField(brush);
@@ -2289,9 +2317,9 @@ void main() {
     float stain=0.;
     bool tealMark=false;
     float stainTint=1.;
-    for(int i=0;i<8;i++){
+    if(bloodNear!=0)for(int i=0;i<8;i++){
+      if((bloodNear>>i&1)==0)continue;
       vec4 mark=bloodMarks[i];
-      if(mark.w==0.)continue;
       vec3 offset=surface-mark.xyz;
       #ifdef BLADE_BLOOD
         offset*=vec3(1.,.45,.58);
@@ -2507,6 +2535,7 @@ void main() {
   gl_FragColor = vec4(lit, opacity);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  #endif
 }
 `;
 
@@ -2814,6 +2843,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
       ...(beast ? { ...beastTextures(), coatPass: { value: 0 }, paintedLocks: { value: 1 } } : {}),
       ...(geometry.hasAttribute("plateBend") && {steelFinish:plateFinishSampler()}),
       killFrame: killFlash.frame, killPulse: unaccented,
+      ...frontUniforms(),
       brazierCenters: { value: brazierCenters },
     },
   });

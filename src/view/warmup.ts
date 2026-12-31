@@ -59,6 +59,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // The Feather cloak hangs nowhere while he wears the other one.
   const actors = [mine.figure.cloak!.surface, lion.root, elder.root, giant.root, bear.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
   programs.push(resolve.prepare(scene, scene, camera), resolve.prepare(group, scene, camera),
+    resolve.prepareFront([mine.figure.root, mine.figure.cloak!.surface], camera),
     impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
     shadows.prepareCreatures(renderer, mine.kit.hound ? [mine.kit.hound.model.mesh] : [], false));
   let prepared = 0;
@@ -70,6 +71,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   group.remove(...actors);
   const inspect = () => inspectPrograms(stage);
   await inspect();
+  resolve.rehearseFront(camera);
   // Bring the buffers of every surface along, near and far.
   const bodies = [...new Set(surfaces.map(({ geometry }) => geometry))].map(geometry => {
     const { material } = surfaces.find(surface => surface.geometry === geometry)!;
