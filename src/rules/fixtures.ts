@@ -25,6 +25,8 @@ export interface Fixture {
   hair?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
+  // A study of the new oaks, through the same seasons.
+  oaks?: true;
   // There it is only for the music, of the seasons or of the bosses.
   music?: "seasons" | "bosses";
   stand?: readonly [x: number, z: number];
@@ -36,6 +38,7 @@ export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
+  { id: "oaks", label: "New oaks", wave: 2, repeats: true, seasons: true, oaks: true, ponds: true },
   { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },
   { id: "boss-music", label: "Music of the bosses", wave: 5, seasons: true, music: "bosses", picks: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },

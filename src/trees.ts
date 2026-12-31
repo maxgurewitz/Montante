@@ -1,26 +1,36 @@
 import { bakedBytes, treeSeeds } from "./lightingBake";
 import { referenceSeed } from "./worldSeed";
 import * as T from "three";
+import { winter } from "./season";
 import type { Blow } from "./sever";
 import { CanopyMotion, FallingLeaves, numberLeaves } from "./treeCanopy";
 import { breakTrunk, endGrain, poseFallenTree, stumpSection, WoodChips, type Fracture, type Gouge } from "./treeBreak";
 import { dressTree } from "./treeSurface";
 import { baked } from "./baked";
 import { pickSplats, splatGeometry, splatMesh, type Splat } from "./splats";
+import { Canopy, foliage, freshFallingLeaves, growCrown, leanInWind, Litter, tellTime, type Foliage, type Sprig } from "./crown";
 import { Oak, seeded, slideOffTrunks, treeSpacing, trunkFlight, trunkImpact, trunkRings, trunkStem } from "./trunk";
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const up=v(0,1,0), tau=Math.PI*2;
 const polar=(a:number,r:number,y:number)=>v(Math.cos(a)*r,y,Math.sin(a)*r);
 
-export function growTree(seed:number, viewer:T.Vector3) {
-  const shape=baked("oak/"+seed,()=>treeShape(seed)), {material}=splatMesh(shape.geometry);
+export function growTree(seed:number, viewer:T.Vector3) { return dressed(baked("oak/"+seed,()=>treeShape(seed)),viewer); }
+// The same trunk under a new crown, whose leaves are drawn apart from the wood.
+function growGrandTree(seed:number, viewer:T.Vector3) {
+  const sprigs:Sprig[]=[], tree=dressed(treeShape(seed,sprigs),viewer), leaves=foliage(sprigs,tree.geometry);
+  tree.geometry.setAttribute("skyTransfer",leaves.transfer);
+  tree.material.defines.TREE_TRANSFER=1;
+  return {...tree,leafCount:sprigs.length,foliage:leaves};
+}
+function dressed(shape:ReturnType<typeof treeShape>, viewer:T.Vector3) {
+  const {material}=splatMesh(shape.geometry);
   dressTree(material);
   material.defines.TREE_SIGHTLINE=1;
   material.uniforms.treeViewer={value:viewer};
   return {...shape,material};
 }
-function treeShape(seed:number) {
+function treeShape(seed:number, sprigs?:Sprig[]) {
   const rand=seeded(seed), between=(lo:number,hi:number)=>lo+(hi-lo)*rand();
   const wood:Splat[]=[], leaves:Splat[]=[], shadow:Splat[]=[];
   const bark=new T.Color(0x726358), silver=new T.Color(0x8a8071), moss=new T.Color(0x6d7057);
@@ -136,7 +146,8 @@ function treeShape(seed:number) {
   const bough=limb([crotch,crotch.clone().add(v(-.38,.44,.18)),crotch.clone().add(v(-1.05,.69,.43)),
     crotch.clone().add(v(-1.73,.80,.56)),crotch.clone().add(v(-2.17,1.36,.52))],.171,.026);
   const scaffolds=[spine,leader,bough];
-  for(let i=0;i<15;i++){
+  if(sprigs)sprigs.push(...growCrown({rand,wood,shadow,scaffolds,limb,stick}));
+  else for(let i=0;i<15;i++){
     const parent=scaffolds[i%3], tier=Math.floor(i/3)/5;
     const f=(i%3===0?.45:.22)+tier*(i%3===0?.58:.81);
     const start=parent.getPointAt(f);
@@ -162,6 +173,16 @@ function treeShape(seed:number) {
   }
   const snag=spine.getPointAt(.22);
   limb([snag,snag.clone().add(v(-.29,.12,.14)),snag.clone().add(v(-.54,.36,.18))],.114,.035);
+  // The finest twigs come last, in no order. A full crown hides most of them.
+  let twigs=0;
+  if(sprigs){
+    const fine=wood.filter(part=>part.s[0]<.012 && !barkUV.has(part));
+    const kept=new Set(fine);
+    for(let i=fine.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[fine[i],fine[j]]=[fine[j],fine[i]];}
+    const rest=wood.filter(part=>!kept.has(part));
+    wood.splice(0,wood.length,...rest,...fine);
+    twigs=fine.length;
+  }
   const geometry=splatGeometry([...wood,...numberLeaves(leaves,rand)]);
   const surface=new Float32Array(4*(wood.length+leaves.length));
   wood.forEach((patch,i)=>{ const uv=barkUV.get(patch); if(uv) surface.set(uv,4*i); });
@@ -170,17 +191,19 @@ function treeShape(seed:number) {
   const order=new Float32Array(wood.length+leaves.length);
   for(let i=0;i<leaves.length;i++)order[wood.length+i]=i+1;
   geometry.setAttribute("leafOrder",new T.InstancedBufferAttribute(order,1));
-  return {geometry,shadow:splatGeometry(shadow), rings:trunkRings(spine), leafStart:wood.length, leafCount:leaves.length};
+  return {geometry,shadow:splatGeometry(shadow), rings:trunkRings(spine), leafStart:wood.length, leafCount:leaves.length, twigs};
 }
 
 export const struckTreeDefines = { TREE_FLEX:1, TREE_SHED:1, TREE_GOUGES:1, CUT_SECTION:1 };
 export const endGrainDefines = { TREE_SIGHTLINE:1, TREE_FLEX:1 };
 
-type Model = ReturnType<typeof growTree>;
+type Model = ReturnType<typeof growTree> & { foliage?: Foliage; twigs?: number };
 type Timber = { mesh: T.Mesh; shadow: T.BufferGeometry };
 export type TreeSlot = Timber & {
   key: string; oak?: Oak; model: Model; top?: Timber; placement: T.Matrix4; canopy: CanopyMotion;
   release?: () => void; cut?: Fracture; settled: boolean;
+  // The new crown, and what has come down from it.
+  leaves?: Canopy; litter?: Litter;
   // What the mesh shows now, to compare with what the game says.
   scars: number; damage: number; lastCut: T.Vector3; felledAt: number;
 };
@@ -198,7 +221,9 @@ const keyOf=(column:number,row:number)=>column+","+row;
 export class TreeField {
   readonly slots:TreeSlot[]=[];
   private readonly viewer=v();
-  private readonly models;
+  private models:Model[];
+  private readonly plain:Model[];
+  private grand?:Model[];
   private readonly oaks = new Map<string, Oak>();
   // Leaves that a tree has lost don't grow back when it comes into view again.
   private readonly shed = new Map<string, number>();
@@ -209,8 +234,8 @@ export class TreeField {
   private seed = referenceSeed;
   private varied = false;
   drySite?: (position:T.Vector3)=>void;
-  constructor(private readonly scene:T.Scene,floor:number){
-    this.models=treeSeeds.map(seed=>{
+  constructor(private readonly scene:T.Scene,private readonly floor:number){
+    this.models=this.plain=treeSeeds.map(seed=>{
       const model=growTree(seed,this.viewer);
       const exposure=bakedBytes("oak-"+seed,model.geometry.getAttribute("center").count*4);
       model.geometry.setAttribute("skyTransfer",new T.InstancedBufferAttribute(exposure,4,true));
@@ -227,6 +252,46 @@ export class TreeField {
       scene.add(mesh);
       this.slots.push({mesh,model,shadow:model.shadow,key:"",placement:new T.Matrix4(),canopy:new CanopyMotion(),settled:false,
         scars:0,damage:0,lastCut:v(),felledAt:NaN});
+    }
+  }
+
+  // Change every oak for one of the new kind, or back again.
+  renew(grand:boolean) {
+    if(grand===(this.models!==this.plain))return;
+    if(grand && !this.grand){
+      this.grand=treeSeeds.map(seed=>growGrandTree(seed,this.viewer));
+      this.freshLeaves=freshFallingLeaves(this.leaves.mesh.geometry as T.InstancedBufferGeometry);
+      this.scene.add(this.freshLeaves);
+    }
+    this.models=grand ? this.grand! : this.plain;
+    this.leaves.reset();
+    this.leaves.fresh=grand ? this.freshLeaves : undefined;
+    this.freshLeaves!.visible=false;
+    for(const slot of this.slots){
+      if(slot.oak)slot.model=this.models[slot.oak.model];
+      this.heal(slot);
+      if(grand)continue;
+      slot.leaves?.dispose();slot.litter?.dispose();slot.leaves=slot.litter=undefined;
+      slot.canopy.reset(slot.canopy.released.value);
+    }
+  }
+  private freshLeaves?:T.Mesh<T.InstancedBufferGeometry>;
+  // The wind, the sun in the crowns, and how full they are at this distance.
+  breathe(clock:number,camera:T.Vector3) {
+    if(this.models===this.plain)return;
+    tellTime(clock);
+    const full=!winter.cover.value;
+    for(const {geometry,leafStart,twigs} of this.models)geometry.instanceCount=leafStart-(full ? Math.round(.62*(twigs ?? 0)) : 0);
+    let lit=false;
+    for(const slot of this.slots){
+      const {oak,canopy,leaves}=slot;
+      if(!oak || !leaves)continue;
+      if(slot.top)canopy.wind.set(0,0,0,0);
+      else leanInWind(canopy.wind,oak.x,oak.z,oak.turn,clock);
+      if(!canopy.active)canopy.flex.value.copy(canopy.wind);
+      leaves.thin(Math.hypot(oak.x-camera.x,camera.y-4,oak.z-camera.z));
+      // One crown at a time is enough. The sun is in no hurry.
+      if(!lit)lit=leaves.light();
     }
   }
 
@@ -271,6 +336,19 @@ export class TreeField {
     slot.scars=slot.damage=0; slot.felledAt=NaN;
     mesh.geometry=model.geometry; mesh.material=model.material; slot.shadow=model.shadow;
     mesh.matrix.copy(slot.placement); mesh.matrixWorldNeedsUpdate=true;
+    if(model.foliage && slot.oak){
+      slot.leaves??=new Canopy(slot.canopy.flex,slot.canopy.released,this.viewer);
+      if(!slot.litter)this.scene.add((slot.litter=new Litter(this.floor)).mesh);
+      slot.leaves.wear(model.foliage);
+      slot.leaves.cutAt();
+      mesh.add(slot.leaves.mesh);
+      slot.leaves.light();
+      slot.litter.mesh.matrix.copy(slot.placement);
+      slot.litter.mesh.matrixWorldNeedsUpdate=true;
+      slot.litter.mesh.material.uniforms.standing.value=1;
+      // The wind is always in it.
+      this.flexible(slot);
+    }
     if(this.shed.get(slot.key))this.flexible(slot);
   }
 
@@ -358,6 +436,11 @@ export class TreeField {
     const crown=new T.Mesh(model.geometry,upper);
     crown.name="Fallen crown"; crown.matrixAutoUpdate=false; this.scene.add(crown);
     slot.top={mesh:crown,shadow:upperShadow};
+    if(slot.leaves){
+      crown.add(slot.leaves.mesh);
+      slot.leaves.cutAt(cut.plane);
+      slot.litter!.mesh.material.uniforms.standing.value=0;
+    }
     const end=endGrain(cut);
     const grain=model.material.clone();
     grain.defines={...endGrainDefines}; grain.uniforms.treeFlex=slot.canopy.flex;
@@ -389,7 +472,7 @@ export class TreeField {
       const {cut}=slot;
       if(cut && !slot.settled)this.poseFall(slot,cut);
       if(slot.canopy.active)slot.canopy.update(now,leaf=>{
-        const index=slot.model.leafStart+leaf, geom=slot.model.geometry;
+        const grown=slot.model.foliage, index=grown ? leaf : slot.model.leafStart+leaf, geom=grown?.source ?? slot.model.geometry;
         const onCrown=cut && cut.plane.distanceToPoint(v().fromBufferAttribute(geom.getAttribute("center"),index))>=0;
         const piece=onCrown ? slot.top!.mesh : slot.mesh;
         this.leaves.detach(geom,index,piece.matrix,slot.canopy);
