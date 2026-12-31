@@ -34,6 +34,10 @@ export interface FighterCues {
   rollPlant(who: Entity, foot: number, at: Vector3): void;
   down(who: Entity): void;
   revived(who: Entity): void;
+  // They are leaving their partner behind. Their fairy sets off, and then has
+  // her hands on them.
+  shooed(who: Entity): void;
+  shoved(who: Entity): void;
   rage(who: Entity, tier: 1 | 2 | 3, velocity: Vector2): void;
   // The blade met something: flesh, shell or bark.
   cut(who: Entity, blow: Blow, lethal: boolean, first: boolean): void;

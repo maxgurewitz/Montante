@@ -247,6 +247,8 @@ export interface RunPose {
   };
   armAim?: number;
   rage?: number;
+  // Pushed back by the forehead, from 0 to 1.
+  pushed?: number;
   phase: number;
   lean: number;
   bank: number;

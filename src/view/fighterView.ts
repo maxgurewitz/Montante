@@ -22,8 +22,9 @@ import { liftGuiding } from "../keeperVisit";
 import { blast, drawOf } from "../rules/arsenal";
 import type { Entity } from "../rules/ecs";
 import { gaitOf, healthOf, isHere, liftOf, maxHealth, owns } from "../rules/fighter";
-import { Away, Belongings, Bomb, BombBelt, BombCast, Downed, Drawing, flying, Gait, GiftWalk, Hound, Knocked, Leaping, Lift, Position, Refill, Runner, type Seat,
+import { Away, Belongings, Bomb, BombBelt, BombCast, Downed, Drawing, flying, Gait, GiftWalk, Hound, Knocked, Leaping, Lift, Position, Refill, Runner, type Seat, Shoved,
   SlamWave as Wave, Staggered, Swinging, Sword, TurnPlant, Whirling } from "../rules/schema";
+import { heave, shoveArrival } from "../rules/tether";
 import { step as tickSeconds } from "../rules/time";
 import { wood } from "../rules/wood";
 import type { Blow } from "../sever";
@@ -58,6 +59,10 @@ const { clamp, damp, smoothstep, smootherstep } = T.MathUtils;
 // A slam from the ground hops.
 const rebounds = (f: Entity) => Swinging.has(f) && Swinging.rebound[f] === 1;
 const below = new T.Vector3(0, -1000, 0), stillness = new T.Vector2();
+// Where she puts her hands: on the forehead, clear of the arms and the sword.
+// And how far she comes in from the side where the sword isn't.
+const forehead = new T.Vector3(.018, .158, -.142), aslant = .3;
+const scolding = new T.Vector3(), turned = new T.Quaternion();
 
 // Everything on the screen that belongs to one fighter: their body and kit,
 // their fairy, and the wind, dust and blood that follow them.
@@ -75,6 +80,7 @@ export class FighterView {
   // Where they are on the screen now.
   readonly at = this.figure.root.position;
   readonly torso: T.Object3D;
+  private readonly head: T.Object3D;
   // Seconds since they woke from the grass, for the bend in the air around them.
   wokenFor = Infinity;
   readonly wokenAt = new T.Vector3();
@@ -98,6 +104,8 @@ export class FighterView {
   // How much of that is still seen in what they do next.
   private rising = 0;
   private petted = 0;
+  // How much longer the fairy has something to say to their face.
+  private scolds = 0;
   // In the picture, and in this run at all.
   private seen = false;
   present = false;
@@ -124,13 +132,14 @@ export class FighterView {
     dress(figure, this.livery);
     this.fairy = new Fairy(!!seat);
     this.torso = joint("spine");
+    this.head = joint("head");
     this.shoulders = [joint("arm-left"), joint("arm-right")];
     this.wakes = [this.wind, this.gale, this.sprint, this.bootWind];
     // The baked light of the land falls on the fighter as well.
     figure.root.traverse(part => {
       if (part instanceof T.Mesh && part.material instanceof T.ShaderMaterial && part.material.uniforms.weather) part.material.defines.BAKED_FIGHTER = 1;
     });
-    this.steam = new RageSteam(joint("head"));
+    this.steam = new RageSteam(this.head);
     this.healing = new FairyHealing(this.fairy, figure.root);
     const bind = (mesh: T.Mesh) => this.healing.bind(mesh);
     for (const { node } of figure.bones) bind(node.children[0] as T.Mesh);
@@ -155,7 +164,7 @@ export class FighterView {
     this.track.forget();
     this.houndTrack.forget();
     this.handover = undefined;
-    this.fondness = this.rising = 0;
+    this.fondness = this.rising = this.scolds = 0;
     this.at.copy(at);
     this.blood.reset();
     this.dirt.reset();
@@ -390,10 +399,35 @@ export class FighterView {
     this.healing.send(refill);
     // She waits over a fallen fighter and shines brighter as help arrives.
     fairy.glow = damp(fairy.glow, downed ? 1 + .35 * Downed.revival[f] : 1, 4, dt);
+    if (Shoved.has(f)) { this.pushBack(f, dt); return; }
+    // She has her say beside their face before she goes back to her rounds, and
+    // doesn't stand in the way if they walk on.
+    this.scolds = Math.max(0, this.scolds - dt);
+    if (this.scolds && !downed && !refill && !lift) {
+      this.head.localToWorld(this.mark.copy(forehead));
+      scolding.set(-.65 * Sword.side[f], .38, -.60).applyQuaternion(this.figure.root.getWorldQuaternion(turned)).add(this.mark);
+      fairy.update(dt, around, Runner.velocity.at(f), false, this.mark, scolding);
+      this.healing.show(0);
+      return;
+    }
     const watch = downed ? this.mark.copy(this.at).setY(1.05) : undefined;
     fairy.update(dt, around, Runner.velocity.at(f), healthOf(f) <= 0, lift?.itemMark, watch ?? lift?.fairyMark);
     // The glints pour from where her hand is now.
     this.healing.show(refill ? refillPhase(Refill, f) : 0);
+  }
+  // Off with them, back to where they belong.
+  private pushBack(f: Entity, dt: number) {
+    const age = Shoved.age[f], pushing = Math.max(0, age - shoveArrival), free = -Sword.side[f];
+    this.head.updateWorldMatrix(true, false);
+    this.mark.copy(forehead).x *= free;
+    this.head.localToWorld(this.mark);
+    this.fairy.push(dt, this.mark, this.at, Shoved.facing[f] - aslant * free, Math.min(1, age / shoveArrival), pushing ? heave(pushing) : 0);
+    if (pushing) this.scolds = 1.5;
+    this.healing.show(0);
+  }
+  shoved() {
+    this.stage.sound.bump(false, .16, this.at);
+    this.dirt.pawContact(this.at, "push", this.figure.root.rotation.y, 4);
   }
   // A new tick, the same one again, and what came of it.
   turn() { this.track.turn(); this.houndTrack.turn(); }

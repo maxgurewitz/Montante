@@ -162,6 +162,67 @@ test("a cleared wave leads to the next, saved on the way", () => {
 
 const alone = () => { for (const e of [...r.living.enemies]) r.destroy(e); r.Wave.queued[r.arena] = 0; r.Wave.intermission[r.arena] = 1e9; };
 const drop = f => { r.Health.left[f] = 1; r.wound(f, 99, r.Position.at(f).clone()); };
+// Two fighters in an empty clearing. Nobody can stop or hurt them.
+function apart(change) {
+  const game = midway(change), pair = [r.fighterAt(0), r.fighterAt(1)], at = f => r.Position.at(f).clone();
+  const safe = () => { for (const f of pair) { r.Health.left[f] = 100; r.Runner.invincibleUntil[f] = 1e9; } };
+  safe();
+  const [a, b] = pair.map(at), gap = () => Math.hypot(...["x", "z"].map(k => r.Position[k][pair[0]] - r.Position[k][pair[1]]));
+  // The first seat's way out. The other one's is the opposite.
+  const out = Math.sign(a.x - b.x) || 1;
+  return { game, pair, at, safe, gap, away: seat => ({ ...r.idle(), x: seat ? -out : out, z: 0 }) };
+}
+
+test("the fairy pushes back whoever walks off, and nobody else is moved", () => {
+  for (const seat of [0, 1]) {
+    const { game, pair, at, safe, gap, away } = apart(), { Shoved, Runner } = r;
+    const walker = pair[seat], partner = pair[1 - seat], stood = at(partner), hands = [];
+    let before = at(walker), widest = 0, back = 0, spot = 0;
+    hands[seat] = () => { safe(); return away(seat); };
+    play(game, 14, hands, () => {
+      const now = at(walker), step = Math.hypot(now.x - before.x, now.z - before.z);
+      widest = Math.max(widest, gap());
+      if (r.isShoved(walker)) back++;
+      spot = Math.max(spot, Runner.velocity.at(walker).length() * r.step - step);
+      before = now;
+      assert.ok(!Shoved.has(partner));
+    });
+    assert.deepEqual(at(partner), stood, "the one who stood still still stands there");
+    assert.ok(widest > 27 && widest < 30, `they came ${widest} m apart`);
+    assert.ok(back > 60, "she had to push for a while");
+    assert.ok(spot < .01, "no legs run on the spot");
+    assert.deepEqual([...new Set([...cues("shooed"), ...cues("shoved")].map(([, who]) => who))], [walker]);
+    assert.ok(cues("shoved").length >= 2, "and she does it again if they won't listen");
+  }
+});
+
+test("whoever turns round, stands still or fights is not pushed", () => {
+  const { game, pair: [f], safe, gap, away } = apart(), leave = () => { safe(); return away(0); };
+  assert.ok(play(game, 10, [leave], () => r.isShoved(f)));
+  play(game, 1 / 60, [() => ({ ...leave(), acts: [{ k: "strike", heading: 0 }] })]);
+  play(game, 2 / 60, [leave]);
+  assert.ok(!r.Shoved.has(f), "a stroke shakes her off");
+  assert.ok(play(game, 10, [leave], () => r.isShoved(f)));
+  play(game, 2 / 60, [() => { safe(); return r.idle(); }]);
+  assert.ok(!r.Shoved.has(f), "she lets go as soon as they stop");
+  const far = gap();
+  play(game, 2, [() => { safe(); return away(1); }], () => { assert.ok(!r.Shoved.has(f)); });
+  assert.ok(gap() < far - 3, "the way back is free");
+});
+
+test("no leap leads out of the shared world, and nobody is dragged along", () => {
+  const { game, pair: [f, partner], at, safe, gap, away } = apart({ owned: ["feather-cloak", "feathered-moccasins"] }), stood = at(partner);
+  let t = 0, widest = 0;
+  play(game, 14, [() => { safe(); return { ...away(0), acts: t++ % 40 ? [] : [{ k: "leap" }] }; }], () => { widest = Math.max(widest, gap()); });
+  assert.ok(widest <= 30.0001, `they came ${widest} m apart`);
+  assert.deepEqual(at(partner), stood);
+  // Somebody who is far out already, after a dropped line perhaps, stays there.
+  r.Position.x[f] += Math.sign(r.Position.x[f] - stood.x) * 15;
+  const far = at(f);
+  play(game, .5, [() => { safe(); return r.idle(); }], () => { assert.deepEqual(at(partner), stood); });
+  assert.ok(at(f).distanceTo(far) < 1);
+});
+
 test("a downed fighter gets up when the partner stands close", () => {
   const game = midway(), [a, b] = [r.fighterAt(0), r.fighterAt(1)];
   alone();

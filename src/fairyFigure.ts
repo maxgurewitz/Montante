@@ -33,8 +33,15 @@ export class FairyFigure {
     this.limbs[1].elbow.localToWorld(out.set(-.00198,-.081,-.009));
     return this.mesh.localToWorld(out);
   }
+  // Between both palms.
+  palms(out:T.Vector3) {
+    out.set(0,0,0);
+    for(const {elbow} of this.limbs)out.add(elbow.localToWorld(this.palm.set(0,-.072,-.010)));
+    return this.mesh.localToWorld(out.multiplyScalar(.5));
+  }
+  private readonly palm=new T.Vector3();
 
-  pose(t:number,speed:number,climb:number,turn:number,accel:number,look:number,fallen:boolean,dt:number,presenting=false,reach=0){
+  pose(t:number,speed:number,climb:number,turn:number,accel:number,look:number,fallen:boolean,dt:number,presenting=false,reach=0,pushing=0,heave=0){
     const cruise=T.MathUtils.smoothstep(speed,.7,6.2),brake=clamp(-accel*.08,0,1),push=clamp(accel*.08,0,1);
     const bank=clamp(turn,-1,1),rise=clamp(climb,-1,1),idle=1-cruise;
     const phase=(t+.24*Math.sin(.94*t))%3.94;
@@ -63,7 +70,19 @@ export class FairyFigure {
         side*.06,side*(.085+.14*brake)+.22*bank);
       aim(knee,-.41-.47*cruise-.22*rise-.32*side*(.50+bank*.42)-.19*bob*idle,0,0);
       aim(foot,.18-.35*cruise+.15*bob*idle+.24*brake,0,side*.08);
+      if(pushing){
+        // She lies along her push with both arms out, and swims against the air.
+        const {lerp}=T.MathUtils, kick=Math.sin(t*17+side*1.5), to=(joint:T.Group,x:number,y:number,z:number)=>{
+          const r=joint.rotation;r.set(lerp(r.x,x,pushing),lerp(r.y,y,pushing),lerp(r.z,z,pushing),"YXZ");
+        };
+        to(shoulder,2.72+.10*heave,0,-side*.05);
+        to(elbow,.42-.34*heave,0,0);
+        to(hip,-.12+.30*kick,0,side*.05);
+        to(knee,-.42-.22*kick,0,0);
+        to(foot,-.55,0,0);
+      }
     }
+    if(pushing)this.head.rotation.x=T.MathUtils.lerp(this.head.rotation.x,1.10-.10*heave,pushing);
     this.torso.updateMatrixWorld(true);
   }
 }

@@ -542,6 +542,16 @@ function swordsmanPose(
     rig.spine.rotation.x+=.075*gait.rage;
     rig.head.rotation.x+=.29*gait.rage;
   }
+  if(gait?.pushed){
+    // Two small hands on the forehead tip the head and bend the ribs back,
+    // over boots that dig in and give way.
+    const bent=gait.pushed;
+    hip.position.y-=.06*bent;
+    hip.position.z-=.09*bent;
+    hip.rotation.x+=.10*bent;
+    rig.spine.rotation.x+=.24*bent;
+    rig.head.rotation.x-=.10*bent;
+  }
   const walk=gait?.walk;
   if(walk){
     // Transfer the weight over the planted leg. The pelvis leads the

@@ -161,6 +161,8 @@ export const Gait = component("Gait", group({
   air: num(), glide: num(), landingReach: num(), airKick: num(), skid: num(), spin: num(), armAim: num(), rage: num(),
   // How far the left hand has come to the pistol on the belt.
   grasp: num(),
+  // Bent back by two small hands on the forehead.
+  pushed: num(),
   special: maybeName("slam", "backSlam"), wheelGuard: flag(), limited: flag(),
   plant: optional({ foot: tiny(), weight: num(), load: num(), entrySpeed: num(), distance: num(), x: num(), z: num() }),
   launchPose: optional({ weight: num(), crouch: num(), overhead: num(), pushFoot: which(), contactWeight: maybe(),
@@ -215,6 +217,9 @@ export const SlamWave = component("SlamWave", group({
 export const Staggered = component("Staggered", group({
   direction: vec2(), strength: num(), duration: num(), age: num(), foot: tiny(), support: vec3(),
 }), fighters);
+// On the way out of their partner's world. Their own fairy flies round in front
+// of them, and pushes them back with both hands on the forehead.
+export const Shoved = component("Shoved", group({ age: num(), facing: num(), entry: vec2() }), fighters);
 // How the feet catch the fall. At most one of these.
 export const HeavySteps = component("HeavySteps", group(heavyStumble), fighters);
 export const TripSteps = component("TripSteps", group(obstacleStumble), fighters);

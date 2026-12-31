@@ -5,7 +5,8 @@ import { fallRollProgress, rollPlants, updateFall } from "../playerKnockdown";
 import { clearRow, copyRow, flag, group, mat4, num, putRow, table, vec2, which } from "./columns";
 import { type Doing, everyFighter, gaitOf, isOffBalance, isUnwinding, owns, rigOf, setSwing, setYaw, steady, swingOf } from "./fighter";
 import { Held, arena, BombCast, DizzyWalk, Facing, fighters, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
-  living, Position, Rage, Redirecting, Runner, seatOf, Staggered, Study, Swinging, Sword, TripSteps, TurnPlant, Wheeling, Whirling } from "./schema";
+  living, Position, Rage, Redirecting, Runner, seatOf, Shoved, Staggered, Study, Swinging, Sword, TripSteps, TurnPlant, Wheeling, Whirling } from "./schema";
+import { isShoved, rein, shove } from "./tether";
 import { now } from "./time";
 import type { Entity } from "./ecs";
 import { bombPose, pistolAfterPose, graspPistol, pistolAiming, pistolPose, releaseBombCast } from "./arsenal";
@@ -132,6 +133,7 @@ export function runFighters(dt: number) {
     const recovery = struck ? smoothstep(since, .12, .88) : 1;
     const cap = airborne ? topSpeed
       : struck ? topSpeed * (DizzyWalk.has(f) ? smoothstep(recovery, .58, 1) : HeavySteps.has(f) ? regain : .36 + .64 * recovery)
+      : isShoved(f) ? topSpeed
       : turnLimit(f, dt, topSpeed, winged);
     const sliding = TurnPlant.has(f) && TurnPlant.elapsed[f] < TurnPlant.duration[f] * lerp(.18, .78, TurnPlant.load[f]);
 
@@ -146,6 +148,7 @@ export function runFighters(dt: number) {
       crouch: .55 * Math.sin(Math.PI * Math.min(sinceLanding / .18, 1)), overhead: 1 - smootherstep(sinceLanding, .09, .36) } : undefined);
     if (airborne) turn = fly(f, dt, input.jump);
     else if (TripSteps.has(f) || (HeavySteps.has(f) && regain === 0)) velocity.set(0, 0);
+    else if (isShoved(f)) shove(f, velocity);
     else if (sliding) {
       // Boots skid under the runner before they regain lateral grip. Retain
       // the incoming velocity, spending it on friction even on a reversal.
@@ -157,6 +160,7 @@ export function runFighters(dt: number) {
       // A short catch can finish before ordinary steering brakes to its exit speed.
       if (TurnPlant.has(f)) velocity.clampLength(0, cap);
     }
+    if (!airborne) rein(f, velocity);
     const oldX = at.x, oldZ = at.z;
     const catchTime = moveRunner(f, velocity.x * dt, velocity.y * dt, dt, airborne);
     if (TripSteps.has(f)) {
@@ -232,6 +236,8 @@ function stride(f: Entity, dt: number, turn: number, speedBefore: number, slidin
   }
   if (Stepping.aiming[f] || Wheeling.has(f) || Redirecting.has(f) || Whirling.has(f) || !Stepping.freeFacing[f] || pace <= .04 || Leaping.has(f)) return;
   if ((!TripSteps.has(f) && isOffBalance(f)) || armArc(Gait.special.of(f))) return;
+  // Eye to eye with her, whichever way the boots go.
+  if (isShoved(f)) { face(f, Shoved.facing[f], dt * 12); return; }
   const travel = heading(velocity.x, velocity.y);
   const lead = sliding && motion.lengthSq() > .01 ? clamp(turnTo(travel, heading(motion.x, motion.y)), -1.35, 1.35) : 0;
   if (guardStep) setYaw(f, recoverFacing(Facing.yaw[f], travel, dt));

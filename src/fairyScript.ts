@@ -30,6 +30,14 @@ export const fairyWords = {
   moveLesson: line("More are coming! Keep moving as you swing. Circle past their claws!"),
 };
 
+// For somebody who leaves the other one behind. She pushes them back,
+// and says something else each time.
+export const demands = [
+  line("Not so far! Stay close to your companion!", "alert"),
+  line("Oh no, you don’t! Back to your companion!", "alert"),
+  line("Turn around! You two stay together!", "alert"),
+];
+
 // How things stand with the partner in a shared run. She says one of these as
 // soon as it is true, and comes back to it for as long as it stays true.
 export const reminders = {
