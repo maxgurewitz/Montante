@@ -26,6 +26,8 @@ export const winter = {
   // above zero when winter comes, below when it goes.
   // Zero while nothing changes.
   turn: { value: new Vector4() },
+  // One where the oaks have the new crowns, which take their time to fall.
+  leafy: { value: 0 },
   // How deep the untrodden snow is laid here. Snow tells it.
   laid: undefined as ((x: number, z: number) => number) | undefined,
 };
@@ -81,6 +83,13 @@ export function snowLies(x: number, z: number) {
 }
 
 // How high things rest above the soil that lie on the snow.
+// The oaks hear of the winter ahead of the snow, and tell their own seconds. The
+// last of them still has twelve left before the change is over.
+const ahead = .45;
+export function leafFallAge(x: number, z: number) { const { value } = winter.turn; return value.w > 0 ? value.z - ahead * turnArrival(x, z) : -1; }
+// Gusts strip a crown in three goes. How hard one blows, that long into the fall.
+export const fallGusts = [.4, 2.6, 4.9] as const;
+export const fallGust = (age: number) => fallGusts.reduce((sum, at, i) => sum + (.6 + .2 * i) * Math.exp(-3 * (age - at - .55) ** 2), 0);
 export function snowTop(x: number, z: number) { return winter.laid && snowLies(x, z) ? winter.laid(x, z) : 0; }
 
 const clockShader = /* glsl */`
@@ -111,6 +120,12 @@ export const seasonShader = clockShader + /* glsl */`
 uniform float snowCover;
 uniform vec4 seasonTurn;
 float seasonAge(vec2 p) { return turnClock(p,seasonTurn,abs(seasonTurn.w)); }
+// The same as leafFallAge, and as fallGust.
+float leafFallAge(vec2 p) { return seasonTurn.z-${ahead}*(seasonTurn.z-seasonAge(p)/seasonHaste); }
+float fallGust(float age) {
+  vec3 near=age-vec3(${fallGusts.join(",")})-.55;
+  return dot(vec3(.6,.8,1.),exp(-3.*near*near));
+}
 // How wintry one feature of a place is, from none to one. Each has its own
 // seconds to change in: the first two as winter comes, the others as it goes.
 float winterPart(float age, vec2 comes, vec2 goes) {

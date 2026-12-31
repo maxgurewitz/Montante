@@ -113,6 +113,7 @@ uniform vec4 treeFlex;
 #endif
 #if defined(TREE_BOTANY) || (defined(PLANAR_SHADOW) && defined(TREE_FLEX))
 ${seasonShader}
+uniform float leafyOaks;
 ${yearShader}
 #endif
 #ifdef TREE_BOTANY
@@ -386,6 +387,7 @@ void main() {
     // A bare crown throws the shadow of its twigs only.
     if(snowCover>0. && finish.x<.8) {
       float bare=seasonTurn.w==0. ? 1. : winterPart(seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.)),vec2(.4,1.1),vec2(1.9,2.9));
+      if(leafyOaks>0. && seasonTurn.w>0.)bare=smoothstep(0.,1.4,leafFallAge(modelMatrix[3].xz)-.9-5.*fract(sin(dot(center,vec3(12.99,78.23,37.72)))*437.585));
       size*=mix(vec3(1.),vec3(.20,1.,.20),bare);
     }
   #endif
@@ -538,6 +540,11 @@ void main() {
       // A change climbs from the trunk out to the twigs.
       float age=seasonTurn.w==0. ? 0. : seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.));
       treeWinter=vec2(winterPart(age,vec2(1.,2.),vec2(.1,1.)),winterPart(age,vec2(.4,1.1),vec2(1.9,2.9)));
+      // The new crowns come down first. Then the frost settles on the twigs.
+      if(leafyOaks>0. && seasonTurn.w>0.) {
+        float fall=leafFallAge(modelMatrix[3].xz);
+        treeWinter=vec2(smoothstep(6.,10.5,fall-.16*length(center-vec3(0.,.8,0.))),smoothstep(1.2,7.,fall));
+      }
       if(botany.w<0.) {
         // An oak holds on to a few withered sprays all winter, low and close
         // to the trunk. Everything else has long blown away.
