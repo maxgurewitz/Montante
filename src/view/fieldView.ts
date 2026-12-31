@@ -457,7 +457,7 @@ export class FieldView {
     if (ponds?.impact(at, 1.4, .94)) sound.splash(at, 1.15);
     this.dirt.slam(at, radius);
   }
-  enemyHit(e: Entity, by: Entity, blow: Blow, { skin, a, b, depth = 1, ranged }: Struck): Undo | undefined {
+  enemyHit(e: Entity, by: Entity, blow: Blow, { skin, a, b, depth = 1, ranged, source }: Struck): Undo | undefined {
     const beast = this.find(e);
     if (!beast) return;
     const { fig } = beast, mesh = fig.nodes[skin]?.children[0] as T.Mesh | undefined;
@@ -467,6 +467,11 @@ export class FieldView {
       // The blade met the body where this tick has put it.
       this.layBeast(beast, 1, true);
       fig.wounds.slash(mesh, blow, a, b, depth);
+    }
+    // A bite doesn't stop it, so the sound of an attack goes on.
+    if (source === "bite") {
+      if (!Attacking.has(e)) this.call(beast, "Hurt");
+      return this.remains.spray(blow, false, fig.wounds);
     }
     this.stage.sound.endEnemyWindup(fig.root.position);
     this.call(beast, "Hurt");
@@ -706,7 +711,7 @@ export class FieldView {
 function poseFar({ animal, memory }: Figure, e: Entity) {
   const rig = animal!, own = memory!, { stride, archer } = own, { bones, root } = rig;
   if (!(poseTime(e) - stride.posedAt[own.e] < .2)) forgetPose(own, !!rig.bow);
-  for (const name of ["step", "weight", "side", "forward"] as const) stride[name][own.e] = Stride[name][e];
+  for (const name of ["step", "weight", "speed", "side", "forward"] as const) stride[name][own.e] = Stride[name][e];
   archer.pivotStride[own.e] = Archer.pivotStride[e];
   bones.rest();
   root.position.copy(Position.at(e));

@@ -223,7 +223,9 @@ function wound(e: Entity, i: number) {
     return;
   }
   fx.enemyHit(e, by, blow, told);
-  if (source !== "bite") fx.shake(by, .095 + .06 * carry);
+  // A hound's bite hurts, but nobody stops for it.
+  if (source === "bite") return;
+  fx.shake(by, .095 + .06 * carry);
   const force = .87 + .48 * carry + .23 * clamp(blow.speed / 30, 0, 1);
   // Use the reaction of a vertical jumping strike for a pistol hit.
   // Preserve the bullet's actual travel for wounds and lethal impacts.

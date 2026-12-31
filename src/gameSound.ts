@@ -2,7 +2,7 @@ import houndURL from "./hound-voice.mp3?url";
 import houndClips from "./hound-voice.json";
 import houndStepsURL from "./hound-steps.mp3?url";
 import houndSteps from "./hound-steps.json";
-import { bestiary, enemyWindupScale, greatbow, kin, monkeyForm } from "./bestiary";
+import { bestiary, crocForm, enemyWindupScale, greatbow, kin, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
@@ -1077,7 +1077,7 @@ export class GameSound {
   }
   beast(form:number, attacking:boolean, at:Point, heavy=false) {
     if(!this.context || !this.active || this.muted)return;
-    this.vocal(at,beastNames[form],attacking?"Attack":"Stalk",at,at,attacking?(heavy?.82:.65):.43,heavy?.85:1);
+    this.vocal(at,beastNames[form],attacking?"Attack":"Stalk",at,at,attacking?(heavy?.82:.65):.43,(heavy?.85:1)*(form===crocForm ? .80 : 1));
   }
   chimeraRoar(at:Point,head:Object3D) {
     this.play("threat","lionEntrance",at,1.6,1,0,{follow:head,creature:true});
