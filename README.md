@@ -270,7 +270,7 @@ Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclop
 | Leap | Leap button | Space |
 | Roll out of a knockdown | Tap Leap near landing | Tap Space near landing |
 | Chain a strike | Flick the right stick again | Click again |
-| Turn the camera | Drag across the battlefield | None |
+| Turn the camera | Drag across the battlefield | Right-drag across the battlefield |
 | Pause or resume | Top-right button | Escape |
 
 After a hit throws you, press **Leap** or **Space** within 350 ms before or after landing to roll back to your feet. The roll protects you from damage and knockback for 0.68 seconds. Holding jump through the hit won’t trigger it.
