@@ -1,5 +1,5 @@
 import { MathUtils, Vector2, Vector3 } from "three";
-import { attackOf, bestiary, wolfClawsFrom, crocForm, timingOf, greatbow, jackalAttack, jackalForm, monkeyAttack, monkeyForm, monkeyThrow, vultureForm,
+import { attackOf, bestiary, wolfClawsFrom, crocBitesFrom, crocForm, timingOf, greatbow, jackalAttack, jackalForm, monkeyAttack, monkeyForm, monkeyThrow, vultureForm,
   turnRate, vultureSpit } from "../bestiary";
 import { advanceBeastFeet, stepCount } from "../beastPose";
 import { cutEnd, rhythmOf } from "../motion";
@@ -91,7 +91,8 @@ export function sizeUp(dt: number) {
     if (!isStanding(prey)) continue;
     const bird = form === vultureForm, jackal = form === jackalForm, monkey = form === monkeyForm;
     const choice = bird ? "spit" : jackal ? jackalAttack(distance, Enemy.lastMove.of(e)) : monkey ? monkeyAttack(distance) : undefined;
-    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? monkeyThrow.throwRange : Enemy.closes[e] ? wolfClawsFrom : attackOf(fighterOf(e)).range;
+    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? monkeyThrow.throwRange : Enemy.closes[e] ? wolfClawsFrom
+      : Enemy.form[e] === crocForm && Enemy.ordinaryBeforeHeavy[e] > 0 ? crocBitesFrom : attackOf(fighterOf(e)).range;
     // Approach from off screen before throwing, especially on narrow phone
     // displays. The camera only matters once the fighter is near enough.
     const close = distance < range + 1.4 &&
@@ -239,8 +240,8 @@ export function moveEnemies(dt: number) {
 // Paws follow the ground that really passed under them.
 export function stepFeet(e: Entity, mx: number, mz: number, distance: number, dt: number) {
   const form = kindOf(e), yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
-  // The leapers have all four feet off the ground.
-  const airborne = Melee.has(e) && (form === 3 || form === monkeyForm || (Enemy.form[e] === crocForm && Attacking.cycle[e] >= timingOf(crocForm).push));
+  // The leapers have all four feet off the ground. The crocodile bites from where it stands.
+  const airborne = Melee.has(e) && (form === 3 || form === monkeyForm || (Enemy.form[e] === crocForm && Melee.heavy.of(e) && Attacking.cycle[e] >= timingOf(crocForm).push));
   const memory = { stride: Beast, archer: Archer, e, move: moveOf(e) }, before = stepCount(memory, rhythm);
   const rig = bodyOf(e);
   rig.root.rotation.set(0, yaw, 0);

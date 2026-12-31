@@ -1,6 +1,6 @@
 import { Group, Mesh, Plane, Scene, Triangle, Vector3 } from "three";
 import { AirWake } from "../airWake";
-import { bestiary, isFolk } from "../bestiary";
+import { bestiary, isFolk, looks } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
 import { Cyclops } from "../cyclops";
@@ -10,8 +10,10 @@ import { enemyImageLoads } from "../enemyAtlases";
 import { DeathFX, Figure } from "../figures";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
-import { buildRigs } from "../rules/rigs";
-import { fixture } from "../rules/waves";
+import { openPack } from "../baked";
+import { hasHair, newCoats, wearNewCoats } from "../beastHair";
+import { fetchModels } from "../modelPack";
+import { buildLooks, buildRigs } from "../rules/rigs";
 import { PoseHistory } from "../weightedRagdoll";
 import type { Show } from "./show";
 import type { Stage } from "./stage";
@@ -39,8 +41,8 @@ export async function prepareShaders(stage: Stage, show: Show) {
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
   const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...giant.bones.map(({ node }) => node), ...creatureSurfaces(bear.bones)], previews: Figure[] = [];
   for (let form = 0; form < bestiary.length; form++) {
-    // Only the study of the new looks has those, and nobody else should wait.
-    if (isFolk(form) && !fixture().hair) continue;
+    // Only the study of the new looks has those: see prepareLooks.
+    if (isFolk(form)) continue;
     const fig = new Figure(true, form);
     previews.push(fig);
     surfaces.push(...creatureSurfaces(fig.bones));
@@ -61,16 +63,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
     loadingProgress(64 + 8 * prepared / programs.length);
   }));
   group.remove(...actors);
-  // Three defers link diagnostics and uniform lookups until first use, even
-  // after compileAsync resolves. Pay that driver cost before the hit frame.
-  const inspect = async () => {
-    // The first question waits for all that is still being linked.
-    await pace.drawn();
-    for (const program of [...renderer.info.programs ?? []]) {
-      program.getUniforms();
-      await pace.breathe();
-    }
-  };
+  const inspect = () => inspectPrograms(stage);
   await inspect();
   // Bring the buffers of every surface along, near and far.
   const bodies = [...new Set(surfaces.map(({ geometry }) => geometry))].map(geometry => {
@@ -86,26 +79,72 @@ export async function prepareShaders(stage: Stage, show: Show) {
   ponds?.rehearse(renderer, camera);
   resolve.rehearseWake(wake, camera);
   await pace.drawn();
-  // The lift adds a spotlight, which also changes the world materials' programs.
-  await lifts.rehearse(async part => {
+  await lifts.rehearse(async () => {
     await resolve.prepare(scene, scene, camera);
     await inspect();
-    await resolve.rehearse(scene, camera, done => loadingProgress(83 + 6 * (part + done)));
+    await resolve.rehearse(scene, camera, done => loadingProgress(83 + 12 * done));
   });
   // The previews die as they would in a run, so that the first blow finds the
   // code and the shadows of a falling body as warm as everything else.
   // One at a time, so that they share the parts that have just been drawn.
-  for (const fig of previews) {
-    const body = cutDown(fig, remains.store);
-    for (let i = 0; i < 30; i++) body.update(1 / 60);
-    shadows.update(renderer, mine.figure, show.others, lion, [body]);
-    body.dispose();
-    loadingProgress(95 + 4 * (previews.indexOf(fig) + 1) / previews.length);
-    await pace.drawn();
-  }
+  await killAll(previews, stage, show, done => loadingProgress(95 + 4 * done));
   shadows.update(renderer, mine.figure, show.others, lion);
   thaw();
   await pace.drawn();
+}
+// Three defers link diagnostics and uniform lookups until first use, even
+// after compileAsync resolves. Pay that driver cost before the hit frame.
+async function inspectPrograms({ renderer, resolve: { pace } }: Stage) {
+  // The first question waits for all that is still being linked.
+  await pace.drawn();
+  for (const program of [...renderer.info.programs ?? []]) {
+    program.getUniforms();
+    await pace.breathe();
+  }
+}
+async function killAll(previews: readonly Figure[], { renderer, shadows, resolve: { pace } }: Stage, { mine, others, remains }: Show, progress: (done: number) => void) {
+  for (const [i, fig] of previews.entries()) {
+    const body = cutDown(fig, remains.store);
+    for (let i = 0; i < 30; i++) body.update(1 / 60);
+    shadows.update(renderer, mine.figure, others, undefined, [body]);
+    body.dispose();
+    progress((i + 1) / previews.length);
+    await pace.drawn();
+  }
+}
+
+// The new looks of the animals are a file of their own, which comes when somebody
+// asks to see them. A run can only be laid once they are there.
+let opened: Promise<void> | undefined;
+export const openLooks = (progress: (done: number) => void) => opened ??= fetchModels(progress, "looks").then(file => file && openPack(file));
+// Then everything about them that takes long, a little at a time: their skins,
+// their hair and their shaders, as above.
+let warm = false;
+export async function prepareLooks(stage: Stage, show: Show, progress: (done: number) => void) {
+  if (warm) return;
+  const { renderer, scene, camera, impacts, resolve, resolve: { pace }, shadows } = stage, previews: Figure[] = [], worn = newCoats.worn;
+  let carved = 0;
+  for (const _ of buildLooks()) { progress(.4 * Math.min(1, ++carved / 75)); await pace.breathe(); }
+  wearNewCoats(true);
+  try {
+    for (let form = 0; form < bestiary.length; form++) {
+      if (!hasHair(form)) continue;
+      const fig = new Figure(true, form);
+      previews.push(fig);
+      for (const _ of fig.growCoat()) await pace.breathe();
+      progress(.4 + .25 * (form + 1) / bestiary.length);
+      await pace.breathe();
+    }
+    const surfaces = previews.filter(({ form }) => isFolk(form)).flatMap(({ bones }) => creatureSurfaces(bones)), group = new Group().add(...previews.map(({ root }) => root));
+    await Promise.all([resolve.prepare(group, scene, camera), impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces)]);
+    progress(.72);
+    await inspectPrograms(stage);
+    await impacts.rehearse([...group.children], done => progress(.74 + .1 * done));
+    await shadows.rehearse(renderer, pace, done => progress(.84 + .04 * done));
+    group.clear();
+    await killAll(previews, stage, show, done => progress(.88 + .12 * done));
+    warm = true;
+  } finally { wearNewCoats(worn); }
 }
 // A level cut through the chest that nobody sees or hears.
 function cutDown(fig: Figure, store: CorpseStore) {

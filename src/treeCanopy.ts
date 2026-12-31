@@ -19,6 +19,8 @@ type Pulse = { time: number; x: number; z: number; leaves: number; dropped: numb
 export class CanopyMotion {
   readonly flex = {value:new T.Vector4()};
   readonly released = {value:0};
+  // What the wind adds to it, for the oaks that feel it.
+  readonly wind = new T.Vector4();
   private pulses: Pulse[] = [];
   get active() { return this.pulses.length>0; }
 
@@ -27,7 +29,7 @@ export class CanopyMotion {
   }
 
   update(time: number, release: (leaf: number) => void) {
-    const bend=this.flex.value.set(0,0,0,0);
+    const bend=this.flex.value.copy(this.wind);
     let due=0;
     for(const pulse of this.pulses) {
       const t=time-pulse.time;
@@ -57,7 +59,7 @@ export class CanopyMotion {
     return p;
   }
   reset(released: number) {
-    this.pulses.length=0; this.released.value=released; this.flex.value.set(0,0,0,0);
+    this.pulses.length=0; this.released.value=released; this.flex.value.copy(this.wind.set(0,0,0,0));
   }
 }
 
@@ -75,6 +77,8 @@ export class FallingLeaves {
   private readonly rotation=new T.Quaternion();
   private readonly turn=new T.Quaternion();
   private readonly powder:T.IUniform<number>;
+  // Another picture of the same leaves, for the new oaks.
+  fresh?: T.Mesh<T.InstancedBufferGeometry>;
 
   constructor(private readonly floor:number) {
     const seed:Splat={p:[0,0,0],s:[.04,.08,.005],c:0xb06e30,rough:.94};
@@ -149,8 +153,11 @@ export class FallingLeaves {
       tints.setXYZ(live,leaf.tint.r,leaf.tint.g,leaf.tint.b);
       this.leaves[live++]=leaf;
     }
-    this.leaves.length=this.geometry.instanceCount=live; this.mesh.visible=live>0;
+    this.leaves.length=this.geometry.instanceCount=live;
+    const fresh=!!this.fresh && !this.powder.value;
+    this.mesh.visible=live>0 && !fresh;
+    if(this.fresh){this.fresh.geometry.instanceCount=live;this.fresh.visible=live>0 && fresh;}
     for(const a of [centers,turns,sizes,tints])a.needsUpdate=true;
   }
-  reset() {this.leaves.length=this.geometry.instanceCount=0;this.mesh.visible=false;}
+  reset() {this.leaves.length=this.geometry.instanceCount=0;this.mesh.visible=false;if(this.fresh)this.fresh.visible=false;}
 }

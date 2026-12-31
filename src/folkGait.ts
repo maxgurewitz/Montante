@@ -2,6 +2,7 @@ import { MathUtils, Vector3 } from "three";
 import type { BeastMemory, BeastMoment, BeastRig } from "./beastPose";
 import { apeFolk, folkBuild, hyenaFolk, ramFolk, wolfFolk } from "./beastfolk";
 import { bestiary, crocForm } from "./bestiary";
+import { trailOf } from "./bodyWeight";
 import { solveLimb } from "./limbs";
 import { groundY } from "./world";
 
@@ -53,11 +54,16 @@ const going = (look: number, { stride, e }: Walk) => smooth(stride.speed[e] / be
 // Whoever lopes on all fours brings the hind feet down almost together.
 const partOf = (step: number, i: number, lope: number) => { const t = step + i * (.5 - .26 * lope); return t - Math.floor(t); };
 
-const spot = new Vector3();
-function strayed(rig: BeastRig, { stride: { paws }, e }: Walk, i: number) {
+// The hips of the long crocodile come round late, and its feet belong under them.
+const hipsOff = (look: number, m: Walk) => look === crocForm ? trailOf(m, 0) : 0;
+const spot = new Vector3(), upright = new Vector3(0, 1, 0);
+function strayed(rig: BeastRig, m: Walk, i: number) {
+  const { stride: { paws }, e } = m, off = hipsOff(rig.look, m);
   if (!paws.on[e * 4 + i]) return 0;
   rig.root.worldToLocal(spot.copy(paws.at.at(e * 4 + i)));
-  return hypot(spot.x - (i ? 1 : -1) * ways[rig.look].apart, spot.z);
+  if (off) spot.applyAxisAngle(upright, -off);
+  // Its feet follow it round before they are much twisted.
+  return hypot(spot.x - (i ? 1 : -1) * ways[rig.look].apart, spot.z) + (rig.look === crocForm ? .20 * Math.abs(turnOf(paws.yaw[e * 4 + i] - rig.root.rotation.y - off)) : 0);
 }
 export function advanceFolk(rig: BeastRig, m: Walk, distance: number, dt: number, lateral: number, forward: number, rhythm: number) {
   const { stride, e } = m, { look } = rig, speed = distance / max(.001, dt), still = stride.speed[e] < .12 * bestiary[look].pace;
@@ -108,25 +114,26 @@ const turnOf = (angle: number) => Math.atan2(sin(angle), cos(angle));
 export interface Pivot { angle: number; lift: number; share: number }
 export function standFolk(rig: BeastRig, m: BeastMoment, phase: number, brace: number, leap?: Leap, pivot?: readonly Pivot[]) {
   const { stride, e } = m, { paws } = stride, { hip, root, look } = rig, way = ways[look], leg = legOf(look), stands = standing(look, m);
-  const step = strideOf(look, m), moving = going(look, m), w = stride.weight[e], flat = groundY + .223;
+  const step = strideOf(look, m), moving = going(look, m), w = stride.weight[e], flat = groundY + .223, off = hipsOff(look, m);
   root.updateMatrixWorld();
   for (const i of [0, 1]) {
     const sign = i ? 1 : -1, k = e * 4 + i, at = paws.at.at(k), air = paws.at.at(k + 2), aim = aims[i], t = partOf(phase, i, stride.lope[e]), q = clamp((t - stands) / (1 - stands), 0, 1);
     const set = (ahead: number, out: Vector3) => {
       const x = sign * (way.apart + .05 * brace) + ahead * stride.side[e] * moving;
-      return out.set(sign * max(.06, sign * x), flat, -ahead * stride.forward[e] * moving + sign * .05);
+      out.set(sign * max(.06, sign * x), flat, -ahead * stride.forward[e] * moving + sign * .05);
+      return off ? out.applyAxisAngle(upright, off) : out;
     };
     // What was in the air a moment ago stands where it came down.
     const flies = pivot ? true : leap ? !leap.landed : q > 0;
-    if (!flies && paws.on[k + 2]) { at.copy(air); paws.yaw[k] = root.rotation.y; paws.on[k + 2] = 0; }
+    if (!flies && paws.on[k + 2]) { at.copy(air); paws.yaw[k] = root.rotation.y + off; paws.on[k + 2] = 0; }
     if (paws.on[k]) {
       root.worldToLocal(aim.copy(at));
       // Whatever carried it off, it is not going to stretch back there.
       if (hypot(aim.x, aim.z) > 1.35 * leg + .3) paws.on[k] = 0;
     }
-    if (!paws.on[k]) { set(step * stands * (1 - 2 * min(1, t / stands)), aim); at.copy(root.localToWorld(land.copy(aim))); paws.yaw[k] = root.rotation.y; paws.on[k] = 1; }
+    if (!paws.on[k]) { set(step * stands * (1 - 2 * min(1, t / stands)), aim); at.copy(root.localToWorld(land.copy(aim))); paws.yaw[k] = root.rotation.y + off; paws.on[k] = 1; }
     // It points the way it did when it came down, as far as the leg can turn.
-    toes[i] = leap || pivot ? 0 : clamp(turnOf(paws.yaw[k] - root.rotation.y), -.9, .9) * (1 - smooth(q, 0, .8));
+    toes[i] = leap || pivot ? 0 : off + clamp(turnOf(paws.yaw[k] - root.rotation.y - off), -.9, .9) * (1 - smooth(q, 0, .8));
     aim.y = flat;
     heels[i] = 0;
     if (leap && !leap.landed) {

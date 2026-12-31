@@ -169,6 +169,7 @@ export const crocForm = bestiary.findIndex(entry => entry.species === "folk-croc
 // odd about it. The later kinds leave the oddities of the first as they were.
 export const oddity = (variant: number) => variant % bestiary.length + crocForm * Math.floor(variant / bestiary.length);
 export const isFolk = (form: number) => form >= crocForm;
+export const looks = bestiary.map((_, form) => form).filter(isFolk);
 
 // Scale time spent preparing an attack, independently of travel and recovery.
 // The pose timeline and its contact markers stay in their original units.
@@ -190,19 +191,23 @@ export const meleeAttacks = [
 // its tail comes round after. Every few attacks it rears up and falls on its
 // prey, or, from farther off, may coil its long back and spring.
 export const crocStrikes = {
-  lash: { reach: 2.7, radius: .56, strength: 1, lunge: 4.2 },
+  lash: { reach: 2.7, radius: .56, strength: 1, lunge: 2.1 },
   slam: { reach: 3.0, radius: .66, strength: 1.2, lunge: 3.6, shock: 2.1 },
   coil: { reach: 3.1, radius: .56, strength: 1.15, lunge: 6.4 },
 } as const;
 export type CrocHeavy = "slam" | "coil";
 export const crocCoilsFrom = 4;
+// For a bite it stands where it is and whips its head round, so it has to come near.
+export const crocBitesFrom = 4.4;
 // It bites past its prey on the side that its jaws and its tail both come across.
 export const crocAside = .08;
 const crocAttack = { ...crocStrikes.lash, open: .39, range: 7.6, windup: .42 };
 // The wolf rakes with its claws from here, and pounces from as far as the old one.
 export const wolfClawsFrom = 3.1;
 // The heavier it is, the slower it comes about: at most this much of a turn in a second.
-export const turnRate = (form: number) => isFolk(form) ? 6.6 / Math.sqrt(bestiary[form].mass) - .9 : Infinity;
+export const turnRate = (form: number) => isFolk(form) ? (6.6 / Math.sqrt(bestiary[form].mass) - .9) * (form === crocForm ? .56 : 1) : Infinity;
+// The long body of the crocodile is no quicker when it takes aim, so whoever runs round it gets away.
+export const crocAims = 2.3;
 // The new looks fight like the animals they take after, except for this one.
 export const fightsAs = (form: number) => form === crocForm ? form : kin[form];
 export const attackOf = (form: number) => form === crocForm ? crocAttack : meleeAttacks[form];
