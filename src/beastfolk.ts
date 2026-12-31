@@ -63,7 +63,7 @@ export const folkSkin: Record<number, Skin> = {
   [ramFolk]: { base: 0x7a6a5c, blood: 0x664a3e, stain: 0x3c3029, spots: .4, bone: 0xb8a792 },
   [wolfFolk]: { base: 0x3c3836, blood: 0x42322e, stain: 0x1c1a1b, spots: .2, bone: 0x7d756e },
   [hyenaFolk]: { base: 0x86634b, blood: 0x6e4032, stain: 0x3a241a, spots: .4, bone: 0xc4a588 },
-  [crocForm]: { base: 0x565c45, blood: 0x5a503a, stain: 0x262c22, spots: .4, bone: 0x9c9c78 },
+  [crocForm]: { base: 0x34382a, blood: 0x3c3626, stain: 0x171a13, spots: .4, bone: 0x9c9c78 },
   [apeFolk]: { base: 0xa67c68, blood: 0x9c6556, stain: 0x8a6151, spots: .1, bone: 0xcaa892 },
 };
 
