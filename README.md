@@ -4,7 +4,7 @@
 
 A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman wields a two-handed montante against horned beasts under a changing sky.
 
-The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in each. In spring both grasses are in flower, in mixed drifts after the fields of the Sierra Nevada, and a sword slam throws up the petals of the flowers under it. Summer is the land as it is laid out. Autumn is copper and olive, with thinner crowns and more haze. In winter the ground is under snow. The change spreads over the land from the fallen boss while the time of day stays as it was. The seasons change what you see and hear, never the rules. `?seed=180` begins in spring, `?seed=4003` in summer, `?seed=4000` in autumn and `?seed=4002` in winter.
+The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in each. In spring both grasses are in flower, in mixed drifts after the fields of the Sierra Nevada, and a sword slam throws up the petals of the flowers under it. Summer is the land as it is laid out. Autumn is copper and olive, with golden, thinner crowns and more haze. In winter the ground is under snow. The change spreads over the land from the fallen boss while the time of day stays as it was. The seasons change what you see and hear, never the rules. `?seed=180` begins in spring, `?seed=4003` in summer, `?seed=4000` in autumn and `?seed=4002` in winter.
 
 Choose **Encyclopedia** on the title screen or in the pause menu to read about items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. Enemies, and items that only have to be worn, show no controls. A link can lead to one entry: [the Gale gloves](https://maxgurewitz.github.io/Montante/?entry=gale-gloves).
 
@@ -234,7 +234,9 @@ The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 
-Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission. Each patch of grass is laid out once for the whole year, with its flowers, the extra growth of spring and the shade under it, so a change of season grows nothing anew. The baked light in the oaks follows how full their crowns are.
+Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission. Each patch of grass is laid out once for the whole year, with its flowers, the extra growth of spring and the shade under it, so a change of season grows nothing anew. The light on the bark of the oaks follows how full their crowns are.
+
+The oaks (`src/crown.ts`) carry about 5,000 sprigs of solid leaves each, on boughs that grow from the trunk the rules know. The sun is followed through every crown, a little in each frame. They sway in the gusts that cross the grass, a third of them blossom in spring, and gusts strip them before the snow comes. [How they came to be](docs/tree-rendering.md).
 
 Under a landing or a slam the shock runs outward through tall and short grass, which bends over several pictures and swings back a little. [grassFall.ts](src/grassFall.ts) holds how fast each kind falls and how far it swings.
 
@@ -246,7 +248,7 @@ Choose [**Music of the bosses**](https://maxgurewitz.github.io/Montante/qa/?fixt
 
 In winter, picked under **Season** or opened [directly](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons&season=winter), the ground is under snow. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
 
-Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or the geometry and spacing of either grass. It rebuilds the ground horizons, tree visibility and grass lighting in `src/light-bakes/`.
+Run `pnpm bake:lighting` after changing the ground height generators or the geometry and spacing of either grass. It rebuilds the ground horizons and grass lighting in `src/light-bakes/`.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
 

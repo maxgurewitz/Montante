@@ -105,70 +105,10 @@ function meadowPlants({geometry}, stalkHeight){
   });
 }
 
-function treeTransfer({geometry,leafStart}){
-  const center=geometry.getAttribute("center"), radii=geometry.getAttribute("radii");
-  const box={lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};
-  for(let i=0;i<center.count;i++) for(let k=0;k<3;k++){
-    const v=center.array[3*i+k];
-    box.lo[k]=Math.min(box.lo[k],v);box.hi[k]=Math.max(box.hi[k],v);
-  }
-  const cell=.24, size=box.hi.map((v,k)=>Math.ceil((v-box.lo[k])/cell)+3);
-  const [nx,ny,nz]=size, grid=new Float32Array(nx*ny*nz);
-  const index=(x,y,z)=>x+nx*(y+ny*z);
-  const coord=(i,k)=>(center.array[3*i+k]-box.lo[k])/cell+1;
-  // Deposit projected area into neighbouring cells. Leaf cards overlap but
-  // transmit some light. Dense bark and branch clusters obstruct more.
-  for(let i=0;i<center.count;i++){
-    const p=[0,1,2].map(k=>coord(i,k)), b=p.map(Math.floor);
-    const [r,s,t]=[radii.getX(i),radii.getY(i),radii.getZ(i)].sort((a,b)=>b-a);
-    const area=Math.min(2.5,(r*s+s*t+r*t)/(cell*cell))*(i<leafStart?1.13:.72);
-    for(let z=0;z<2;z++)for(let y=0;y<2;y++)for(let x=0;x<2;x++){
-      grid[index(b[0]+x,b[1]+y,b[2]+z)]+=area*(1-Math.abs(p[0]-b[0]-x))*
-        (1-Math.abs(p[1]-b[1]-y))*(1-Math.abs(p[2]-b[2]-z));
-    }
-  }
-  const rays=Array.from({length:48},(_,i)=>{
-    const y=1-2*(i+.5)/48, r=Math.sqrt(1-y*y), a=i*Math.PI*(3-Math.sqrt(5));
-    return [r*Math.cos(a),y,r*Math.sin(a)];
-  });
-  const probes=new Map();
-  function probe(x,y,z){
-    const id=index(x,y,z);
-    if(probes.has(id))return probes.get(id);
-    const coeff=[0,0,0,0];
-    for(const ray of rays){
-      let depth=0;
-      for(let d=1;d<Math.max(nx,ny,nz)*1.75 && depth<5;d++){
-        const a=Math.round(x+d*ray[0]), b=Math.round(y+d*ray[1]), c=Math.round(z+d*ray[2]);
-        if(a<0||a>=nx||b<0||b>=ny||c<0||c>=nz)break;
-        depth+=grid[index(a,b,c)];
-      }
-      const visibility=Math.exp(-depth)/rays.length;
-      for(let k=0;k<3;k++)coeff[k]+=3*ray[k]*visibility;
-      coeff[3]+=visibility;
-    }
-    probes.set(id,coeff);
-    return coeff;
-  }
-  const values=new Float32Array(center.count*4);
-  for(let i=0;i<center.count;i++){
-    const p=[0,1,2].map(k=>coord(i,k)), b=p.map(Math.floor);
-    for(let z=0;z<2;z++)for(let y=0;y<2;y++)for(let x=0;x<2;x++){
-      const w=(1-Math.abs(p[0]-b[0]-x))*(1-Math.abs(p[1]-b[1]-y))*(1-Math.abs(p[2]-b[2]-z));
-      const coeff=probe(b[0]+x,b[1]+y,b[2]+z);
-      for(let k=0;k<4;k++)values[4*i+k]+=w*coeff[k];
-    }
-    // Exact neutral is nibble 7. Encode signed first-order spherical coefficients.
-    for(let k=0;k<3;k++)values[4*i+k]=(7+7*values[4*i+k])/15;
-  }
-  return values;
-}
-
 const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
 try{
   const {makeDetail,bedPeriod,shalePeriod,heightRange,mudLevel,mudFill}=await server.ssrLoadModule("/src/groundSurface.ts");
-  const {growTree}=await server.ssrLoadModule("/src/trees.ts");
-  const {treeSeeds,horizonSize,canopySize}=await server.ssrLoadModule("/src/lightingBake.ts");
+  const {horizonSize,canopySize}=await server.ssrLoadModule("/src/lightingBake.ts");
   const {stalkGeometry,stalkHeight}=await server.ssrLoadModule("/src/meadowRender.ts");
   const {meadowPitch}=await server.ssrLoadModule("/src/meadow.ts");
   const {lawnPlants,lawnPitch,lawnHeight}=await server.ssrLoadModule("/src/lawn.ts");
@@ -185,5 +125,4 @@ try{
   await save("mud-material",mud.material);
   await save("meadow",canopyTransfer(meadowPlants(stalkGeometry(),stalkHeight),meadowPitch,stalkHeight(1,1,1),canopySize));
   await save("lawn",canopyTransfer(lawnPlants().map(blades=>blades.map(([a,b,c])=>face(a,b,c))),lawnPitch,lawnHeight,canopySize));
-  for(const seed of treeSeeds) await save("oak-"+seed,treeTransfer(growTree(seed,new Vector3())));
 }finally{await server.close();}

@@ -12,7 +12,7 @@ import { nextWave, pickFight } from "./rules/waves";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
 import type { SeasonMusic } from "./seasonMusic";
-import type { Cameraman, outlooks } from "./view/cameraman";
+import type { Cameraman } from "./view/cameraman";
 import type { Show } from "./view/show";
 import type { Stage } from "./view/stage";
 
@@ -49,8 +49,6 @@ export class StudyTools {
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly handling = input("handling-new");
-  private readonly oaks = input("oaks-new");
-  private readonly outlook = el("oaks-view") as HTMLSelectElement;
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -107,8 +105,6 @@ export class StudyTools {
     };
     this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
     this.handling.onchange = () => { this.handling.blur(); this.tell(); };
-    this.oaks.onchange = () => { this.oaks.blur(); this.growOaks(); };
-    this.outlook.onchange = () => { this.outlook.blur(); this.growOaks(); };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
@@ -226,7 +222,7 @@ export class StudyTools {
   // Before a fixture is laid out, everything goes back to how it starts.
   reset(fixture: FixtureId | undefined) {
     // Nobody disturbs the music until they are asked to.
-    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music && !fixtureOf(fixture).oaks;
+    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.scene = fixtureOf(fixture);
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     const { scene } = this;
@@ -241,13 +237,6 @@ export class StudyTools {
     this.applySnow();
     this.stage.syncLighting();
     this.cameraman.range = devFixtures && this.pistol;
-    this.growOaks();
-  }
-  // The oaks on trial stand only in their own fixture.
-  private growOaks() {
-    if (!devFixtures) return;
-    this.stage.trees.renew(!!this.scene.oaks && this.oaks.checked);
-    this.cameraman.outlook = this.scene.oaks && this.outlook.value ? this.outlook.value as keyof typeof outlooks : undefined;
   }
   private applySeason() { this.stage.setSeason(this.picked!); }
   // The year goes round in its order, out from where the fighter stands.
@@ -296,6 +285,5 @@ export class StudyTools {
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
-    for (const node of document.querySelectorAll<HTMLElement>(".for-oaks")) node.hidden = !this.scene.oaks;
   }
 }

@@ -41,18 +41,11 @@ export interface Subject {
   covered?: { below: number; beside: number };
 }
 
-// Other places to look at the oaks from.
-export const outlooks = {
-  near: { height: 7.2, back: 6.6, aim: 2.3, lead: 3.4 },
-  low: { height: 1.7, back: 7.5, aim: 3.1, lead: 5 },
-  above: { height: 19, back: 12, aim: .5, lead: 2.5 },
-} as const;
 // One player's view of the game. The rules only hear where it looks.
 export class Cameraman implements Eyes {
   yaw = 0;
   // The pistol is checked against a row of targets that has to fit the picture.
   range = false;
-  outlook?: keyof typeof outlooks;
   private sprint = 0;
   // 1 while a boss or the keeper is in the frame as well.
   private duel = 0;
@@ -169,7 +162,7 @@ export class Cameraman implements Eyes {
       this.tremble();
       return;
     }
-    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.outlook ? outlooks[this.outlook] : gameplayFrame;
+    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = gameplayFrame;
     const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
     // Move the pair to the middle of what the choices leave of the picture.
     if (subject.covered) {

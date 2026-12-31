@@ -113,7 +113,6 @@ uniform vec4 treeFlex;
 #endif
 #if defined(TREE_BOTANY) || (defined(PLANAR_SHADOW) && defined(TREE_FLEX))
 ${seasonShader}
-uniform float leafyOaks;
 ${yearShader}
 #endif
 #ifdef TREE_BOTANY
@@ -125,10 +124,6 @@ attribute vec4 treeSurface;
 flat varying vec4 botany;
 flat varying vec2 crownYear;    // spring and autumn in this crown
 flat varying vec2 treeWinter;   // snow along this limb, and how bare the crown is
-#endif
-#ifdef TREE_SHED
-attribute float leafOrder;
-uniform float releasedLeaves;
 #endif
 #ifdef CHIMERA_GAZE
 uniform vec4 eyeRotation[2];
@@ -386,8 +381,8 @@ void main() {
   #if defined(PLANAR_SHADOW) && defined(TREE_FLEX)
     // A bare crown throws the shadow of its twigs only.
     if(snowCover>0. && finish.x<.8) {
-      float bare=seasonTurn.w==0. ? 1. : winterPart(seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.)),vec2(.4,1.1),vec2(1.9,2.9));
-      if(leafyOaks>0. && seasonTurn.w>0.)bare=smoothstep(0.,1.4,leafFallAge(modelMatrix[3].xz)-.9-5.*fract(sin(dot(center,vec3(12.99,78.23,37.72)))*437.585));
+      float bare=seasonTurn.w>0. ? smoothstep(0.,1.4,leafFallAge(modelMatrix[3].xz)-.9-5.*fract(sin(dot(center,vec3(12.99,78.23,37.72)))*437.585))
+        : seasonTurn.w<0. ? winterPart(seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.)),vec2(0.,1.),vec2(1.9,2.9)) : 1.;
       size*=mix(vec3(1.),vec3(.20,1.,.20),bare);
     }
   #endif
@@ -523,62 +518,20 @@ void main() {
   #ifdef TREE_BOTANY
     botany=treeSurface;
     treeWinter=vec2(0.);
-    // One leaf turns before another. A fallen one goes by where it is.
-    float one=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55);
-    if(yearTurn.w>0. || dot(yearTo,vec2(1.))>0.)yearAt(modelMatrix[3].x!=0. ? modelMatrix[3].xz : center.xz,botany.w<0. ? .5*one : 0.);
+    if(yearTurn.w>0. || dot(yearTo,vec2(1.))>0.)yearAt(modelMatrix[3].xz,0.);
     crownYear=yearLook;
-    if(botany.w<0. && yearLook.x+yearLook.y>0.) {
-      // Young leaves in spring, a few trees in blossom. The crowns have
-      // begun to thin in autumn.
-      float tree=fract(sin(dot(floor(modelMatrix[3].xz*4.),vec2(12.99,78.23)))*437.585);
-      botany.y=yearLook.x*step(tree,.24);
-      size*=1.-.24*yearLook.x*(1.-botany.y);
-      // A falling leaf moves, and belongs to no tree.
-      if(modelMatrix[3].x!=0.)size*=1.-yearLook.y*step(one,.30);
-    }
     if(snowCover>0.) {
-      // A change climbs from the trunk out to the twigs.
-      float age=seasonTurn.w==0. ? 0. : seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.));
-      treeWinter=vec2(winterPart(age,vec2(1.,2.),vec2(.1,1.)),winterPart(age,vec2(.4,1.1),vec2(1.9,2.9)));
-      // The new crowns come down first. Then the frost settles on the twigs.
-      if(leafyOaks>0. && seasonTurn.w>0.) {
+      float along=.16*length(center-vec3(0.,.8,0.));
+      if(seasonTurn.w>0.) {
+        // The leaves come down first. Then the frost climbs from the trunk out to
+        // the twigs.
         float fall=leafFallAge(modelMatrix[3].xz);
-        treeWinter=vec2(smoothstep(6.,10.5,fall-.16*length(center-vec3(0.,.8,0.))),smoothstep(1.2,7.,fall));
+        treeWinter=vec2(smoothstep(6.,10.5,fall-along),smoothstep(1.2,7.,fall));
+      } else {
+        float age=seasonTurn.w==0. ? 0. : seasonAge(modelMatrix[3].xz)-along;
+        treeWinter=vec2(winterPart(age,vec2(0.,1.),vec2(.1,1.)),winterPart(age,vec2(0.,1.),vec2(1.9,2.9)));
       }
-      if(botany.w<0.) {
-        // An oak holds on to a few withered sprays all winter, low and close
-        // to the trunk. Everything else has long blown away.
-        float spray=fract(sin(dot(floor(center*1.7),vec3(12.99,78.23,37.72)))*43758.55);
-        float inner=smoothstep(1.2,2.9,length(center-vec3(0.,3.2,0.)));
-        bool clings=spray<=mix(.36,.07,inner);
-        if(clings) botany.x=winterPart(age,vec2(.2,.9),vec2(1.5,2.4));
-        else {
-          float own=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55), t;
-          bool gone=true;
-          if(seasonTurn.w>0.) {
-            // All of them let go at once, wither in the air and are dust
-            // before they land.
-            t=max(0.,age-.25-.55*own);
-            gone=t>1.5;
-            vec3 away=vec3(.32*center.x,.5,.32*center.z)+vec3(cos(own*40.),.5*own,sin(own*40.));
-            posed+=away*.9*(1.-exp(-2.*t));
-            posed.y=max(.03,posed.y-1.1*t*t);
-            size*=1.-smoothstep(.35,1.5,t);
-            botany.x=smoothstep(0.,.55,t);
-          }else if(seasonTurn.w<0.) {
-            float grown=(age-1.8-.5*own)/.8;
-            if(grown>0.) {
-              // They unfold from the trunk outward, a little too large at
-              // first, and shiver until they are still.
-              float u=min(grown,1.)-1.;
-              size*=1.+2.9*u*u*u+1.9*u*u;
-              posed+=.035*exp(-2.2*grown)*vec3(sin(31.*grown+own*40.),cos(27.*grown+own*70.),sin(29.*grown+own*90.));
-              gone=false;
-            }
-          }
-          if(gone) {gl_Position=vec4(2.,2.,2.,1.);return;}
-        }
-      }else if(botany.w==0.) size.xz+=vec2(.007*treeWinter.x);   // snow along the twigs
+      if(botany.w==0.) size.xz+=vec2(.007*treeWinter.x);   // snow along the twigs
     }
     #ifdef TREE_TRANSFER
       // Tree slots and fallen crowns use uniform scale. Carry the visibility
@@ -586,9 +539,6 @@ void main() {
       vec3 lobe=(15.*skyTransfer.rgb-7.)/7.;
       treeExposure=vec4(mat3(modelMatrix)*lobe/length(modelMatrix[0].xyz),skyTransfer.a);
     #endif
-  #endif
-  #ifdef TREE_SHED
-    if(leafOrder>0. && leafOrder<=releasedLeaves){gl_Position=vec4(2.,2.,2.,1.);return;}
   #endif
   #ifdef TREE_FLEX
     float treeHeight=max(0.,center.y-.35)*.17, reach=min(1.25,length(center.xz)*.49);
@@ -1110,8 +1060,7 @@ uniform vec3 treeViewer;
 #ifdef TREE_TRANSFER
 flat varying vec4 treeExposure;
 #endif
-uniform sampler2D barkScan, leafScan;
-uniform float snowPowder;
+uniform sampler2D barkScan;
 flat varying vec4 botany;
 flat varying vec2 crownYear;
 flat varying vec2 treeWinter;

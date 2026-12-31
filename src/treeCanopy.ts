@@ -1,25 +1,14 @@
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
+import { blownLeaves } from "./crown";
 import { snowLies } from "./season";
 import { dressTree } from "./treeSurface";
-
-// Allocate an ID to each actual leaf. Successive groups come from different
-// twigs, and each tree instance can shed its own leaves from the shared model.
-export function numberLeaves(leaves: Splat[], random: () => number) {
-  const twigs: Splat[][] = [];
-  for (let i=0; i<leaves.length; i+=3) twigs.push(leaves.slice(i,i+3));
-  for (let i=twigs.length-1; i>0; i--) {
-    const j = Math.floor(random()*(i+1));
-    [twigs[i],twigs[j]] = [twigs[j],twigs[i]];
-  }
-  return twigs.flat();
-}
 
 type Pulse = { time: number; x: number; z: number; leaves: number; dropped: number };
 export class CanopyMotion {
   readonly flex = {value:new T.Vector4()};
   readonly released = {value:0};
-  // What the wind adds to it, for the oaks that feel it.
+  // What the wind adds to it.
   readonly wind = new T.Vector4();
   private pulses: Pulse[] = [];
   get active() { return this.pulses.length>0; }
@@ -71,29 +60,29 @@ const capacity=256;
 const up=new T.Vector3(0,1,0), pitchAxis=new T.Vector3(1,0,0);
 export class FallingLeaves {
   readonly mesh: T.Mesh;
+  // Where snow lies, lumps of it fall and not leaves. They move in the same way.
+  readonly powder: T.Mesh;
+  private snowy=false;
   private leaves: Leaf[]=[];
   private readonly geometry: T.InstancedBufferGeometry;
   private readonly position=new T.Vector3();
   private readonly rotation=new T.Quaternion();
   private readonly turn=new T.Quaternion();
-  private readonly powder:T.IUniform<number>;
-  // Another picture of the same leaves, for the new oaks.
-  fresh?: T.Mesh<T.InstancedBufferGeometry>;
 
   constructor(private readonly floor:number) {
     const seed:Splat={p:[0,0,0],s:[.04,.08,.005],c:0xb06e30,rough:.94};
-    this.mesh=cloud(Array(capacity).fill(seed));
-    this.mesh.name="Falling leaves";
-    this.mesh.frustumCulled=false;
-    this.geometry=this.mesh.geometry as T.InstancedBufferGeometry;
+    this.powder=cloud(Array(capacity).fill(seed));
+    this.powder.name="Falling lumps of snow";
+    this.powder.frustumCulled=false;
+    this.geometry=this.powder.geometry as T.InstancedBufferGeometry;
     const surface = new Float32Array(capacity*4);
     for (let i=0;i<capacity;i++) surface[4*i+3]=-1;
     this.geometry.setAttribute("treeSurface",new T.InstancedBufferAttribute(surface,4));
-    const material=this.mesh.material as T.ShaderMaterial;
+    const material=this.powder.material as T.ShaderMaterial;
     dressTree(material);
-    // Where snow lies these are lumps of it, and none is held back.
+    // No snow lies on these as on a bough.
     material.uniforms.snowCover={value:0};
-    this.powder=material.uniforms.snowPowder={value:0};
+    this.mesh=blownLeaves(this.geometry);
     for(const name of ["center","radii","pigment","rotation"])
       (this.geometry.getAttribute(name) as T.InstancedBufferAttribute).setUsage(T.DynamicDrawUsage);
     this.reset();
@@ -107,8 +96,7 @@ export class FallingLeaves {
     const tint=new T.Color().setRGB(rgba.getX(index),rgba.getY(index),rgba.getZ(index));
     const rotation=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().extractRotation(matrix))
       .multiply(new T.Quaternion(rot.getX(index),rot.getY(index),rot.getZ(index),rot.getW(index)));
-    const snowy=snowLies(matrix.elements[12],matrix.elements[14]);
-    this.powder.value=Number(snowy);
+    const snowy=this.snowy=snowLies(matrix.elements[12],matrix.elements[14]);
     if(snowy)size.setScalar(.022+.05*Math.random()**2);
     const a=Math.random()*Math.PI*2, flex=motion.flex.value;
     const kick=new T.Vector3(local.x*.8+4*(flex.x+flex.z),.2+Math.random()*.6,local.z*.8+4*(flex.y+flex.w))
@@ -153,11 +141,13 @@ export class FallingLeaves {
       tints.setXYZ(live,leaf.tint.r,leaf.tint.g,leaf.tint.b);
       this.leaves[live++]=leaf;
     }
-    this.leaves.length=this.geometry.instanceCount=live;
-    const fresh=!!this.fresh && !this.powder.value;
-    this.mesh.visible=live>0 && !fresh;
-    if(this.fresh){this.fresh.geometry.instanceCount=live;this.fresh.visible=live>0 && fresh;}
+    this.show(live);
     for(const a of [centers,turns,sizes,tints])a.needsUpdate=true;
   }
-  reset() {this.leaves.length=this.geometry.instanceCount=0;this.mesh.visible=false;if(this.fresh)this.fresh.visible=false;}
+  private show(count:number) {
+    this.leaves.length=this.geometry.instanceCount=(this.mesh.geometry as T.InstancedBufferGeometry).instanceCount=count;
+    this.mesh.visible=count>0 && !this.snowy;
+    this.powder.visible=count>0 && this.snowy;
+  }
+  reset() {this.show(0);}
 }

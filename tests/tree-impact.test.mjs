@@ -275,12 +275,11 @@ test("a blade hit shakes only its tree and releases the matching canopy leaves o
   assert.equal(nearby.canopy.flex.value.lengthSq(),0);
   const count=leaves.geometry.instanceCount;
   assert.ok(count>0 && count<shed());
-  const sample=slot.model.leafStart;
-  assert.equal(slot.model.geometry.getAttribute("leafOrder").getX(sample),1);
-  const branch=motion.deform(new Vector3().fromBufferAttribute(slot.model.geometry.getAttribute("center"),sample)).applyMatrix4(slot.placement);
+  const {source}=slot.model.foliage;
+  const branch=motion.deform(new Vector3().fromBufferAttribute(source.getAttribute("center"),0)).applyMatrix4(slot.placement);
   const first=new Vector3().fromBufferAttribute(leaves.geometry.getAttribute("center"),0);
   assert.ok(first.distanceTo(branch)<.6 && first.y>1.8);
-  assert.equal(leaves.geometry.getAttribute("pigment").getX(0),slot.model.geometry.getAttribute("pigment").getX(sample));
+  assert.ok(Math.abs(leaves.geometry.getAttribute("pigment").getX(0)-source.getAttribute("pigment").getX(0))<1e-6);
   for(let i=0;i<32;i++)world.tick(1/60);
   assert.equal(leaves.geometry.instanceCount,shed());
   assert.equal(slot.mesh.material.uniforms.releasedLeaves.value,shed());
