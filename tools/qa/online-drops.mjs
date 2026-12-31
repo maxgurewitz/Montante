@@ -32,7 +32,7 @@ try {
   await o.until("both fairies to say what happened", async () => {
     for (const p of o.pair) words.add(p.name + ": " + await note(p));
     const said = [...words].join("\n");
-    return /They’ve gone quiet/.test(said) && /We’ve lost the connection/.test(said);
+    return /They’ve gone quiet/.test(said) && /I’ve lost contact/.test(said);
   }, 15);
   h = await host.state();
   assert.equal(h.mode, "playing");
