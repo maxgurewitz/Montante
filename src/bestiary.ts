@@ -141,7 +141,7 @@ export const bestiary = [
   // the study of the new looks has them, so no wave ever picks one. Those that
   // are `like` another fight and sound as it does.
   {
-    species: "folk-crocodile", like: 1, tailSegments: 8, size: 1.55, sizeClass: "large", damage: 25, frequency: 0,
+    species: "folk-crocodile", like: 1, liveLimit: 1, tailSegments: 8, size: 1.55, sizeClass: "large", damage: 25, frequency: 0,
     mass: 2.6, releaseAt: .34, contactAt: .5, recoverAt: .57, pace: 2.15, stride: .76, hip: .86, pitch: -1.02, attackTime: 2.6, lunge: 4.2,
   },
   {
