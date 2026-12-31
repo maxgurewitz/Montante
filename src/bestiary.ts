@@ -415,3 +415,15 @@ export function attackTravel(form: number, cycle: number) {
   }
   return (beat + drive) / count;
 }
+
+// ---- A study of larger heads
+// From above, the faces of these four are only a few dots wide. With these sizes
+// the heads of the ram and the wolf are as long as the jackal's. Everyone else
+// has a head that suits the game, and keeps it.
+const suitedHeads: Partial<Record<typeof bestiary[number]["species"], number>> = {
+  "folk-goat": 1.55, "folk-wolf": 1.45, "folk-monkey": 1.3, "folk-hyena": 1.18,
+};
+export const headSizeOf = (form: number, asked: number) => {
+  const suited = suitedHeads[bestiary[form].species];
+  return suited ? asked || suited : 1;
+};
