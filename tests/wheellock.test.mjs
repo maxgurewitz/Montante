@@ -917,3 +917,46 @@ test("the riding cape lies over the arm that reaches back under it",async t=>{
   }
   assert.ok(met>40 && bare<.06*met,`${bare} of ${met} places show`);
 });
+
+test("the arm that is left with the sword bends the same natural way, whatever he did before",()=>{
+  const ends=[];
+  for(const cuts of [0,1,2]){
+    const g=handled(), rig=rules.rigOf(g.f);
+    for(let i=0;i<cuts;i++){g.play(.05,{k:"strike",heading:0});g.play(1.5);}
+    let last, aimed;
+    for(let i=0;i<220;i++){
+      g.play(1/60,...i ? [g.aim] : g.press);
+      const pose=rules.pistolPose(g.f);
+      rig.root.updateMatrixWorld(true);
+      const own=p=>rig.spine.worldToLocal(p), shoulder=own(rig.arms[1].getWorldPosition(v())), hand=own(rig.forearms[1].localToWorld(rig.hold.clone()));
+      const elbow=own(rig.forearms[1].getWorldPosition(v())).sub(shoulder.lerp(hand,.5)).normalize();
+      if(pose?.draw===1 && pose.sweep>.2)assert.ok(elbow.z>-.05,`forwards at ${i}: ${elbow.z.toFixed(2)}`);
+      if(last && pose?.lead>.99){
+        assert.ok(elbow.x>-.10,`into the ribs at ${i}: ${elbow.x.toFixed(2)}`);
+        assert.ok(elbow.distanceTo(last)<.05,`it snaps at ${i}`);
+        aimed=elbow;
+      }
+      last=elbow;
+    }
+    ends.push(aimed);
+  }
+  for(const end of ends)assert.ok(end.distanceTo(ends[0])<.03);
+});
+
+test("his body leans away from the arm that goes round, and his eyes stay on the target",()=>{
+  const g=handled(), rig=rules.rigOf(g.f), up=v(), seen=[];
+  for(let i=0;i<200;i++){
+    g.play(1/60,...i ? [g.aim] : g.press);
+    const pose=rules.pistolPose(g.f);
+    if(!pose)continue;
+    rig.root.updateMatrixWorld(true);
+    up.set(0,1,0).transformDirection(rig.spine.matrixWorld);
+    seen.push({sweep:pose.sweep,lead:pose.lead,side:up.x,ahead:-up.z,height:rig.hip.position.y,level:v(0,1,0).transformDirection(rig.head.matrixWorld).y});
+  }
+  const near=s=>seen.filter(t=>!t.lead && Math.abs(t.sweep-s)<.03), out=near(.22)[0], behind=near(.72)[0], grip=near(1).at(-1), aims=seen.at(-1);
+  assert.ok(out.side>.18 && out.ahead<.25,JSON.stringify(out));
+  assert.ok(behind.side>.15 && behind.ahead>.28,JSON.stringify(behind));
+  assert.ok(grip.height<out.height-.05 && aims.height>grip.height+.02,JSON.stringify([out,grip,aims]));
+  assert.ok(Math.abs(aims.side)<.15);
+  for(const t of seen)assert.ok(t.level>.8,JSON.stringify(t));
+});

@@ -512,7 +512,7 @@ export class FighterView {
     this.attacker.updateMatrixWorld();
     this.figure.injuries!.setHealth(healthOf(f), this.attacker);
     if (!lost) return;
-    const { ponds, lawn, snow } = stage;
+    const { ponds, lawn, snow, wilds } = stage;
     if (ponds && at.y < .3) ponds.bleed(at, .046, .032);
     stage.spatter(this.mark.copy(at).setY(at.y + 1), travel, healthOf(f) === 0);
     // The fighter's own wounds throw no drops that the lawn or the snow could catch.
@@ -520,6 +520,7 @@ export class FighterView {
       const reach = .2 + 1.1 * Math.random(), side = .7 * (Math.random() - .5);
       lawn.grid.bleed(this.mark.set(at.x + travel.x * reach - travel.z * side, 0, at.z + travel.z * reach + travel.x * side), .02 + .02 * Math.random(), 0, clock);
       if (snow && snowLies(at.x, at.z)) snow.bleed(this.mark, .012 + .016 * Math.random(), 0);
+      wilds?.bleed(this.mark, .012 + .016 * Math.random(), 0);
     }
   }
   woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }

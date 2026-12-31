@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Vector3, BoxGeometry } from "three";
 
-let server, places, Animals, luck, Batch, PondLayout, heightOver, SoilField, soilSampler, LawnGrid;
+let server, places, Animals, luck, Batch, PondLayout, heightOver, SoilField, soilSampler, LawnGrid, Gore;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   places = await server.ssrLoadModule("/src/wild/places.ts");
@@ -12,6 +12,7 @@ before(async () => {
   ({ PondLayout } = await server.ssrLoadModule("/src/pondField.ts"));
   ({ SoilField, soilSampler } = await server.ssrLoadModule("/src/soil.ts"));
   ({ LawnGrid } = await server.ssrLoadModule("/src/lawn.ts"));
+  ({ Gore } = await server.ssrLoadModule("/src/wild/gore.ts"));
   ({ heightOver } = await server.ssrLoadModule("/src/wild/sweep.ts"));
 });
 after(async () => { await server?.close(); });
@@ -76,6 +77,25 @@ test("no grass grows through a stone, and its own tufts stand close around it", 
   const near = ([px, pz]) => Math.hypot(px - 10, pz - 3) < 3, open = lawn(), left = lawn((px, pz) => near([px, pz]));
   assert.ok(open.some(near));
   assert.deepEqual(left, open.filter(place => !near(place)));
+});
+
+test("blood is drawn only when it lands, stays while you are near and is forgotten far away", () => {
+  const drawn = [], renderer = { autoClear: true, getRenderTarget: () => null, setRenderTarget() {}, getClearColor: color => color, getClearAlpha: () => 1, setClearColor() {},
+    clear: () => drawn.push("clear"), render: scene => drawn.push(scene.children[0].geometry.instanceCount) };
+  const gore = new Gore(), next = (x, z) => { drawn.length = 0; gore.update(renderer, x, z); return [...drawn]; };
+  next(0, 0);
+  assert.deepEqual(next(0, 0), []);
+  gore.add(5, 5, .1, 1);
+  assert.deepEqual(next(0, 0), [1]);
+  assert.deepEqual(next(3, 0), []);
+  // Across the edge of the map it is drawn on both sides.
+  gore.add(36, 5, .1, 1);
+  assert.deepEqual(next(30, 0).filter(what => what !== "clear"), [2]);
+  assert.ok(next(80, 0).every(what => what === "clear"));
+  gore.fade(1);
+  assert.equal(gore.uniforms.bloodShow.value, 0);
+  assert.equal(next(80, 0)[0], "clear");
+  gore.dispose();
 });
 
 test("a batch draws what it is given and grows when it has to", () => {
