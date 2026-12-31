@@ -414,6 +414,22 @@ export class GameSound {
     mixer.update(this.windLoop?.meter);
   }
 
+  private lockSnap?: AudioBuffer;
+  // The cock comes down on the wheel: a short ring of steel, then the sear.
+  lockClick(at:Point){
+    const {context}=this;
+    if(!this.active || this.muted || context?.state!=="running")return;
+    if(!this.lockSnap){
+      const rate=32000, buffer=context.createBuffer(1,Math.ceil(.16*rate),rate), pcm=buffer.getChannelData(0);
+      for(const [start,level,pitch] of [[0,.55,2350],[.052,1,1720]])for(let i=Math.round(start*rate);i<pcm.length;i++){
+        const t=i/rate-start;
+        pcm[i]+=level*(.55*(2*Math.random()-1)*Math.exp(-900*t)+.30*Math.sin(2*Math.PI*pitch*t)*Math.exp(-95*t)
+          +.16*Math.sin(2*Math.PI*2.76*pitch*t)*Math.exp(-150*t)+.22*Math.sin(2*Math.PI*310*t)*Math.exp(-120*t));
+      }
+      this.lockSnap=buffer;
+    }
+    this.mixer?.play("combat",this.lockSnap,0,this.lockSnap.duration,at,.42,.97+Math.random()*.06);
+  }
   private pistolReport?: AudioBuffer;
   private waveAir?: AudioBuffer;
   // Render once at equip time. A dry snap, pressure pulse and turbulent

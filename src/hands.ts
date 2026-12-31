@@ -53,7 +53,9 @@ export class Hands {
   readonly leap = () => this.push({ k: "leap" });
   // A contact can start at center. Only directional input starts the draw.
   readonly press = () => { const f = this.me(); if (f && owns(f, "wheellock")) this.push({ k: "press" }); };
-  readonly trace = (x: number, y: number, time: number) => {
+  // x and y are how the hand has moved. `aim` is where that points, if his own
+  // steps have turned it since.
+  readonly trace = (x: number, y: number, time: number, aim = { x, y }) => {
     const f = this.me();
     if (!f) return;
     // Once a spin starts, all further samples in that hold belong to the gloves.
@@ -61,7 +63,7 @@ export class Hands {
       if (this.circle.sample(x, y, time, -Whirling.direction[f])) this.push({ k: "sustain" });
       return;
     }
-    if (owns(f, "wheellock")) this.push({ k: "hold", x, y, heading: x * x + y * y > .04 ? this.eyes.heading(x, y) : undefined });
+    if (owns(f, "wheellock")) this.push({ k: "hold", x, y, heading: x * x + y * y > .04 ? this.eyes.heading(aim.x, aim.y) : undefined });
     if (!owns(f, "gale-gloves") || pistolAiming(f)) return;
     if (glovesRemaining(Gloves, f, now) > 0 || Leaping.has(f) || Gait.special.of(f) || BombCast.has(f) || isOffBalance(f) || GiftWalk.has(f)) {
       this.circle.reset();

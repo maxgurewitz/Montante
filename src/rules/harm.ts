@@ -4,12 +4,13 @@ import { haloRadius } from "../fairyLight";
 import { beginHeavySteps, lethalLaunch, type StaggerImpact } from "../heavyAttack";
 import { cutEnd, feedRage } from "../motion";
 import { beginFall, fallRolling, pelvisVelocity, separateFall, torsoAtRest } from "../playerKnockdown";
+import { bestiary } from "../bestiary";
 import { redirectGuardAt } from "../swingRedirect";
 import { HeroHits } from "./hits";
 import { now } from "./time";
 import { wood } from "./wood";
 import { readRow } from "./columns";
-import { AcidStream, Away, Downed, Facing, Fallen, Gait, Health, HeavySteps, Knocked, Leaping, LeapMemory, Position, Rage,
+import { AcidStream, Away, Downed, Enemy, Facing, Fallen, Gait, Health, HeavySteps, Knocked, Leaping, LeapMemory, Position, Rage,
   Redirecting, Runner, Staggered, Swinging, Sword, TripSteps } from "./schema";
 import type { Entity } from "./ecs";
 import { healthOf, incomingDamageScale, isHere, isOffBalance, isStanding, mateOf, maxHealth, rigOf, steady, swingOf } from "./fighter";
@@ -36,7 +37,7 @@ function hurt(f: Entity, i: number, heading: Vector2 | undefined, weight: Stagge
   if (!isStanding(f) || healthOf(f) === 0 || now < Runner.invincibleUntil[f] || (Knocked.has(f) && fallRolling(Knocked, f))) return false;
   finishRefill(f);
   Runner.struckAt[f] = now;
-  const from = HeroHits.from.at(i), before = Health.left[f], left = Health.left[f] = Math.max(0, before - HeroHits.damage[i] * incomingDamageScale);
+  const by = HeroHits.by[i], from = HeroHits.from.at(i), before = Health.left[f], left = Health.left[f] = Math.max(0, before - HeroHits.damage[i] * incomingDamageScale);
   if (heading) travel.set(heading.x, 0, heading.y);
   else travel.copy(Position.at(f)).sub(from);
   fx.hurt(f, before - left, !!weight, !!weight?.launch, from, travel.normalize());
@@ -51,7 +52,7 @@ function hurt(f: Entity, i: number, heading: Vector2 | undefined, weight: Stagge
   } else if (!alive) Fallen.add(f, { at: now });
   // Resolve any contact the sword already made before it leaves the fighter's hands.
   if (!alive) finishWounds(f, 0, true);
-  if (HeroHits.staggers[i] || !alive) receiveImpact(f, from, HeroHits.yaw[i], HeroHits.strength[i], heading, weight, !alive && !waits);
+  if (HeroHits.staggers[i] || !alive) receiveImpact(f, from, HeroHits.yaw[i], HeroHits.strength[i], heading, weight, !alive && !waits, jostles(by, weight));
   if (!alive && !waits) {
     // Whoever was waiting on the ground has nobody left to help them.
     if (Downed.has(mate)) giveIn(mate);
@@ -79,12 +80,15 @@ export function letFall(f: Entity, from: Vector3, yaw: number, strength: number,
   if (isStanding(f)) receiveImpact(f, from, yaw, strength, way, weight, false);
 }
 
+// The small ones only jostle him. It takes more to put the pistol out of his hand.
+const jostles = (by: Entity, weight: StaggerImpact | undefined) => !weight && Enemy.has(by) && bestiary[Enemy.form[by]].sizeClass === "small";
+
 function receiveImpact(f: Entity, from: Vector3, yaw: number, strength: number, strikeDirection: Vector2 | undefined,
-    weight: StaggerImpact | undefined, fatal: boolean) {
+    weight: StaggerImpact | undefined, fatal: boolean, jostled = false) {
   const velocity = Runner.velocity.at(f), rig = rigOf(f), downed = Downed.has(f);
   Runner.hurt[f] = 1;
   clearBombCast(f);
-  pistolCancel(f);
+  if (!jostled || fatal || Downed.has(f) || Knocked.has(f)) pistolCancel(f);
   // A fresh launch can catch the fighter on the ground or halfway through rising.
   // Lighter follow-ups deal damage while the current fall continues.
   if (!fatal && !downed && Knocked.has(f) && !weight?.launch) return;
