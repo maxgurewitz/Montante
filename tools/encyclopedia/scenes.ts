@@ -149,7 +149,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["whirl"], 3),
   },
   wheellock: {
-    seed: 5, lens: 1.1, gifts: ["wheellock"], foes: [["crocodile", 9.5, 0], ["crocodile", 11.5, .2], ["crocodile", 13.5, 0]],
+    seed: 5, lens: 1.1, gifts: ["wheellock"], foes: [["goat", 9.5, 0], ["goat", 11.5, .2], ["goat", 13.5, 0]],
     *play(sight) {
       yield* wait(.3, { aim: right });
       yield* wait(2.35, { aim: right, attack: true });
@@ -248,7 +248,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["attacked"], 1) ?? unhurt(seen),
   },
   "jumping-slam": {
-    seed: 7, lens: 1.9, foes: [["crocodile", 1.2, 7]],
+    seed: 7, lens: 1.9, foes: [["goat", 1.2, 7]],
     *play(sight) {
       yield* wait(.6, { aim: ahead(sight) });
       yield* slam(sight);
