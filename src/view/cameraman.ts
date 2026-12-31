@@ -42,14 +42,11 @@ export const outlooks = {
   low: { height: 1.7, back: 7.5, aim: 3.1, lead: 5 },
   above: { height: 19, back: 12, aim: .5, lead: 2.5 },
 } as const;
-const closeFrame = { height: 2.4, back: 3.6, aim: 1.6, lead: 3 };
 // One player's view of the game. The rules only hear where it looks.
 export class Cameraman implements Eyes {
   yaw = 0;
   // The pistol is checked against a row of targets that has to fit the picture.
   range = false;
-  // Over the shoulder, to study a coat.
-  close = false;
   outlook?: keyof typeof outlooks;
   private sprint = 0;
   // 1 while a boss or the keeper is in the frame as well.
@@ -167,7 +164,7 @@ export class Cameraman implements Eyes {
       this.tremble();
       return;
     }
-    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.outlook ? outlooks[this.outlook] : this.close ? closeFrame : gameplayFrame;
+    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.outlook ? outlooks[this.outlook] : gameplayFrame;
     const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
     // Lift the pair above the waiting room's panel.
     if (subject.gathering) { pair.x += 1.5 * sin; pair.z += 1.5 * cos; }

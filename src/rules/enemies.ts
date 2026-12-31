@@ -1,5 +1,5 @@
 import { Frustum, MathUtils, Matrix4, Sphere, type Triangle, Vector2, Vector3 } from "three";
-import { bestiary, heirOf, hitsBySize, isFolk, jackalForm, monkeyForm, ramForm, waveSpawnSlot } from "../bestiary";
+import { bestiary, heirOf, hitsBySize, jackalForm, monkeyForm, ramForm, waveSpawnSlot } from "../bestiary";
 import type { BeastRig } from "../beastPose";
 import type { Blow } from "../sever";
 import { enemyDamageScale, enemyPaceBonus } from "../waves";
@@ -10,7 +10,7 @@ import { bodyOf, isPosed, poseEnemies, poseEnemy, spitYawOf } from "./bodies";
 import { push } from "./columns";
 import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
-import { bossKinds, type Foe, formOf, furred, isBoss, redrawn } from "./fixtures";
+import { bossKinds, formOf, isBoss } from "./fixtures";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
 import { drawBlood } from "./gifts";
@@ -68,7 +68,7 @@ export interface EnemyCues extends ShotCues, AcidCues {
 // ---- A tick
 export function stepEnemies(dt: number) {
   // The ranks that a pistol is tried on hold still until they are shaken.
-  if (now >= Wave.ranksHoldUntil[arena] && !(Study.still[arena] && fixture().hair)) {
+  if (now >= Wave.ranksHoldUntil[arena]) {
     chooseTargets(dt);
     sizeUp(dt);
     grantAttackSlots();
@@ -177,29 +177,6 @@ export function spawnPistolRanks() {
   }
   Wave.ranksHoldUntil[arena] = now + pistolStats.holdSeconds + 5;
   Wave.intermission[arena] = 0;
-}
-
-// Everyone with a coat, in an arc around the fighter, or one kind of them seen
-// from the front, the side and behind. Of one too large to come in company there
-// is one.
-export function spawnFurred() {
-  const at = Position.at(fighterAt(0));
-  const asked = [...furred, ...redrawn].find(kind => kind === Study.foe.of(arena));
-  const kind = asked && bestiary[formOf(asked)], most = kind && isFolk(formOf(asked)) && "liveLimit" in kind ? Math.min(3, kind.liveLimit) : 3;
-  const cast: readonly Foe[] = asked ? Array<Foe>(most).fill(asked) : redrawn, middle = (cast.length - 1) / 2;
-  const away = asked ? 5.2 : 6.4, from = at.clone().setY(1);
-  const spot = (yaw: number, i: number) => {
-    const bearing = yaw - (i - middle) * (asked ? .40 : .30);
-    return new Vector3(at.x - away * Math.sin(bearing), 1, at.z - away * Math.cos(bearing));
-  };
-  // No tree should stand among them or in the way.
-  const ahead = viewOf(0).yaw, clear = [0, .4, -.4, .8, -.8, 1.3, -1.3, 2, -2, Math.PI].find(turn =>
-    cast.every((_, i) => wood.projectileContact(from, spot(ahead + turn, i), .8) > 1)) ?? 0;
-  return cast.filter((kind, i) => {
-    const side = i - middle, { x, z } = spot(ahead + clear, i), e = addEnemy(formOf(kind), x, z);
-    if (e) Facing.yaw[e] += asked ? [.35, Math.PI / 2, Math.PI - .35][i] : .55 * Math.sign(side);
-    return e;
-  }).length;
 }
 
 // ---- Taking a blow
