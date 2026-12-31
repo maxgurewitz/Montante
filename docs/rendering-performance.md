@@ -122,6 +122,20 @@ class CorpseStore {
 | CPU time of that frame | 23 ms | 11 ms |
 | New GPU buffers | about 255 | 0 |
 
+### The fighter's hidden layers were lit
+
+A fighter is made of about 86,000 splats at the usual distance, and most of them lie behind others. Each writes its own depth, so the card lit them all. `src/fighterFront.ts` now draws the depth of the solid ones first:
+
+```ts
+front.draw(fighters);        // depth only, into a target of its own
+// then in the shader of the picture, before any light
+if (frontKnown && depth > frontAt(pixel) + 0.001) discard;
+```
+
+Only splats that are at least 99.5% solid count as cover, so soft edges still blend. Each splat also works out in the vertex shader which of the eight blood marks reach it, and its pixels look at no others.
+
+On an M1 Max, in eight moments of wave 23, the depth pass saved 1.1 to 6.6 ms a picture, 3.5 on average. What the fighter costs went from about 5.8 to 2.3 ms. Compare them in turn, many times over: the card changes its clock, and single measurements differ by more than that.
+
 ### What it costs
 
 Loading in the software renderer went from about 29 to 54 seconds, nearly all of it from drawing the shaders. A real graphics chip is far quicker at this, but nobody has timed it on a phone. The store also holds its parts in memory for the whole session.

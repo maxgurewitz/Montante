@@ -75,6 +75,8 @@ export class ImpactPrograms {
     }
     for (const plate of hero.outfit?.plates ?? []) stain(plate,{FIGHTER_BLOOD:1});
     if (hero.cape) stain(hero.cloak!.surface,{FIGHTER_BLOOD:1});
+    // The crest on the riding cape catches blood too (see FighterBlood).
+    for (const crest of hero.cape?.trimmings.slice(0,1) ?? []) stain(crest,{FIGHTER_BLOOD:1});
     const {geometry, material: timber} = trees.slots[0].model, trunk = new T.Mesh(geometry,timber);
     this.splat(group,trunk,material => { Object.assign(material.defines,struckTreeDefines); });
     // The stump loses its canopy bake when the crown separates.
