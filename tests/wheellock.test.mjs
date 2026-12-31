@@ -876,7 +876,7 @@ test("while he feels for the grip his elbow stays behind his chest, the way an a
   assert.ok(seen>20);
 });
 
-test("the riding cape lies over the arm that reaches back under it",async t=>{
+test("the riding cape lies over the arm that reaches back under it, and leaves the forearm in view",async t=>{
   const {RidingCape}=await rules.load("/src/ridingCape.ts");
   const g=handled(), rig=rules.rigOf(g.f), hero=new Figure(false,0), {bones}=hero.hero, cape=new RidingCape(hero);
   t.after(()=>hero.dispose());
@@ -886,7 +886,7 @@ test("the riding cape lies over the arm that reaches back under it",async t=>{
   const cell=p=>Math.round(p.x*40)+","+Math.round(p.y*40);
   // As the camera sees him: from behind and high up.
   const seen=p=>p.set(p.x,.55*p.y-.835*p.z,.835*p.y+.55*p.z);
-  let met=0, bare=0;
+  let met=0, bare=0, hidden=0;
   for(let i=0;i<150;i++){
     g.play(1/60,...i ? [g.aim] : g.press);
     skeletons.writePose(bones,skeletons.readPose(rig.bones,new Float64Array(bones.joints.length*skeletons.poseSize)));
@@ -896,7 +896,7 @@ test("the riding cape lies over the arm that reaches back under it",async t=>{
     hero.root.updateMatrixWorld(true);
     cape.hang.update(1+i/60);
     // Until the hand comes off his hip with the pistol.
-    if(i<102 || i>132 || i%6)continue;
+    if(i<102 || i>132 || i%3)continue;
     const back=new Map();
     for(let j=0;j<center.count;j+=3){
       cape.hang.sample(p.fromBufferAttribute(center,j),q.set(chart.getX(j),chart.getY(j)));
@@ -913,9 +913,12 @@ test("the riding cape lies over the arm that reaches back under it",async t=>{
       if(cloth===undefined)continue;
       met++;
       if(cloth<at.z+.07)bare++;
+      if(k && cloth>at.z)hidden++;
     }
   }
   assert.ok(met>40 && bare<.06*met,`${bare} of ${met} places show`);
+  // His elbow is out to the side, so the forearm and the hand stay in view.
+  assert.equal(hidden,0);
 });
 
 test("the arm that is left with the sword bends the same natural way, whatever he did before",()=>{
@@ -959,4 +962,33 @@ test("his body leans away from the arm that goes round, and his eyes stay on the
   assert.ok(grip.height<out.height-.05 && aims.height>grip.height+.02,JSON.stringify([out,grip,aims]));
   assert.ok(Math.abs(aims.side)<.15);
   for(const t of seen)assert.ok(t.level>.8,JSON.stringify(t));
+});
+
+test("the arm that takes the pistol stays outside his body, from the reach to the aim",()=>{
+  const hero=new Figure(false,0), widest=new Map();
+  let shape;hero.spine.node.traverse(n=>{shape??=n.geometry?.getAttribute("center");});
+  // How far his trunk goes out, by height and direction.
+  const place=p=>`${Math.round(p.y*25)}:${Math.floor((Math.atan2(p.x,p.z)/Math.PI+1)*12)}`;
+  for(let i=0;i<shape.count;i++){const p=v().fromBufferAttribute(shape,i), k=place(p);widest.set(k,Math.max(widest.get(k)??0,Math.hypot(p.x,p.z)));}
+  hero.dispose();
+  for(const cuts of [0,1]){
+    const g=handled(), rig=rules.rigOf(g.f);
+    for(let i=0;i<cuts;i++){g.play(.05,{k:"strike",heading:0});g.play(1.5);}
+    let met=0;
+    for(let i=0;i<170;i++){
+      g.play(1/60,...i ? [g.aim] : g.press);
+      const pose=rules.pistolPose(g.f);
+      if(!pose || pose.draw<1 || pose.sweep<.6)continue;
+      rig.root.updateMatrixWorld(true);
+      const elbow=rig.forearms[0].getWorldPosition(v()), palm=supportPalm(rig,v());
+      for(const along of [0,.25,.5,.75,1]){
+        const p=rig.spine.worldToLocal(elbow.clone().lerp(palm,along)), trunk=widest.get(place(p));
+        if(trunk===undefined)continue;
+        met++;
+        const room=Math.hypot(p.x,p.z)-trunk;
+        assert.ok(room>.05,`${room.toFixed(3)} at ${i}, ${along} along the forearm, after ${cuts} cuts`);
+      }
+    }
+    assert.ok(met>200,`${met}`);
+  }
 });
