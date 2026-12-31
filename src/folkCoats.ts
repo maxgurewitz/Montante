@@ -144,7 +144,7 @@ export const folkCoats: Record<number, Coat> = {
         if (hollow > .55) return { many: 1, lie: [out, -.5, 1], long: .025, lift: .4, droop: .2, dye: [0x2c2219, 0x44372a] };
         return { many: 1, lie: flash ? [1.6 * out, .1, .9] : [1.6 * out, -.75, .75 + .3 * back], long: flash ? .05 : tuft ? .055 : .095, ...soft, lift: .7, dye: flash || tuft ? white : olive };
       }
-      if (kind === "jaw") return none({ many: max(smooth(-n.y, .1, .6), smooth(abs(p.x), .055, .078)), lie: [1.1 * out, -1, .25], long: .06, ...soft, dye: white });
+      if (kind === "jaw") return none({ many: max(smooth(-n.y, .45, .85), smooth(abs(p.x), .060, .084)) > .5 ? 1 : 0, lie: [1.1 * out, -1, .25], long: .036, ...soft, lift: 1.1, droop: .15, dye: white });
       const front = smooth(-n.z, .15, .55);
       if (kind === "spine") { const mantle = smooth(p.y, .34, .52) * (1 - .4 * front); return { many: 1, lie: [.8 * out, -1, .15], long: .06 + .07 * mantle, ...soft, dye: front > .5 ? cream : p.y > .1 && n.z > -.1 ? rust : tawny }; }
       if (kind === "hip") return { many: 1, lie: [.4 * out, -1, .15], long: .07, ...soft, dye: front > .5 ? cream : rust };

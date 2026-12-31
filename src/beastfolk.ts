@@ -24,7 +24,7 @@ export const folkBuild: Record<number, Body> = {
   [wolfFolk]: { shoulder: .402, pelvis: .152, chest: .86, neck: 1.04, nose: -.16, arm: .56, fore: .56, thigh: .72, shin: .60 },
   [hyenaFolk]: { shoulder: .36, pelvis: .135, chest: .80, neck: 1.00, nose: -.15, arm: .42, fore: .49, thigh: .46, shin: .41 },
   [crocForm]: { shoulder: .150, pelvis: .125, chest: .22, neck: .34, nose: 0, arm: .23, fore: .25, thigh: .25, shin: .24 },
-  [apeFolk]: { shoulder: .215, pelvis: .108, chest: .56, neck: .655, nose: -.095, arm: .40, fore: .42, thigh: .42, shin: .36 },
+  [apeFolk]: { shoulder: .208, pelvis: .112, chest: .56, neck: .655, nose: -.095, arm: .34, fore: .35, thigh: .36, shin: .31 },
 };
 // Where the jaw hangs, from the middle of the neck.
 export const folkHinge: Record<number, V3> = { [ramFolk]: [0, .085, -.035], [wolfFolk]: [0, .075, -.05], [hyenaFolk]: [0, .085, -.05], [apeFolk]: [0, .07, -.05] };
@@ -64,7 +64,7 @@ export const folkSkin: Record<number, Skin> = {
   [wolfFolk]: { base: 0x3c3836, blood: 0x42322e, stain: 0x1c1a1b, spots: .2, bone: 0x7d756e },
   [hyenaFolk]: { base: 0x86634b, blood: 0x6e4032, stain: 0x3a241a, spots: .4, bone: 0xc4a588 },
   [crocForm]: { base: 0x565c45, blood: 0x5a503a, stain: 0x262c22, spots: .4, bone: 0x9c9c78 },
-  [apeFolk]: { base: 0x9a7260, blood: 0x865044, stain: 0x553a30, spots: .3, bone: 0xcaa892 },
+  [apeFolk]: { base: 0xa67c68, blood: 0x9c6556, stain: 0x8a6151, spots: .1, bone: 0xcaa892 },
 };
 
 export interface Gaze { place: number[]; normal: number[]; radius: number; lidHeight: number; lidTilt: number; reach?: number[] }
@@ -73,7 +73,7 @@ export const folkOrbit: Record<number, Gaze> = {
   [wolfFolk]: { place: [.062, .246, -.180], normal: [.20, .03, -.98], radius: .0215, lidHeight: .80, lidTilt: -.10 },
   [ramFolk]: { place: [.066, .262, -.138], normal: [.26, .03, -.96], radius: .0225, lidHeight: .80, lidTilt: -.34 },
   [crocForm]: { place: [.060, .222, -.146], normal: [.34, .05, -.94], radius: .0190, lidHeight: .70, lidTilt: -.26 },
-  [apeFolk]: { place: [.050, .203, -.166], normal: [.16, .0, -.98], radius: .0215, lidHeight: .88, lidTilt: -.22 },
+  [apeFolk]: { place: [.050, .203, -.166], normal: [.16, .0, -.98], radius: .0250, lidHeight: 1.02, lidTilt: -.12 },
 };
 export const folkIris: Record<number, number> = { [hyenaFolk]: 0x1a0d07, [wolfFolk]: 0xe0a010, [ramFolk]: 0xc07a1c, [apeFolk]: 0x4a6030, [crocForm]: 0x62602e };
 
@@ -98,6 +98,8 @@ const nape = (clay: Clay, k: number, y = 0, z = 0, long = 1) => clay
   .add(muscle([[.095 * k, .215 + y, z], [.128 * k, .060, .085 + z], [.120 * k, .06 - .20 * long, .085 + .045 * long + z]], [.034 * k, .046 * k, .040 * k]), .03);
 const along: Record<number, V3> = { [hyenaFolk]: [0, -.6, .8], [wolfFolk]: [0, -.6, .8], [ramFolk]: [0, -.75, .66], [apeFolk]: [0, -.75, .66] };
 interface Head {
+  // How far behind the lips the tongue ends.
+  tongue?: number;
   // The head with its mouth shut.
   clay: Clay;
   // Where the lips meet, and how far they stay apart from each other.
@@ -240,32 +242,35 @@ function horns() {
 }
 function apeHead(): Head {
   const s = folkSkin[apeFolk], clay = nape(new Clay(), .70, -.02, -.035, .62)
-    // A child's round skull with a grown man's face low on it, and a muzzle.
-    .add(egg([0, .245, -.005], [.146, .138, .150]), .05).add(egg([0, .150, -.06], [.112, .10, .110]), .055)
-    .add(rod([0, .118, -.12], [0, .108, -.205], .066, .046), .05).add(egg([0, .052, -.150], [.046, .032, .044]), .035)
-    .add(egg([.078, .158, -.120], [.036, .032, .036]), .03)
-    // One long heavy ridge over both eyes.
-    .add(rod([.014, .247, -.174], [.092, .230, -.132], .020, .017), .022).raise(anguish(.245, .17))
-    .add(rod([0, .222, -.165], [0, .160, -.222], .017, .018), .02).add(egg([0, .150, -.234], [.019, .015, .015]), .010).add(egg([.017, .146, -.228], [.012, .011, .014]), .008)
-    .dig(egg([.050, .203, -.190], [.033, .025, .030]), .022).dig(egg([.0110, .141, -.246], [.0065, .006, .009]), .004)
-    .add(rod([0, .102, -.245], [.044, .106, -.200], .011, .007), .010).add(rod([0, .082, -.236], [.036, .088, -.200], .012, .008), .010)
+    // The round skull and the full cheeks of a cherub, with a grown man looking
+    // out of them.
+    .add(egg([0, .248, -.010], [.150, .142, .156]), .05).add(egg([0, .150, -.06], [.120, .102, .112]), .055)
+    .add(rod([0, .118, -.12], [0, .110, -.188], .062, .044), .05).add(egg([0, .050, -.146], [.040, .032, .044]), .035).add(egg([0, .018, -.100], [.074, .036, .060]), .04)
+    .add(egg([.074, .128, -.128], [.060, .056, .058]), .030)
+    // A soft brow.
+    .add(rod([.018, .250, -.166], [.088, .238, -.132], .015, .013), .030)
+    .add(rod([0, .205, -.165], [0, .160, -.204], .013, .016), .025).add(egg([0, .154, -.218], [.020, .017, .016]), .010).add(egg([.016, .149, -.210], [.012, .011, .013]), .008)
+    .dig(egg([.050, .203, -.190], [.033, .025, .030]), .022).dig(egg([.0105, .142, -.226], [.0058, .0055, .008]), .004)
+    .add(rod([0, .100, -.226], [.032, .108, -.200], .013, .007), .010).add(rod([0, .076, -.220], [.027, .084, -.198], .014, .008), .010)
     .add(egg([.150, .200, .000], [.030, .046, .013], 0, -.25), .016).dig(egg([.156, .202, -.014], [.018, .031, .014], 0, -.25), .008)
-    .raise((x, y, z) => -.0050 * bump(abs(x) - (.030 + .55 * (.150 - y)), .0055) * step(y, .085, .10) * (1 - step(y, .145, .16)) * step(-z, .13, .16))
-    .raise((x, y, z) => -.0022 * bump(abs(x) - .052, .030) * step(-z, .12, .15) * bump(y - .176, .012) * (1 + cos(y * 700)))
-    .raise((x, y, z) => .0022 * bump(abs(x), .07) * step(-z, .1, .13) * step(y, .252, .262) * (1 - step(y, .29, .31)) * cos(y * 300 + 4 * cos(x * 30)));
+    .raise((x, y, z) => -.0028 * bump(abs(x) - (.030 + .55 * (.150 - y)), .0055) * step(y, .085, .10) * (1 - step(y, .145, .16)) * step(-z, .13, .16))
+    .raise((x, y, z) => -.0010 * bump(abs(x) - .052, .030) * step(-z, .12, .15) * bump(y - .176, .012) * (1 + cos(y * 700)))
+    .raise((x, y, z) => .0009 * bump(abs(x), .07) * step(-z, .1, .13) * step(y, .252, .262) * (1 - step(y, .29, .31)) * cos(y * 300 + 4 * cos(x * 30)));
   return {
     clay, back: -.05, from: [-.26, -.36, -.30], to: [.26, .44, .38],
     // He smirks with one side only.
-    mouth: (x, z) => .092 + .26 * max(-.05, min(.05, x)) + 1.1 * min(.05, abs(x)) ** 2 - .01 * step(z, -.17, -.10), gap: () => .0012,
-    throat: new Clay().add(rod([0, .094, -.08], [0, .094, -.20], .036, .026), 0),
-    teeth: { from: -.095, count: 9, reach: 1.15, long: (u, lower) => !lower && u > .36 && u < .56 ? .034 : .0085, wide: .0088, ivory: 0xb8a878, inset: .024 },
+    mouth: (x, z) => .088 + .16 * max(-.05, min(.05, x)) + 6.5 * min(.05, abs(x)) ** 2 - .75 * max(0, min(.06, abs(x) - .056)), gap: () => .0012,
+    throat: new Clay().add(rod([0, .090, -.08], [0, .092, -.180], .030, .016), 0),
+    tongue: .070,
+    teeth: { from: -.150, count: 6, reach: 1.12, long: (u, lower) => !lower && u > .36 && u < .56 ? .027 : .007, wide: .0085, ivory: 0xc8bc98, inset: .022 },
     face: { from: [-.125, .01, -.29], to: [.125, .32, -.06] },
     tint(p, n, _shade, out) {
       const { x, y, z } = p, ax = abs(x);
       hide(out, s.base, s.blood, s.stain, p, .25);
-      ink(out, 0x6e4438, .55 * bump(ax - .050, .036) * bump(y - .196, .030) * step(-z, .11, .14)); ink(out, 0x4a302a, .6 * bump(ax - .050, .030) * bump(y - .176, .012) * step(-z, .12, .15));
-      ink(out, 0x5c3a32, .55 * step(-z, .17, .23) * step(y, .06, .08) * (1 - step(y, .16, .18)));
-      ink(out, 0x5a2e2a, .8 * step(-z, .20, .22) * bump(y - (.092 + .26 * x + x * x), .012) * step(.052 - ax, 0, .01)); ink(out, 0x120707, bump(ax - .0110, .0065) * bump(y - .141, .0065) * step(-z, .225, .235));
+      ink(out, 0xb0604e, .42 * (1 - step(Math.hypot((ax - .078) / .056, (y - .132) / .050), .1, 1.2)) * step(-z, .08, .12));
+      ink(out, 0x6e4438, .35 * bump(ax - .050, .036) * bump(y - .196, .030) * step(-z, .11, .14)); ink(out, 0x4a302a, .35 * bump(ax - .050, .030) * bump(y - .176, .012) * step(-z, .12, .15));
+      ink(out, 0x5c3a32, .28 * step(-z, .17, .23) * step(y, .06, .08) * (1 - step(y, .16, .18)));
+      ink(out, 0x5a2e2a, .8 * step(-z, .20, .22) * bump(y - (.088 + .16 * x + 6.5 * x * x), .012) * step(.052 - ax, 0, .01)); ink(out, 0x120707, bump(ax - .0105, .0060) * bump(y - .142, .0060) * step(-z, .208, .216));
       ink(out, 0x3a2820, .75 * bump(y - (.258 - .18 * ax), .009) * step(-z, .11, .13) * (1 - step(ax, .092, .106)));
       ink(out, 0x7a5044, .5 * step(ax, .13, .15) * step(-n.z, .2, .7));
     },
@@ -340,7 +345,7 @@ export function mouthParts(h: Head, lower: boolean, lip: number, tongue: number)
   } });
   if (!lower) return skin;
   // A tongue that lies in it.
-  const z0 = h.teeth ? h.teeth.from : -.1, front = edgeOf(clay, [0, mouth(0, z0), z0], [0, 0, -1]).z + .038;
+  const z0 = h.teeth ? h.teeth.from : -.1, front = edgeOf(clay, [0, mouth(0, z0), z0], [0, 0, -1]).z + (h.tongue ?? .038);
   const flesh = new Clay().add(strand([[0, mouth(0, z0) - .030, z0 + .02], [0, mouth(0, (z0 + front) / 2) - .020, (z0 + front) / 2], [0, mouth(0, front) - .022, front]], [.030, .027, .016], .8), 0).raise(x => -.006 * bump(x, .005));
   return [...skin, ...skinClay(flesh, { from: [-.06, -.05, front - .04], to: [.06, .25, z0 + .06], grain: .0085, rough: .36, shade: .8, paint: (_p, _n, _s, out) => { out.set(shadeOf(tongue)); } })];
 }
@@ -368,7 +373,7 @@ const trunks: Record<number, Trunk> = {
   [ramFolk]: { deep: .165, wide: .196, waist: .138, ribs: .0080, meat: .52, cords: 1, belly: -.03, neckWide: .092 },
   [wolfFolk]: { deep: .205, wide: .262, waist: .196, ribs: .0030, meat: 1.15, cords: .35, belly: 0, neckWide: .125 },
   [crocForm]: { deep: .15, wide: .15, waist: .1, ribs: 0, meat: .62, cords: 1, belly: 0, neckWide: .06 },
-  [apeFolk]: { deep: .150, wide: .190, waist: .165, ribs: 0, meat: .60, cords: 0, belly: .012, neckWide: .090 },
+  [apeFolk]: { deep: .158, wide: .186, waist: .188, ribs: 0, meat: .60, cords: 0, belly: .130, neckWide: .094 },
 };
 const muscle = (points: readonly V3[], radii: readonly number[], flat = 1) => strand(points, radii, flat);
 function torso(form: number) {
@@ -404,7 +409,8 @@ function torso(form: number) {
   if (form !== hyenaFolk) clay.add(muscle([[t.wide * .52, top * .52, .012], [t.waist * .62, top * .24, .014], [t.waist * .66, .00, .014]], [t.deep * .52, t.waist * .50, t.waist * .52]), .06);
   // The wide muscle of the back, down to the waist, and the ones that lie over the ribs like fingers.
   clay.add(muscle([[w * .78, top * .80, .045], [t.wide * .84, top * .58, .055], [t.waist * .78, top * .24, .055]], [.030 + .030 * m, .024 + .034 * m, .012 + .008 * m], .7), k + .02);
-  if (!lean) clay.add(egg([0, top * .22, -t.waist * .35 - max(0, t.belly) * 1.3], [t.waist * .85, top * .24, t.waist * .55 + max(0, t.belly)]), .05);
+  if (t.belly > 0) clay.add(egg([0, top * .30, -t.waist * .30], [t.waist * .98, top * .40, t.waist * .80 + t.belly * .5]), .09);
+  else if (!lean) clay.add(egg([0, top * .22, -t.waist * .35], [t.waist * .85, top * .24, t.waist * .55]), .05);
   // A starved belly is drawn in below the ribs.
   if (t.belly < 0) clay.dig(egg([0, top * .24, -t.waist * 1.14], [t.waist * 1.05, top * .20, t.waist * .52]), .08);
   // The belly: two rows of flat pads with a line down the middle, and the slant
@@ -438,7 +444,7 @@ function torso(form: number) {
   return splats;
 }
 // How full the limbs are, next to those of an ordinary person of the same length.
-const fullness: Record<number, number> = { [wolfFolk]: 1.36, [ramFolk]: .84, [apeFolk]: .80, [crocForm]: .86 };
+const fullness: Record<number, number> = { [wolfFolk]: 1.36, [ramFolk]: .84, [apeFolk]: .90, [crocForm]: .86 };
 // The pelvis is modelled into the hips and into the trunk above, so that one
 // goes over into the other however the back is bent.
 function pelvis(clay: Clay, form: number, y: number) {
@@ -512,7 +518,7 @@ const curved = (m: Muscle): number[][] => {
 };
 function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot", side: number): Splat[] {
   const b = folkBuild[form], t = trunks[form], s = folkSkin[form], m = t.meat, ape = form === apeFolk, croc = form === crocForm, wolf = form === wolfFolk || croc, ram = form === ramFolk, clay = new Clay(), nails = new Clay(), add = (l: Parameters<Clay["add"]>[0], k = .03) => clay.add(l, k, false);
-  const bulk = fullness[form] ?? 0, fleshed = bulk > 0, cut = form === ramFolk ? .022 : ape ? .034 : .030;
+  const bulk = fullness[form] ?? 0, fleshed = bulk > 0, cut = form === ramFolk ? .022 : ape ? .060 : .030;
   const flesh = (which: "arm" | "forearm" | "thigh" | "shin", L: number, end = 1) => { for (const [i, m] of muscles[which].map(curved).entries()) clay.add(strand(m.map(([x, y, z]): V3 => [side * (which === "arm" ? .04 * y + (x - .04 * y) * bulk : x * bulk), -L * min(y, end > 0 && y > .85 && which === "forearm" ? end : y), z * bulk]), m.map(p => p[3] * bulk)), cut, false); };
   let from: V3, to: V3, grain = .0115;
   const nail = ram ? 0x2b211b : wolf ? 0x17130f : ape ? 0x8a6a58 : 0x4a3826;
@@ -648,7 +654,7 @@ function tail(form: number, index: number) {
 }
 export const tailLink = (form: number): [number, number, number] => form === apeFolk ? [0, -.018, .185] : form === ramFolk ? [0, -.012, .085] : form === wolfFolk ? [0, -.030, .165] : [0, -.022, .140];
 
-const sizes: Record<number, number> = { [apeFolk]: 1.18, [hyenaFolk]: 1.12, [wolfFolk]: 1.08, [ramFolk]: 1.12 };
+const sizes: Record<number, number> = { [apeFolk]: 1.27, [hyenaFolk]: 1.12, [wolfFolk]: 1.08, [ramFolk]: 1.12 };
 export const headSize = (form: number) => sizes[form] ?? 1;
 const grown = (splats: Splat[], k: number) => { for (const s of splats) { s.p = [s.p[0] * k, s.p[1] * k, s.p[2] * k]; s.s = [s.s[0] * k, s.s[1] * k, s.s[2] * k]; } return splats; };
 export function gazeOf(form: number): Gaze { const { place, radius, ...rest } = folkOrbit[form], k = headSize(form); return { ...rest, place: place.map(v => v * k), radius: radius * k }; }
@@ -656,7 +662,7 @@ export const hingeOf = (form: number): [number, number, number] => folkHinge[for
 
 // Where each part lies in the painted study.
 function laid(splats: Splat[], part: EnemyPart, form: number, side: number) {
-  const b = folkBuild[form], at = new Vector3(), bare = (p: readonly number[]) => form === hyenaFolk ? .55 * (1 - .92 * spotted(at.fromArray(p), 1)) : form === apeFolk ? .6 : form === ramFolk ? .5 : form === wolfFolk ? .45 : 1;
+  const b = folkBuild[form], at = new Vector3(), bare = (p: readonly number[]) => form === hyenaFolk ? .55 * (1 - .92 * spotted(at.fromArray(p), 1)) : form === apeFolk ? .28 : form === ramFolk ? .5 : form === wolfFolk ? .45 : 1;
   if (part === "spine") layStudy(splats, form, { row: 1, top: b.neck + .06, bottom: 0, from: 0, to: .80 }, side, bare);
   if (part === "hip") layStudy(splats, form, { row: 1, top: .16, bottom: -.20, from: .76, to: 1 }, side, bare);
   if (part === "arm") layStudy(splats, form, { row: 2, top: .10, bottom: -b.arm, from: 0, to: .43 }, side, bare);

@@ -22,6 +22,8 @@ const means: Record<string, V[]> = {
   "folk-crocodile": [[.098, .087, .069], [.097, .086, .065], [.077, .069, .055], [.073, .065, .052]],
 };
 export const folkUniforms = (species: string, row: number) => ({
+  // A cherub has hardly a crease in his skin.
+  folkAge: { value: species === "folk-monkey" ? .22 : 1 },
   folkMean: { value: new Vector3(...means[species][row]) },
   humanPlate: enemyAtlas("./creatures/centipede.webp"), folkPlate: enemyAtlas(plates[species]), folkRow: { value: row }, hideRelief: hideUniforms().hideRelief,
 });
@@ -31,7 +33,7 @@ export const studyRow = (kind: string) => kind === "head" || kind === "jaw" ? 0 
 export const folkMaterial = /* glsl */`
 #if defined(BEASTFOLK) && defined(SOLID_SKIN)
 uniform sampler2D humanPlate, folkPlate, hideRelief;
-uniform float folkRow;
+uniform float folkRow, folkAge;
 uniform vec3 folkMean;
 vec4 folkView(float column,vec2 uv){
   uv=clamp(uv,vec2(.01),vec2(.99));
@@ -63,9 +65,10 @@ export const folkLighting = /* glsl */`
   vec3 slope=vec3(0.),finer=vec3(0.);
   float open=folkCreases(surface,w,.30,slope).x;
   float pore=mix(.8,folkCreases(surface.zxy+3.1,w.zxy,.085,finer).x,near);
-  slope+=.55*near*finer.yzx;
+  slope=folkAge*(slope+.55*near*finer.yzx);
+  open=mix(.70,open,folkAge);pore=mix(.86,pore,folkAge);
   vec3 skin=folkPores(surface.zy*2.1)*w.x+folkPores(surface.xz*2.1)*w.y+folkPores(surface.xy*2.1)*w.z;
-  vec3 pigment=baseColor*mix(vec3(1.),clamp(skin,.45,1.7),.85*(1.-horny));
+  vec3 pigment=baseColor*mix(vec3(1.),clamp(skin,.45,1.7),mix(.35,.85,folkAge)*(1.-horny));
   float blotch=paintField(surface*7.+2.);
   pigment*=mix(vec3(.80,.76,.76),vec3(1.08,1.04,1.),blotch);
   pigment*=mix(1.,mix(.42,1.06,smoothstep(.12,.75,open))*mix(.72,1.08,smoothstep(.4,.9,pore)),1.-.7*horny);
