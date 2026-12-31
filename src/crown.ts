@@ -297,7 +297,7 @@ vec3 leafPigment(vec3 tone, float tree, vec2 year, bool petal) {
   vec3 leaf=mix(young,old,.25+.6*fract(tree*7.3));
   if(year.x>0.) {
     vec3 lime=mix(vec3(.080,.165,.026),vec3(.270,.370,.080),light);
-    leaf=mix(leaf,petal ? mix(vec3(.46,.24,.30),vec3(.72,.56,.59),smoothstep(.1,.8,light)) : lime,year.x);
+    leaf=mix(leaf,petal ? moonlit(mix(vec3(.46,.24,.30),vec3(.72,.56,.59),smoothstep(.1,.8,light))) : lime,year.x);
   }
   if(year.y>0.) {
     // The top and the outer clumps turn first. Each oak has a color of its

@@ -204,11 +204,12 @@ const vertexShader = /* glsl */`
     diffuse*=1.+.55*round*loose;
     float above=.78+.22*mix(1.,outward.y*side,loose);
     float low=mix(.62,1.,smoothstep(0.,.32,p.y-SOIL));
-    irradiance=low*above*daylight.ambient+mix(.75,1.,low)*daylight.direct*sun*diffuse
-      +fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
+    vec3 heaven=low*above*daylight.ambient+mix(.75,1.,low)*daylight.direct*sun*diffuse;
+    vec3 lamps=fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
       +haloIrradiance(fairy.halo,fairy.bend,p.xz-fairy.halo.xy,p.y)
       +beaconIrradiance(fairy.beacon,fairy.course,p.xz-fairy.beacon.xy,p.y);
-    light=tone*irradiance;
+    irradiance=heaven+lamps;
+    light=spike && ear ? moonlit(tone)*heaven+tone*lamps : tone*irradiance;
     float since=time-stain.z, load=part>3.5 ? 0. : stainOpacity*stain.x*smoothstep(0.,.04,since);
     splash=vec4(load,(h-stain.y)/(.025+.132*abs(load)),(.5*side+.30*leafAxis.y)/(.37+.43*abs(load)),1.-smoothstep(.25,7.,since));
 

@@ -109,7 +109,7 @@ export class Petals {
         float size=(.042+.032*fract(own*29.))*step(0.,age)*(1.-smoothstep(push.w+${rest}-.8,push.w+${rest},age));
         p+=(u*position.x*.72+v*position.y)*size+vec3(0.,.004*lies,0.);
         at=position.xy;
-        lit=tint.rgb*(daylight.ambient+daylight.direct*(.30+.55*abs(dot(n,daylight.direction))));
+        lit=moonlit(tint.rgb)*(daylight.ambient+daylight.direct*(.30+.55*abs(dot(n,daylight.direction))));
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
       fragmentShader: /* glsl */`

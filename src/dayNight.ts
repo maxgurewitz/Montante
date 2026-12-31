@@ -132,6 +132,16 @@ float skyDiffuse(float ndl) {
   float wrap=.54*daylight.diffusion;
   return clamp((ndl+wrap)/(1.+wrap),0.,1.);
 }
+// By the moon alone an eye sees hardly any color. Yellow and pink go first and
+// leave a dim gray, while pale and blue flowers keep a little more. A lamp
+// brings the color back, so its light is added with the full one.
+float nightFall(){return 1.-smoothstep(-.22,.10,daylight.solar.y);}
+vec3 moonlit(vec3 tone){
+  float night=nightFall();
+  if(night<=0.)return tone;
+  vec3 gray=dot(tone,vec3(.10,.50,.40))*vec3(.84,.97,1.06);
+  return mix(tone,.68*mix(gray,tone,.36),night);
+}
 // Only the sunward horizon carries the warm band. Keep the far side cool;
 // the same distribution is visible in grazing reflections off steel and mud.
 vec3 horizonLight(vec3 ray) {
