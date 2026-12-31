@@ -22,7 +22,7 @@ interface Body {
 export const folkBuild: Record<number, Body> = {
   [ramFolk]: { shoulder: .262, pelvis: .118, chest: .86, neck: 1.04, nose: -.13, arm: .46, fore: .49, thigh: .66, shin: .60 },
   [wolfFolk]: { shoulder: .402, pelvis: .152, chest: .86, neck: 1.04, nose: -.16, arm: .56, fore: .56, thigh: .72, shin: .60 },
-  [hyenaFolk]: { shoulder: .36, pelvis: .135, chest: .80, neck: 1.00, nose: -.15, arm: .42, fore: .49, thigh: .46, shin: .41 },
+  [hyenaFolk]: { shoulder: .305, pelvis: .138, chest: .80, neck: 1.00, nose: -.15, arm: .42, fore: .49, thigh: .46, shin: .41 },
   [crocForm]: { shoulder: .150, pelvis: .125, chest: .22, neck: .34, nose: 0, arm: .23, fore: .25, thigh: .42, shin: .39 },
   [apeFolk]: { shoulder: .208, pelvis: .112, chest: .56, neck: .655, nose: -.095, arm: .34, fore: .35, thigh: .36, shin: .31 },
 };
@@ -378,7 +378,7 @@ export const eyeballs = ({ place: [x, y, z], normal, radius: r }: Gaze): Splat[]
 // ---- Bodies
 interface Trunk { deep: number; wide: number; waist: number; ribs: number; meat: number; cords: number; belly: number; neckWide: number }
 const trunks: Record<number, Trunk> = {
-  [hyenaFolk]: { deep: .180, wide: .225, waist: .108, ribs: .0135, meat: .56, cords: 1, belly: -.05, neckWide: .108 },
+  [hyenaFolk]: { deep: .192, wide: .206, waist: .164, ribs: .0110, meat: .56, cords: 1, belly: -.05, neckWide: .108 },
   [ramFolk]: { deep: .165, wide: .196, waist: .138, ribs: .0080, meat: .52, cords: 1, belly: -.03, neckWide: .092 },
   [wolfFolk]: { deep: .205, wide: .262, waist: .196, ribs: .0030, meat: 1.15, cords: .35, belly: 0, neckWide: .125 },
   [crocForm]: { deep: .15, wide: .15, waist: .1, ribs: 0, meat: .62, cords: 1, belly: 0, neckWide: .06 },
@@ -415,16 +415,16 @@ function torso(form: number) {
   const px = w * .82, py = top * .86, pz = -.045;
   if (form !== apeFolk) for (const [y, z, r] of [[.93, .70, .7], [.84, .82, 1], [.74, .86, .85]]) clay.add(muscle([[.020, top * y, -t.deep * z], [w * .42, top * (y * .72 + .235), -t.deep * (.74 + .06 * m)], [px, py, pz]], [.012 + .010 * m, (.020 + .036 * m * (f ? .66 : 1)) * r, .015 + .016 * m], .62), k);
   // The flanks go straight down to the hips.
-  if (form !== hyenaFolk) clay.add(muscle([[t.wide * .52, top * .52, .012], [t.waist * .62, top * .24, .014], [t.waist * .66, .00, .014]], [t.deep * .52, t.waist * .50, t.waist * .52]), .06);
+  clay.add(muscle([[t.wide * .52, top * .52, .012], [t.waist * .62, top * .24, .014], [t.waist * .66, .00, .014]], [t.deep * .52, t.waist * .50, t.waist * .52]), .06);
   // The wide muscle of the back, down to the waist, and the ones that lie over the ribs like fingers.
   clay.add(muscle([[w * .78, top * .80, .045], [t.wide * .84, top * .58, .055], [t.waist * .78, top * .24, .055]], [.030 + .030 * m, .024 + .034 * m, .012 + .008 * m], .7), k + .02);
   if (t.belly > 0) clay.add(egg([0, top * .30, -t.waist * .30], [t.waist * .98, top * .40, t.waist * .80 + t.belly * .5]), .09);
   else if (!lean) clay.add(egg([0, top * .22, -t.waist * .35], [t.waist * .85, top * .24, t.waist * .55]), .05);
   // A starved belly is drawn in below the ribs.
-  if (t.belly < 0) clay.dig(egg([0, top * .24, -t.waist * 1.14], [t.waist * 1.05, top * .20, t.waist * .52]), .08);
+  if (t.belly < 0 && form !== hyenaFolk) clay.dig(egg([0, top * .24, -t.waist * 1.14], [t.waist * 1.05, top * .20, t.waist * .52]), .08);
   // The belly: two rows of flat pads with a line down the middle, and the slant
   // edge of the ribs above them.
-  if (f && form !== apeFolk) clay.raise((x, y, z) => { if (z > 0) return 0; const ax = abs(x), v = y / top, on = step(v, .02, .10) * (1 - step(v, .50, .58)), half = t.waist * .46; return on * (.007 * (1 - step(ax, half * .82, half * 1.12)) - .010 * bump(ax, .012) - .008 * (1 - step(ax, half * .8, half)) * (bump(v - .40, .020) + bump(v - .285, .020) + bump(v - .17, .020)) - .006 * bump(ax - half * 1.14, .014)); });
+  if (f && form !== apeFolk && form !== hyenaFolk) clay.raise((x, y, z) => { if (z > 0) return 0; const ax = abs(x), v = y / top, on = step(v, .02, .10) * (1 - step(v, .50, .58)), half = t.waist * .46; return on * (.007 * (1 - step(ax, half * .82, half * 1.12)) - .010 * bump(ax, .012) - .008 * (1 - step(ax, half * .8, half)) * (bump(v - .40, .020) + bump(v - .285, .020) + bump(v - .17, .020)) - .006 * bump(ax - half * 1.14, .014)); });
   if (form === hyenaFolk) for (const [i, y] of [.40, .30, .20].entries()) clay.add(egg([.030 + .008 * m, top * y, -t.waist * (.80 - .10 * i) + (lean ? .022 : -.010) * (1 - i * .2)], [.024 + .008 * m, top * .042, .014 + .010 * m]), .010);
   // Two ridges along the spine, and its knuckles between them.
   clay.add(muscle([[.034, .02, t.waist * .60], [.040, top * .5, t.deep * .80], [.036, top * .86, t.deep * .74]], [.020 + .018 * m, .020 + .018 * m, .016 + .012 * m]), .025);
@@ -453,10 +453,10 @@ function torso(form: number) {
   return splats;
 }
 // How full the limbs are, next to those of an ordinary person of the same length.
-const fullness: Record<number, number> = { [wolfFolk]: 1.36, [ramFolk]: .84, [apeFolk]: .90, [crocForm]: .56 };
+const fullness: Record<number, number> = { [wolfFolk]: 1.36, [ramFolk]: .84, [apeFolk]: .90, [crocForm]: .56, [hyenaFolk]: 1.0 };
 // Who is all haunch: the ram, starved everywhere else, and the crocodile, whose
 // hind legs have the whole of it to carry while its arms wither.
-const haunch: Record<number, number> = { [ramFolk]: 1.62, [crocForm]: 1.12 };
+const haunch: Record<number, number> = { [ramFolk]: 1.62, [crocForm]: 1.12, [hyenaFolk]: 1.12 };
 // The pelvis is modelled into the hips and into the trunk above, so that one
 // goes over into the other however the back is bent.
 function pelvis(clay: Clay, form: number, y: number) {
@@ -553,7 +553,7 @@ function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot",
     add(egg([side * .040, -L + .004, .020], [.018, .026, .020]), .012); add(egg([side * .040, -L, 0], [.034 + .010 * m, .034, .030 + .008 * m]), .018);
     }
   } else if (part === "forearm") {
-    const L = b.fore, k = ape ? .72 : ram ? .56 : croc ? .98 : wolf ? 1.24 : 1.12, wrist = -L + .055 * k, r = .034 + .014 * m;
+    const L = b.fore, k = ape ? .72 : ram ? .56 : croc ? .98 : wolf ? 1.24 : 1.0, wrist = -L + .055 * k, r = .034 + .014 * m;
     const big = (n: number) => n * (.66 + .74 * m) * (ape ? 1.1 : 1);
     if (fleshed) flesh("forearm", L, -wrist / L); else {
     add(egg([0, 0, .004], [.034 + .010 * m, .038, .034 + .008 * m]), .02); add(rod([0, 0, 0], [0, wrist, -.022], r * .72, .021 * (.6 + .4 * k) + .003 * m), .03);
