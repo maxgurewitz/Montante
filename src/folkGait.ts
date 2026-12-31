@@ -41,15 +41,17 @@ type Walk = Pick<BeastMemory, "stride" | "e">;
 // A step is short at a slow walk, and grows once a lunge outruns the usual pace.
 function strideOf(look: number, { stride, e }: Walk) {
   const { pace, stride: usual } = bestiary[look], share = stride.speed[e] / pace;
-  return usual * (.5 + .5 * min(1, share) + .5 * clamp(share - 1.3, 0, 1.2));
+  return usual * (.5 + .5 * min(1, share) + .5 * clamp(share - 1.3, 0, 1.2)) * (1 + .25 * stride.lope[e]);
 }
+export const folkStep = ({ look }: BeastRig, m: Walk) => strideOf(look, m);
 function standing(look: number, { stride, e }: Walk) {
   const quick = stride.speed[e] / sqrt(9.8 * legOf(look) * bestiary[look].size);
   return lerp(lerp(.64, .53, smooth(quick, .55, 1.4)), .42, smooth(quick, 1.5, 2.4));
 }
 // Whether it is going anywhere.
 const going = (look: number, { stride, e }: Walk) => smooth(stride.speed[e] / bestiary[look].pace, .04, .25);
-const partOf = (step: number, i: number) => { const t = step + i * .5; return t - Math.floor(t); };
+// Whoever lopes on all fours brings the hind feet down almost together.
+const partOf = (step: number, i: number, lope: number) => { const t = step + i * (.5 - .26 * lope); return t - Math.floor(t); };
 
 const spot = new Vector3();
 function strayed(rig: BeastRig, { stride: { paws }, e }: Walk, i: number) {
@@ -65,9 +67,12 @@ export function advanceFolk(rig: BeastRig, m: Walk, distance: number, dt: number
   }
   stride.speed[e] = damp(stride.speed[e], speed, 12, dt);
   stride.weight[e] = damp(stride.weight[e], clamp(speed / 2.6, 0, 1), 8, dt);
+  // The wolf drops onto its hands once it runs straight ahead. A leap is quicker than that.
+  const share = stride.speed[e] / bestiary[look].pace;
+  if (look === wolfFolk) stride.lope[e] = damp(stride.lope[e], smooth(share, .78, .94) * (1 - smooth(share, 1.3, 1.6)) * smooth(stride.forward[e], .5, .85), 5, dt);
   const travelled = distance / (2 * strideOf(look, m) * rig.size), stands = standing(look, m), phase = stride.step[e] + rhythm / (2 * PI);
   rig.root.updateMatrixWorld();
-  const parts = [partOf(phase, 0), partOf(phase, 1)], aloft = parts.some(t => t >= stands), far = max(strayed(rig, m, 0), strayed(rig, m, 1));
+  const parts = [partOf(phase, 0, stride.lope[e]), partOf(phase, 1, stride.lope[e])], aloft = parts.some(t => t >= stands), far = max(strayed(rig, m, 0), strayed(rig, m, 1));
   // Set off with whichever foot is due next, and not by dragging both.
   if (still && speed > .3 && !aloft) stride.step[e] += min(...parts.map(t => stands - t)) + .001;
   else if (still && speed <= .3 && !aloft && far > .23) stride.step[e] += min(...parts.map(t => stands - t)) + .001;
@@ -96,7 +101,7 @@ export function armSwing({ look }: BeastRig, { stride, e }: BeastMoment, phase: 
 }
 
 export interface Leap { landed: boolean; share: number; arc: number; height: number; side: number }
-const aims = [new Vector3(), new Vector3()], land = new Vector3(), pole = new Vector3(), heels = [0, 0], toes = [0, 0];
+const aims = [new Vector3(), new Vector3()], land = new Vector3(), pole = new Vector3(), right = new Vector3(1, 0, 0), heels = [0, 0], toes = [0, 0];
 const turnOf = (angle: number) => Math.atan2(sin(angle), cos(angle));
 // Turning about on the spot: how far, and how much of its weight is on it by now.
 export interface Pivot { angle: number; share: number }
@@ -105,7 +110,7 @@ export function standFolk(rig: BeastRig, m: BeastMoment, phase: number, brace: n
   const step = strideOf(look, m), moving = going(look, m), w = stride.weight[e], flat = groundY + .223;
   root.updateMatrixWorld();
   for (const i of [0, 1]) {
-    const sign = i ? 1 : -1, k = e * 4 + i, at = paws.at.at(k), air = paws.at.at(k + 2), aim = aims[i], t = partOf(phase, i), q = clamp((t - stands) / (1 - stands), 0, 1);
+    const sign = i ? 1 : -1, k = e * 4 + i, at = paws.at.at(k), air = paws.at.at(k + 2), aim = aims[i], t = partOf(phase, i, stride.lope[e]), q = clamp((t - stands) / (1 - stands), 0, 1);
     const set = (ahead: number, out: Vector3) => {
       const x = sign * (way.apart + .05 * brace) + ahead * stride.side[e] * moving;
       return out.set(sign * max(.06, sign * x), flat, -ahead * stride.forward[e] * moving + sign * .05);
@@ -165,7 +170,10 @@ export function standFolk(rig: BeastRig, m: BeastMoment, phase: number, brace: n
   for (const [i, aim] of aims.entries()) {
     const foot = rig.feet[i], thigh = rig.thighs[i], shin = rig.shins[i];
     aim.sub(hip.position).applyQuaternion(inverse);
-    solveLimb(thigh, shin, foot.position, aim, pole.set((i ? 1 : -1) * .16, 0, -1));
+    // Its knees point forwards over the ground, however far the pelvis tips.
+    pole.set(0, 1, 0).applyQuaternion(inverse).cross(right).normalize();
+    pole.x += (i ? 1 : -1) * .16;
+    solveLimb(thigh, shin, foot.position, aim, pole);
     foot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert().multiply(inverse);
     foot.rotateY(pivot ? .9 * pivot.angle : toes[i]);
     foot.rotateX(heels[i]);

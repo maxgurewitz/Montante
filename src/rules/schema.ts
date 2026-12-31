@@ -285,7 +285,9 @@ export const Enemy = component("Enemy", group({
   form: tiny(), variant: int(), damage: num(), pace: num(), pursuit: num(),
   // How long until it may attack again, and how many ordinary attacks it still
   // makes before a heavy one.
-  timer: num(), ordinaryBeforeHeavy: tiny(), attackSide: sign(), prey: entity(), lastMove: maybeName("backhand", "stomp"),
+  timer: num(), ordinaryBeforeHeavy: tiny(),
+  // The wolf means to come close enough for its claws, and not to pounce.
+  closes: flag(), attackSide: sign(), prey: entity(), lastMove: maybeName("backhand", "stomp"),
 }), enemies);
 
 // An enemy that attacks has this, and one of the six below it.
@@ -299,7 +301,7 @@ export const Attacking = component("Attacking", group({
   tips: fixed(vec3(), 8),
 }), enemies);
 export const heavyMeleeKinds = ["horn", "jaws", "slam", "coil"] as const;
-export const Melee = component("Melee", group({ heavy: maybeName(...heavyMeleeKinds) }), enemies);
+export const Melee = component("Melee", group({ heavy: maybeName(...heavyMeleeKinds), claws: flag() }), enemies);
 // Where the spray, the arrow or the stone is meant to go.
 export const Spit = component("Spit", group({ aim: vec3(), stream: entity() }), enemies);
 export const Bow = component("Bow", group({ aim: vec3() }), enemies);
@@ -327,7 +329,7 @@ export const Wounded = component("Wounded", group({ ...cutFields, damage: num(),
 // Paws stay where they were planted, and a tail lags the hips. Without a time
 // for the last pose, the next one starts from rest.
 export const beastStride = {
-  step: num(), weight: num(), speed: num(), side: num(), forward: num(1), paws: fixed(optional({ at: vec3(), yaw: num() }), 4), posedAt: num(NaN),
+  step: num(), weight: num(), speed: num(), lope: num(), side: num(), forward: num(1), paws: fixed(optional({ at: vec3(), yaw: num() }), 4), hands: fixed(optional({ at: vec3() }), 2), posedAt: num(NaN),
   tail: fixed(group({ yaw: num(), pitch: num(), yawSpeed: num(), pitchSpeed: num() }), 8),
 };
 export const Beast = component("Beast", group(beastStride), enemies);

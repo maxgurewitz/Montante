@@ -22,7 +22,7 @@ function watch(species, seconds = 24) {
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   pickFight(species, 3);
   r.Study.still[r.arena] = 0;
-  const f = r.fighterAt(0), last = new Map(), jolts = [], slides = [], seen = { ticks: 0, aloft: 0, attacks: 0, blows: new Set() };
+  const f = r.fighterAt(0), last = new Map(), jolts = [], slides = [], seen = { ticks: 0, aloft: 0, attacks: 0, blows: new Set(), hits: new Set(), run: 0, hands: 0 };
   for (let k = 0; k < seconds * hz; k++) {
     game.enter();
     r.Health.left[f] = 100;
@@ -34,15 +34,18 @@ function watch(species, seconds = 24) {
       rig.root.updateMatrixWorld(true);
       for (const joint of [rig.hip, rig.spine, rig.head, ...rig.arms, ...rig.forearms, ...rig.thighs, ...rig.shins]) now.turn.push(joint.getWorldQuaternion(new Quaternion()));
       for (const foot of rig.feet) now.balls.push(foot.localToWorld(new Vector3(0, -.2, species === "goat" ? -.05 : -.14)));
+      // On all fours the hands stand on the ground as well.
+      if (r.Beast.lope[e] > .5) for (const fore of rig.forearms) now.balls.push(fore.localToWorld(fore.tip.clone().multiplyScalar(1.33)));
       last.set(e, now);
       if (!was) continue;
       now.spin = now.turn.map((q, i) => q.angleTo(was.turn[i]) * hz);
       // An overarm throw is as quick as it looks.
       if (was.spin.length && !r.Throw.has(e)) jolts.push(Math.max(...now.spin.map((w, i) => Math.abs(w - was.spin[i]) * hz)));
-      if (r.Attacking.has(e)) { seen.attacks++; if (r.Melee.has(e)) seen.blows.add(r.Melee.heavy.of(e) ?? "ordinary"); continue; }
+      if (r.Attacking.has(e)) { seen.attacks++; if (r.Melee.has(e)) seen.blows.add(r.Melee.heavy.of(e) ?? (r.Melee.claws[e] ? "claws" : "ordinary")); if (r.Melee.has(e) && r.Attacking.hit[e]) seen.hits.add(r.Melee.claws[e] ? "claws" : "jaws"); continue; }
       seen.ticks++;
-      // One foot or the other holds still on the ground.
-      const steady = Math.min(...now.balls.map((p, i) => p.distanceTo(was.balls[i]) * hz)), low = Math.min(...now.balls.map(p => p.y));
+      if (r.Beast.lope[e] > .9) { seen.run++; if (Math.min(...rig.forearms.map(fore => fore.localToWorld(fore.tip.clone()).y)) < .30) seen.hands++; }
+      // One foot or another holds still on the ground.
+      const steady = Math.min(...now.balls.flatMap((p, i) => was.balls[i] ? p.distanceTo(was.balls[i]) * hz : [])), low = Math.min(...now.balls.map(p => p.y));
       slides.push(steady);
       if (low > -.035 + .06 * size) seen.aloft++;
     }
@@ -60,6 +63,11 @@ for (const species of ["crocodile", "goat", "wolf", "hyena", "monkey"]) test(`th
     assert.deepEqual([...seen.blows].sort(), ["coil", "ordinary", "slam"], "it has a large animal's attacks");
     const { size, sizeClass, damage } = bestiary.find(kind => kind.species === "folk-crocodile"), bull = bestiary[0];
     assert.ok(size >= bull.size && sizeClass === "large" && damage >= bull.damage);
+  }
+  if (species === "wolf") {
+    assert.deepEqual([...seen.blows].sort(), ["claws", "ordinary"], "it pounces, and rakes with its claws");
+    assert.deepEqual([...seen.hits].sort(), ["claws", "jaws"], "and strikes with both");
+    assert.ok(seen.run > 60 && seen.hands > .7 * seen.run, `it runs on its hands: ${JSON.stringify(seen)}`);
   }
   assert.ok(seen.aloft < .04 * seen.ticks, `${species} floats: ${JSON.stringify(seen)}`);
   assert.ok(seen.slide < .3, `${species} slides: ${JSON.stringify(seen)}`);

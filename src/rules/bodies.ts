@@ -62,6 +62,7 @@ export function momentOf(e: Entity): BeastMoment {
   moment.side = Enemy.attackSide[e];
   moment.throwPhase = Throw.has(e) || Spit.has(e) ? Attacking.cycle[e] : -1;
   moment.heavy = isHeavy(e);
+  moment.claws = Melee.has(e) && Melee.claws[e] === 1;
   moment.coils = Melee.has(e) && Melee.heavy.of(e) === "coil";
   moment.spitYaw = spitYawOf(e);
   moment.rhythm = rhythmOf(Enemy.variant[e]);

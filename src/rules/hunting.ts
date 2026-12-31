@@ -1,5 +1,5 @@
 import { MathUtils, Vector2, Vector3 } from "three";
-import { attackOf, bestiary, crocForm, greatbow, jackalAttack, jackalForm, monkeyAttack, monkeyForm, monkeyThrow, vultureForm,
+import { attackOf, bestiary, wolfClawsFrom, crocForm, greatbow, jackalAttack, jackalForm, monkeyAttack, monkeyForm, monkeyThrow, vultureForm,
   turnRate, vultureSpit } from "../bestiary";
 import { advanceBeastFeet, stepCount } from "../beastPose";
 import { cutEnd, rhythmOf } from "../motion";
@@ -91,7 +91,7 @@ export function sizeUp(dt: number) {
     if (!isStanding(prey)) continue;
     const bird = form === vultureForm, jackal = form === jackalForm, monkey = form === monkeyForm;
     const choice = bird ? "spit" : jackal ? jackalAttack(distance, Enemy.lastMove.of(e)) : monkey ? monkeyAttack(distance) : undefined;
-    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? monkeyThrow.throwRange : attackOf(fighterOf(e)).range;
+    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? monkeyThrow.throwRange : Enemy.closes[e] ? wolfClawsFrom : attackOf(fighterOf(e)).range;
     // Approach from off screen before throwing, especially on narrow phone
     // displays. The camera only matters once the fighter is near enough.
     const close = distance < range + 1.4 &&

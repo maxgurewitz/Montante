@@ -2,6 +2,7 @@ import { MathUtils, Quaternion, Vector2, Vector3 } from "three";
 import { acidReleased, attackOf, attackTravel, bestiary, crocCoilsFrom, crocForm, crocStrikes, greatbow, jackalMelee, monkeyThrow, timingOf, ramForm, strikeBeat, turnRate,
   vultureSpit, type JackalMelee } from "../bestiary";
 import { meleePoints } from "../beastPose";
+import { wolfFolk } from "../beastfolk";
 import { trackGreatarrow } from "../greatbow";
 import { advanceAttack, heavyAttacks, stompStagger } from "../heavyAttack";
 import { jackalMeleeTravel } from "../jackalMotion";
@@ -59,6 +60,14 @@ function isHeavyTurn(e: Entity) {
 // The large crocodile falls on whoever is near. From farther off it springs at them as often.
 const heavyKind = (e: Entity, distance: number) => Enemy.form[e] === crocForm ? distance > crocCoilsFrom && roll(e) < .55 ? "coil" : "slam"
   : kindOf(e) === 0 ? "horn" : "jaws";
+// The wolf makes up its mind after every attack: pounce from where it is, or
+// run all the way in and use its claws.
+function rakes(e: Entity) {
+  if (Enemy.form[e] !== wolfFolk) return 0;
+  const claws = Enemy.closes[e];
+  Enemy.closes[e] = Number(roll(e) < .55);
+  return claws;
+}
 // Which of its strikes that one is making.
 const crocStrike = (e: Entity) => {
   const heavy = Melee.heavy.of(e);
@@ -70,7 +79,7 @@ export function beginAttack(e: Entity, choice: AttackKind, distance: number, pre
   Velocity.at(e).set(0, 0, 0);
   Enemy.pursuit[e] = 0;
   Attacking.add(e, { distance: choice === "backhand" ? clamp(distance - 2.05, -.60, 1.65) : 0 });
-  if (choice === "melee") Melee.add(e, { heavy: heavy ? heavyKind(e, distance) : undefined });
+  if (choice === "melee") Melee.add(e, { heavy: heavy ? heavyKind(e, distance) : undefined, claws: rakes(e) });
   else if (choice === "spit") Spit.add(e, { aim: target, stream: openStream(Enemy.damage[e]) });
   else if (choice === "bow") Bow.add(e, { aim: target });
   else if (choice === "throw") Throw.add(e, { aim: { x: target.x, y: target.y + .95, z: target.z } });
@@ -226,7 +235,7 @@ function sweepClaws(e: Entity, dt: number) {
   if (beat.beat !== previous.beat || (tail && previous.phase < .65)) Attacking.hit[e] = 0;
   if (Attacking.hit[e] || beat.phase < (tail ? .65 : open) || previous.phase >= (tail ? .91 : species.recoverAt + .025)) return;
   const heavy = Melee.heavy.of(e), weight = heavy && !tail ? heavyAttacks[heavy] : undefined, start = stoodAt(e, dt);
-  const count = meleePoints(bodyOf(e), to, strikingSide(e, beat.beat), tail);
+  const count = meleePoints(bodyOf(e), to, strikingSide(e, beat.beat), tail, Melee.claws[e] === 1);
   for (let i = 0; i < count; i++) tipOf(e, i, start, from[i]);
   // A swing meant for one fighter can catch both.
   for (const f of living.standing) for (let i = 0; i < count; i++) {

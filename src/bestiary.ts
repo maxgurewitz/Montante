@@ -197,6 +197,8 @@ export const crocStrikes = {
 export type CrocHeavy = "slam" | "coil";
 export const crocCoilsFrom = 4;
 const crocAttack = { ...crocStrikes.lash, open: .39, range: 7.6, windup: .42 };
+// The wolf rakes with its claws from here, and pounces from as far as the old one.
+export const wolfClawsFrom = 3.1;
 // The heavier it is, the slower it comes about: at most this much of a turn in a second.
 export const turnRate = (form: number) => isFolk(form) ? 6.6 / Math.sqrt(bestiary[form].mass) - .9 : Infinity;
 // The new looks fight like the animals they take after, except for this one.

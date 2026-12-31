@@ -8,21 +8,23 @@ import type { Splat } from "./splats";
 // nothing left to it but ribs. The trunk is one long shape from its pelvis to
 // its skull, cut into links that bend like the links of its tail, so a wave can
 // run through all of them.
-export const crocBelly = [.10, .40, .70] as const;   // where each link of the back begins, from the pelvis
-export const crocChest = .98, crocNeck = 1.32, crocThroat: V3 = [0, .20, -.035], crocCrown: V3 = [0, .20, -.075];
-export const crocShoulder: V3 = [.205, .21, -.01], crocPelvis = .134;
-export const crocTailRoot: V3 = [0, -.05, .05], crocTailLink: V3 = [0, -.012, .325];
+export const crocBelly = [.10, .285, .47] as const;   // where each link of the back begins, from the pelvis
+export const crocChest = .65, crocNeck = .99, crocThroat: V3 = [0, .20, -.035], crocCrown: V3 = [0, .20, -.075];
+export const crocShoulder: V3 = [.205, .21, -.01], crocPelvis = .158;
+export const crocTailRoot: V3 = [0, -.05, .004], crocTailLink: V3 = [0, -.012, .325];
 export const crocHinge: V3 = [0, .095, -.045];
 export const crocLip: V3 = [0, .10, -.72];
 
-const wide = (y: number) => .146 + .078 * bump(y - 1.12, .23) + .012 * bump(y - .02, .16) - .010 * bump(y - .42, .24);
-const deep = (y: number) => .134 + .058 * bump(y - 1.08, .25) + .012 * bump(y, .15) - .018 * bump(y - .40, .22) + .020 * bump(y - 1.22, .16);
+// It has no waist: as thick as the root of the tail behind it, the trunk runs on
+// into the belly and swells slowly to the chest.
+const wide = (y: number) => .176 + .048 * bump(y - .74, .30) + .006 * bump(y - .02, .20);
+const deep = (y: number) => .182 + .016 * bump(y - .62, .30) + .010 * bump(y - .89, .16);
 const lean = (y: number) => y < crocNeck ? .012 : -.10 * step(y, crocNeck, crocNeck + .34);
 let whole: Clay | undefined;
 function trunk() {
   if (whole) return whole;
-  const neck = (y: number) => step(y, 1.20, 1.36), clay = new Clay().add((x, y, z) => {
-    const n = neck(y), a = wide(y) * (1 - n) + (.142 - .034 * step(y, 1.50, 1.74)) * n, b = deep(y) * (1 - n) + (.130 - .050 * step(y, 1.48, 1.72)) * n, r = Math.hypot(x / a, (z - lean(y)) / b);
+  const neck = (y: number) => step(y, .87, 1.03), clay = new Clay().add((x, y, z) => {
+    const n = neck(y), a = wide(y) * (1 - n) + (.142 - .034 * step(y, 1.17, 1.41)) * n, b = deep(y) * (1 - n) + (.130 - .050 * step(y, 1.15, 1.39)) * n, r = Math.hypot(x / a, (z - lean(y)) / b);
     return (r - 1) * min(a, b);
   }, 0);
   // Shoulders like a person's, a pelvis, and the blades behind.
@@ -31,22 +33,22 @@ function trunk() {
     .add(egg([.080, -.03, .045], [.088, .125, .100]), .05).add(rod([.03, .09, -.075], [.115, .07, -.03], .020, .020), .03)
     // All its strength is in the trunk: two columns up the whole of the back, the
   // broad muscles under the arms, a chest, and slips between the ribs.
-  clay.add(strand([[.050, -.10, .108], [.056, .30, .112], [.060, .75, .134], [.062, 1.10, .160], [.050, 1.34, .104]], [.044, .048, .052, .058, .044]), .014)
-    .add(strand([[.176, crocChest + .20, .035], [.190, crocChest + .04, .050], [.150, .76, .068], [.105, .44, .085]], [.046, .064, .054, .020]), .016)
-    .add(strand([[.040, 1.62, .015], [.086, 1.38, .040], [.168, crocChest + .225, .018]], [.044, .068, .052]), .022)
+  clay.add(strand([[.052, -.14, .152], [.058, .22, .158], [.062, .50, .162], [.062, .77, .166], [.050, 1.01, .104]], [.044, .048, .052, .058, .044]), .014)
+    .add(strand([[.176, crocChest + .20, .035], [.190, crocChest + .04, .050], [.160, .49, .075], [.140, .26, .095]], [.046, .064, .054, .020]), .016)
+    .add(strand([[.040, 1.29, .015], [.086, 1.05, .040], [.168, crocChest + .225, .018]], [.044, .068, .052]), .022)
     .add(egg([.080, crocChest + .150, -.158], [.088, .096, .044], .25), .020);
-  for (let i = 0; i < 5; i++) clay.add(egg([.150 - .009 * i, crocChest - .02 - .066 * i, -.082 + .006 * i], [.022, .028, .060], .45), .018);
+  for (let i = 0; i < 5; i++) clay.add(egg([.150 - .009 * i, crocChest - .02 - .054 * i, -.082 + .006 * i], [.022, .028, .060], .45), .018);
   // The belly in pads, in two rows.
-  clay.raise((x, y, z) => { if (z > 0) return 0; const ax = abs(x), on = step(y, -.06, .02) * (1 - step(y, .92, 1.0)), v = (y - .10) / .125; return on * (.016 * (1 - step(ax, .070, .088)) * abs(sin(PI * v)) ** .5 - .010 * bump(x, .009) - .010 * bump(ax - .094, .014)); });
+  clay.raise((x, y, z) => { if (z > 0) return 0; const ax = abs(x), on = step(y, -.06, .02) * (1 - step(y, .59, .67)), v = (y - .10) / .100; return on * (.016 * (1 - step(ax, .070, .088)) * abs(sin(PI * v)) ** .5 - .010 * bump(x, .009) - .010 * bump(ax - .094, .014)); });
   // The cords of its throat.
-  clay.add(rod([.03, crocChest + .23, -.09], [.058, 1.62, -.145], .030, .026), .04);
+  clay.add(rod([.03, crocChest + .23, -.09], [.058, 1.29, -.145], .030, .026), .04);
   // Ribs, all the way down. They circle it, and drop towards the breastbone.
-  clay.raise((x, y, z) => { const m = step(y, .12, .22) * (1 - step(y, 1.10, 1.18)); return m ? .0012 * m * (.35 + .65 * step(y, .45, .70)) * (.75 + .25 * cos(y * 23)) * step(abs(x) + max(0, z) * .4, .03, .06) * cos((y + .30 * abs(x) * (z < 0 ? 1 : -.6)) * 2 * PI / .062) : 0; });
+  clay.raise((x, y, z) => { const m = step(y, .12, .22) * (1 - step(y, .77, .85)); return m ? .0012 * m * (.35 + .65 * step(y, .30, .47)) * (.75 + .25 * cos(y * 23)) * step(abs(x) + max(0, z) * .4, .03, .06) * cos((y + .30 * abs(x) * (z < 0 ? 1 : -.6)) * 2 * PI / .062) : 0; });
   // Knuckles of the spine down the middle of the back, and folds in the neck.
   clay.raise((x, y, z) => z > 0 ? .012 * bump(x, .017) * step(y, -.1, 0) * (.4 + .6 * cos(y * 2 * PI / .062)) : -.005 * bump(x, .010) * step(y, .15, .3));
-  clay.raise((x, y, z) => y > 1.3 ? .0017 * step(-z, .02, .06) * cos(y * 150 + 3 * abs(x) * 30 + 2 * cos(y * 31)) : 0);
+  clay.raise((x, y, z) => y > .97 ? .0017 * step(-z, .02, .06) * cos(y * 150 + 3 * abs(x) * 30 + 2 * cos(y * 31)) : 0);
   // A navel, and nipples on its long chest.
-  clay.raise((x, y, z) => z > .03 ? 0 : .005 * bump(abs(x) - .062, .009) * bump(y - 1.10, .009) - .010 * bump(x, .010) * bump(y - .20, .013));
+  clay.raise((x, y, z) => z > .03 ? 0 : .005 * bump(abs(x) - .062, .009) * bump(y - .77, .009) - .010 * bump(x, .010) * bump(y - .16, .013));
   return whole = clay;
 }
 // Broad plates across the belly, small pebbles on the flanks.
@@ -83,14 +85,14 @@ function piece(from: number, to: number, origin: V3, neck = false): Splat[] {
     const belly = step(-n.z, .30, .72) * step(-p.z, -.01, .04), back = step(n.z, .1, .7);
     tone(p, out, belly, back);
     ink(out, 0x5f6048, .60 * belly * (1 - step(p.y, .06, .30)));
-    const m = step(p.y, .12, .22) * (1 - step(p.y, 1.10, 1.18)), c = cos((p.y + .30 * abs(p.x) * (p.z < 0 ? 1 : -.6)) * 2 * PI / .062);
+    const m = step(p.y, .12, .22) * (1 - step(p.y, .77, .85)), c = cos((p.y + .30 * abs(p.x) * (p.z < 0 ? 1 : -.6)) * 2 * PI / .062);
     ink(out, 0xb2b592, .05 * m * step(c, .3, 1) * step(abs(n.x), .3, .8)); ink(out, 0x2f3a30, .05 * m * step(-c, .3, 1) * step(abs(n.x), .3, .8));
   } });
   const rows = [];
   for (let i = 0; i < 40; i++) {
     const y = -.06 + i * .068;
-    if (y < from + .03 || y >= to - .035 && !neck || y > 1.60) continue;
-    const pair = step(y, .75, .95) * (1 - step(y, 1.40, 1.52)), size = .040 + .026 * bump(y - .95, .45);
+    if (y < from + .03 || y >= to - .035 && !neck || y > 1.27) continue;
+    const pair = step(y, .50, .64) * (1 - step(y, 1.07, 1.19)), size = .040 + .026 * bump(y - .64, .36);
     for (const x of pair > .5 ? [-.042, .042] : [0]) { const z = edgeOf(clay, [x, y, lean(y)], [0, 0, 1]).z - .008; rows.push({ x, y, z, tall: size * (pair > .5 ? .86 : 1) }); }
   }
   splats.push(...crest(rows, 1));
@@ -101,7 +103,7 @@ const link = (i: number) => crocBelly[i] ?? crocChest;
 
 function tailPiece(index: number): Splat[] {
   const count = 8, long = crocTailLink[2], at = (z: number) => clamp01((index + z / long) / count);
-  const w = (t: number) => (.84 + .16 * step(t, -.02, .10)) * .172 * (1 - t) ** .92 + .010, h = (t: number) => (.76 + .24 * step(t, -.02, .12)) * .186 * (1 - t) ** .80 + .016;
+  const w = (t: number) => .176 * (1 - t) ** .92 + .010, h = (t: number) => .188 * (1 - t) ** .80 + .016;
   const clay = new Clay().add((x, y, z) => { const t = at(z), a = w(t), b = h(t), r = Math.hypot(x / a, (y + .012 * z / long) / b); return max((r - 1) * min(a, b), index === count - 1 ? z - long : z - long - .03, -z - .05); }, 0)
     // Four thick bundles run along it, with a groove between each two, and the
     // muscles in them lie in chevrons.
@@ -184,7 +186,7 @@ export function sculptCrocodile(part: string, index: number): Splat[] {
     case "spine": { const splats = piece(crocChest - .02, crocNeck + .02, [0, crocChest, 0]); bindTo(splats, .15, -.03); return splats; }
     case "neck": {
       // Two links of it.
-      const y = crocNeck + index * crocThroat[1], z = index * crocThroat[2], splats = piece(y - .02, index ? 1.76 : y + crocThroat[1] + .02, [0, y, z], index > 0);
+      const y = crocNeck + index * crocThroat[1], z = index * crocThroat[2], splats = piece(y - .02, index ? 1.43 : y + crocThroat[1] + .02, [0, y, z], index > 0);
       bindTo(splats, .13, -.03);
       return splats;
     }
