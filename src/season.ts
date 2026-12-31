@@ -80,6 +80,9 @@ export function snowLies(x: number, z: number) {
   return turn.w > 0 ? age > 1.9 : age < .6;
 }
 
+// Bare patches stay soil all winter, however much snow lies around them.
+export function snowCovers(x: number, z: number) { return !winter.laid || winter.laid(x, z) > 0; }
+
 // How high things rest above the soil that lie on the snow.
 // The oaks hear of the winter ahead of the snow, and tell their own seconds. The
 // last of them still has twelve left before the change is over.
