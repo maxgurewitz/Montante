@@ -23,8 +23,8 @@ const half = mapSpan / 2, texel = mapSpan / mapSize, capacity = 256;
 // The finest is laid in tiles, so that those out of sight need not be drawn.
 const tile = 3, finest = 6;
 const sheets = [{ from: 5.8, to: 10, cell: .2 }, { from: 9, to: 32, cell: 1 }, { from: 24, to: 224, cell: 8 }];
-export type Mark = "boot" | "round" | "furrow" | "drop" | "pool" | "fan" | "slit" | "pile" | "cloth";
-const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2, drop: 3, pool: 4, fan: 5, slit: 6, pile: 7, cloth: 8 };
+export type Mark = "boot" | "round" | "furrow" | "drop" | "pool" | "fan" | "slit" | "pile" | "cloth" | "paw";
+const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2, drop: 3, pool: 4, fan: 5, slit: 6, pile: 7, cloth: 8, paw: 9 };
 
 // Smooth noise that repeats after one unit, with this many cells along each side.
 function tiled(x: number, z: number, across: number, along: number, seed: number) {
@@ -147,6 +147,19 @@ export class SnowMap {
         void main() {
           // Metres from the edge of the mark, less than zero inside.
           float edge, press;
+          if(mark.x>8.5) {
+            // Four toes in an arc before a broad pad, all in one shallow dent.
+            // Each is no wider than two texels, so their edges are left sharp.
+            vec2 p=at/extent;
+            float pad=length((p-vec2(0.,.50))/vec2(.60,.42))-1.;
+            float inner=length((vec2(abs(p.x),p.y)-vec2(.34,-.72))/vec2(.25,.34))-1.;
+            float outer=length((vec2(abs(p.x),p.y)-vec2(.92,-.20))/vec2(.25,.34))-1.;
+            float hollow=max(1.-smoothstep(-.25,.25,pad),max(1.-smoothstep(-.4,.4,inner),1.-smoothstep(-.4,.4,outer)));
+            float r=length(p/vec2(1.12,1.12));
+            float dent=.16*(1.-smoothstep(.70,1.12,r));
+            gl_FragColor=vec4(max(hollow,dent)*mark.y,.20*smoothstep(.95,1.20,r)*(1.-smoothstep(1.25,1.55,r))*mark.y,0.,0.);
+            return;
+          }
           if(mark.x>7.5) {
             // Swept flat, with what was there heaped up around it.
             vec2 q=abs(at)-extent+.06;
@@ -618,6 +631,8 @@ export class Snow {
   }
 
   boot(x: number, z: number, yaw: number, right: boolean, load: number) { this.map.stamp("boot", x, z, yaw, .092, .205, .72 + .28 * load, right ? 1 : -1); }
+  // Rather bigger than the paw itself, as snow gives way around it.
+  paw(x: number, z: number, yaw: number, load: number) { this.map.stamp("paw", x, z, yaw, .060, .070, .66 + .34 * load); }
   round(x: number, z: number, radius: number, load: number) { this.map.stamp("round", x, z, 0, radius, radius, load); }
   // From one place to the next. Each stretch overlaps the last.
   furrow(from: T.Vector3, to: T.Vector3, width: number, load: number) { this.line("furrow", from, to, width, load); }

@@ -121,13 +121,12 @@ export class HoundMood {
     else if (danger) {
       if (state === "heel" && this.often("growl", 3.2)) {
         const mind = this.random();
-        // A grumble is soft, and has the whole fight to get through.
-        if (mind < .26) this.say("growl", .85); else if (mind < .37) this.say("boof", .9); else if (mind < .59) this.say("talk", .9); else this.say("grumble", 1.3);
+        if (mind < .26) this.say("growl", .85); else if (mind < .37) this.say("boof", .9); else if (mind < .59) this.say("talk", .9); else this.say("grumble", 1);
       }
     } else if (still && !this.act) { if (pose.weight < .05 || scene.petted) this.amuse(scene); }
     else if (!still && state === "heel" && scene.pace > 4 && speed > 4 && this.often("gallop", 9)) {
       const mind = this.random();
-      if (mind < .2) this.say("yap", .7); else if (mind < .4) this.say("boof", .75); else if (mind < .7) this.say("talk", .8); else this.say("grumble", 1.1);
+      if (mind < .2) this.say("yap", .7); else if (mind < .4) this.say("boof", .75); else if (mind < .7) this.say("talk", .8); else this.say("grumble", .8);
     }
 
     const ease = (now: number, to: number, quickness: number) => damp(now, to, quickness, dt);

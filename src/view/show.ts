@@ -284,13 +284,13 @@ export class Show implements Screen {
     giftDropped: () => {},
     giftTaken: (who, gift) => {
       if (gift === "wheellock") this.stage.sound.prepareWheellock();
-      if (gift === "dog-collar") this.stage.sound.hound("yap", Hound.at.at(who));
+      if (gift === "dog-collar") this.stage.sound.hound("yap", Hound.at.at(who), 1, 1, who);
       if (this.isMine(who)) this.lifts.describe(gift);
     },
 
     // Their dog
-    houndBarks: (_who, at) => { this.stage.sound.hound(Math.random() < .65 ? "bark" : "boof", at); },
-    houndBites: (_who, at) => { this.stage.sound.houndBite(at); },
+    houndBarks: (who, at) => { this.stage.sound.hound(Math.random() < .65 ? "bark" : "boof", at, 1, 1, who); },
+    houndBites: (who, at) => { this.stage.sound.houndBite(at, who); },
     houndLands: (who, at, speed) => { this.view(who).dirt.pawContact(at, "step", Hound.yaw[who], speed); },
 
     // The wood

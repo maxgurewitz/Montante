@@ -268,6 +268,8 @@ export class Stage {
     if (this.meadow?.root.visible) this.meadow.grid.stain(p, travel, this.clock, lethal, pigment);
     if (snowLies(p.x, p.z)) this.snow.spatter(p, travel, lethal, pigment);
   }
+  // A dog sets down a foot.
+  paw(x: number, z: number, yaw: number, load: number) { if (snowLies(x, z)) this.snow.paw(x, z, yaw, load); }
   // Something heavy comes down.
   // `run` is how far it pushes the snow along (dx, dz).
   dent(at: T.Vector3, radius: number, load: number, dx = 0, dz = 0, run = 0) {
