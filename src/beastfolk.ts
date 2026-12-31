@@ -153,36 +153,44 @@ function hyenaHead(): Head {
     },
   };
 }
+// The end of a person's nose: a tip, a wing on either side with a fold around it,
+// and nostrils that open downwards. The place is the middle of the tip.
+const personNose = (clay: Clay, y: number, z: number, k: number) => clay
+  .add(egg([0, y, z], [.0205 * k, .0200 * k, .0260 * k]), .016 * k).add(egg([0, y - .011 * k, z - .010 * k], [.0095 * k, .0120 * k, .0130 * k]), .008 * k)
+  .add(egg([.0255 * k, y - .0095 * k, z + .012 * k], [.0115 * k, .0140 * k, .0215 * k], .15), .0065 * k)
+  .dig(egg([.0142 * k, y - .0215 * k, z - .006 * k], [.0072 * k, .0095 * k, .0130 * k]), .003 * k)
+  .raise((X, Y, Z) => -.0035 * k * bump(Math.hypot(abs(X) - .022 * k, (Y - y - .007 * k) * .9, (Z - z - .012 * k) * .5) - .010 * k, .004 * k) * step(-Z, -z - .044 * k, -z - .024 * k) * step(Y, y - .005 * k, y + .003 * k));
+const nostrils = (out: Color, ax: number, py: number, pz: number, y: number, z: number, k: number) => ink(out, 0x090505, bump(ax - .0142 * k, .0066 * k) * bump(py - y + .0215 * k, .0080 * k) * step(-pz, -z - .008 * k, -z));
 function wolfHead(): Head {
   const s = folkSkin[wolfFolk], clay = nape(new Clay(), .98)
     // A broad flat skull, a deep muzzle, and jaws that go back to the ears.
     .add(egg([0, .275, -.015], [.132, .125, .150]), .05).add(egg([0, .165, -.06], [.118, .13, .12]), .05)
-    .add(rod([0, .176, -.15], [0, .152, -.385], .084, .055), .055).add(rod([0, .070, -.09], [0, .076, -.340], .078, .040), .045)
+    .add(rod([0, .176, -.15], [0, .150, -.368], .084, .053), .055).add(rod([0, .070, -.09], [0, .076, -.340], .078, .040), .045)
     .add(egg([.100, .135, -.060], [.042, .090, .080], .15), .03).add(egg([.084, .300, -.060], [.042, .055, .075]), .04).add(egg([.090, .200, -.135], [.036, .034, .060]), .035)
     // The brow frowns down to a long straight bridge.
-    .add(rod([.018, .296, -.182], [.100, .276, -.128], .020, .017), .024).add(rod([0, .262, -.170], [0, .206, -.385], .028, .030), .03).add(egg([.088, .200, -.150], [.030, .022, .030]), .025).raise(anguish(.286, .17))
-    .add(egg([0, .190, -.412], [.037, .029, .027]), .014).add(egg([.022, .180, -.405], [.018, .017, .020]), .012)
+    .add(rod([.018, .296, -.182], [.100, .276, -.128], .020, .017), .024).add(rod([0, .262, -.170], [0, .204, -.405], .028, .024), .03).add(egg([.088, .200, -.150], [.030, .022, .030]), .025).raise(anguish(.286, .17))
     .add(egg([.036, .140, -.350], [.030, .032, .046]), .02)
-    .dig(egg([.062, .246, -.210], [.032, .022, .028]), .026).dig(egg([.018, .182, -.437], [.0095, .008, .013]), .006)
+    .dig(egg([.062, .246, -.210], [.032, .022, .028]), .026)
     // Upright ears, wide at the root.
     .add(rod([.112, .350, .010], [.158, .505, .022], .0230, .0045, .30), .022).dig(rod([.114, .358, -.016], [.154, .480, .000], .0215, .0035, .38), .010)
     // It snarls: the skin bunches up beside the nose.
     .raise((x, y, z) => .0024 * bump(abs(x) - .036, .026) * step(-z, .22, .26) * (1 - step(-z, .33, .37)) * step(y, .15, .19) * cos(z * 175 + 60 * abs(x) + 1.6 * cos(y * 60)))
     .raise((x, y, z) => .003 * bump(abs(x), .08) * step(-z, .06, .12) * step(y, .305, .32) * (1 - step(y, .36, .39)) * cos(y * 230 + 4 * cos(x * 22)));
+  personNose(clay, .192, -.424, 1.32);
   return {
-    clay, back: -.06, from: [-.28, -.38, -.48], to: [.28, .56, .40],
+    clay, back: -.06, from: [-.28, -.38, -.50], to: [.28, .56, .40], tongue: .050,
     mouth: (x, z) => .104 + .040 * step(z, -.34, -.12) + 1.3 * x * x, gap: (_x, z) => .030 * step(z, -.09, -.15),
     throat: new Clay().add(rod([0, .108, -.10], [0, .110, -.33], .058, .032), 0),
     teeth: { from: -.11, count: 11, reach: 1.4, long: () => .02, wide: .0098, ivory: 0xb5a37a, inset: .020, stain: 0x7a5a30,
       upper: [[.030, .013, .0060], [.080, .014, .0064], [.130, .019, .0076], [.215, .050, .0094], [.33, .017, .0080], [.43, .021, .0092], [.54, .026, .0110], [.67, .034, .0136], [.79, .022, .0110]],
       below: [[.026, .012, .0054], [.072, .013, .0058], [.155, .044, .0090], [.270, .015, .0074], [.37, .019, .0088], [.48, .023, .0100], [.60, .032, .0132], [.73, .022, .0110]] },
-    face: { from: [-.14, -.01, -.47], to: [.14, .35, -.075] },
+    face: { from: [-.14, -.01, -.49], to: [.14, .35, -.075] },
     tint(p, n, _shade, out) {
       const { x, y, z } = p, ax = abs(x);
       hide(out, s.base, s.blood, s.stain, p, .2);
-      ink(out, 0x171416, .75 * step(-z, .16, .24) * bump(ax, .07) * step(y, .15, .20)); 
+      ink(out, 0x171416, .45 * (1 - step(-z, .36, .40)) * step(-z, .16, .24) * bump(ax, .07) * step(y, .15, .20)); 
       ink(out, 0x7a6054, .60 * (1 - step(Math.hypot((ax - .061) / .050, (y - .246) / .040), .55, 1.1)) * step(-z, .11, .15)); ink(out, 0x4a2a2c, .60 * bump(ax - .062, .036) * bump(y - .228, .018) * step(-z, .12, .15)); ink(out, 0x17110f, .85 * bump(y - (.298 - .20 * ax), .010) * step(-z, .11, .13) * step(ax, .012, .022) * (1 - step(ax, .092, .108)));
-      ink(out, 0x0a0808, step(-z, .390, .402) * step(y, .158, .168)); ink(out, 0x3a2e2e, .7 * step(y, .36, .40) * step(-n.z, .2, .7));
+      ink(out, 0x5a433c, .85 * step(-z, .365, .415) * step(y, .148, .162)); nostrils(out, ax, y, z, .192, -.424, 1.32); ink(out, 0x3a2e2e, .7 * step(y, .36, .40) * step(-n.z, .2, .7));
       ink(out, 0x141112, .8 * step(-z, .30, .32) * (1 - step(-z, .38, .39)) * step(ax, .02, .03) * step(cos(z * 420) * cos(y * 420), .45, .75) * step(y, .11, .125));
       // The scar across one eye.
       ink(out, 0xb08078, .9 * bump(x - (.058 + .12 * (y - .25)), .0055) * step(y, .15, .18) * (1 - step(y, .36, .38)) * step(-z, .08, .1));
@@ -196,24 +204,25 @@ function ramHead(): Head {
     .add(rod([0, .085, -.06], [0, .050, -.24], .066, .040), .05).add(egg([.078, .135, -.050], [.034, .075, .060], .3), .03)
     .add(egg([.080, .225, -.105], [.026, .024, .042]), .03).add(rod([.018, .316, -.130], [.096, .290, -.080], .020, .017), .024).add(egg([.080, .212, -.110], [.028, .022, .030]), .025).raise(anguish(.305, .14))
     // The bridge of somebody's nose, drawn out into the muzzle of a goat.
-    .add(rod([0, .298, -.132], [0, .238, -.190], .016, .024), .025).add(rod([0, .238, -.190], [0, .150, -.305], .028, .032), .035).add(egg([0, .128, -.318], [.036, .028, .026]), .018).add(egg([.024, .124, -.308], [.018, .017, .022]), .012)
-    .dig(egg([.066, .262, -.170], [.036, .027, .030]), .024).dig(rod([.018, .116, -.340], [.026, .128, -.332], .007, .006), .006).dig(egg([.080, .150, -.165], [.022, .040, .050]), .045)
+    .add(rod([0, .298, -.132], [0, .238, -.190], .016, .024), .025).add(rod([0, .238, -.190], [0, .148, -.318], .026, .024), .035)
+    .dig(egg([.066, .262, -.170], [.036, .027, .030]), .024).dig(egg([.080, .150, -.165], [.022, .040, .050]), .045)
     .add(rod([0, .090, -.312], [.036, .080, -.275], .015, .010), .014).add(rod([0, .062, -.300], [.030, .060, -.270], .013, .009), .012)
     // Ears that hang out to the side.
     .add(strand([[.098, .285, .010], [.165, .268, .018], [.265, .200, .010]], [.016, .030, .004], .40), .02).dig(strand([[.125, .274, -.008], [.172, .260, -.004], [.236, .216, -.004]], [.005, .017, .003], .5), .008)
     .raise((x, y, z) => .0030 * bump(abs(x), .07) * step(-z, .05, .1) * step(y, .315, .33) * (1 - step(y, .37, .39)) * cos(y * 250 + 4 * cos(x * 26)))
     .raise((x, y, z) => -.0040 * bump(abs(x) - (.034 + .34 * (.13 - y)), .006) * step(y, .05, .065) * (1 - step(y, .12, .14)) * step(-z, .20, .24));
+  personNose(clay, .140, -.336, 1.42);
   return {
-    clay, back: -.055, from: [-.30, -.36, -.38], to: [.30, .46, .38],
+    clay, back: -.055, tongue: .075, from: [-.30, -.36, -.40], to: [.30, .46, .38],
     mouth: (x, z) => .076 - .9 * x * x + .010 * step(z, -.20, -.10), gap: () => .0016,
     throat: new Clay().add(rod([0, .072, -.09], [0, .074, -.245], .034, .022), 0),
     teeth: { from: -.12, count: 6, reach: 1.1, long: () => .013, wide: .0085, ivory: 0x9c8250, inset: .018 },
-    face: { from: [-.13, .0, -.37], to: [.13, .36, -.06] },
+    face: { from: [-.13, .0, -.395], to: [.13, .36, -.06] },
     tint(p, n, _shade, out) {
       const { x, y, z } = p, ax = abs(x);
       hide(out, s.base, s.blood, s.stain, p, .45);
       ink(out, 0x9a7a66, .60 * (1 - step(Math.hypot((ax - .064) / .054, (y - .262) / .042), .55, 1.1)) * step(-z, .07, .11)); ink(out, 0x55302e, .62 * bump(ax - .066, .036) * bump(y - .242, .020) * step(-z, .08, .11)); ink(out, 0x5e5247, .7 * bump(y - (.318 - .28 * ax), .010) * step(-z, .07, .09) * step(ax, .012, .022) * (1 - step(ax, .088, .102)));
-      ink(out, 0x2b211e, .75 * step(-z, .25, .32) * step(y, .075, .10)); ink(out, 0x090505, bump(ax - .021, .010) * bump(y - .121, .009) * step(-z, .315, .325));
+      ink(out, 0x6e443a, .42 * step(-z, .29, .33) * step(y, .100, .115)); nostrils(out, ax, y, z, .140, -.336, 1.42);
       ink(out, 0x4a2e2a, .75 * bump(y - .076, .015) * step(-z, .25, .27)); ink(out, 0x6e4a40, .5 * step(ax, .13, .16) * step(-n.z, .2, .7));
       // The horns have rubbed the skin raw where they break through it.
       ink(out, 0x7a2a22, .75 * bump(ax - .062, .040) * bump(y - .385, .035));
@@ -444,7 +453,7 @@ function torso(form: number) {
   return splats;
 }
 // How full the limbs are, next to those of an ordinary person of the same length.
-const fullness: Record<number, number> = { [wolfFolk]: 1.36, [ramFolk]: .84, [apeFolk]: .90, [crocForm]: .86 };
+const fullness: Record<number, number> = { [wolfFolk]: 1.36, [ramFolk]: .84, [apeFolk]: .90, [crocForm]: .56 };
 // The pelvis is modelled into the hips and into the trunk above, so that one
 // goes over into the other however the back is bent.
 function pelvis(clay: Clay, form: number, y: number) {
