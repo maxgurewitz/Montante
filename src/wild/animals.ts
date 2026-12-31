@@ -20,7 +20,10 @@ export interface Habitat {
 }
 export interface Season { spring: number; autumn: number; winter: boolean; hour: number }
 
-const { damp, lerp, clamp, euclideanModulo } = MathUtils, tau = 2 * Math.PI, { hypot, sin, cos, atan2, sqrt, random } = Math;
+const { damp, lerp, clamp, euclideanModulo } = MathUtils, tau = 2 * Math.PI, { hypot, sin, cos, atan2, sqrt } = Math;
+// Tests can replace it with something that repeats itself.
+export const luck = { draw: Math.random };
+const random = () => luck.draw();
 const between = (low: number, high: number) => lerp(low, high, random());
 const turnTo = (from: number, to: number, rate: number, dt: number) => from + (euclideanModulo(to - from + Math.PI, tau) - Math.PI) * -Math.expm1(-rate * dt);
 // The nearest of them, in metres.
@@ -324,7 +327,10 @@ export class Animals {
     // They feel every step through the ice, but get used to whoever stands still.
     const { walker, far } = nearest(walkers, o.x, o.z), felt = walker ? .55 + 1.9 * Math.min(1, walker.speed / 2.5) : 0;
     if (walker && far < felt && o.fright < .55) {
-      const away = atan2(o.x - walker.x, o.z - walker.z) + between(-.7, .7), dash = between(3, 5);
+      // Away from them, or past them if the bank is in the way.
+      const back = atan2(o.x - walker.x, o.z - walker.z) + between(-.5, .5), side = random() < .5 ? -1 : 1;
+      const open = [0, .7, -.7, 1.3, -1.3, 1.9, -1.9, 2.5, -2.5, Math.PI].find(turn => habitat.depth(o.x + 1.6 * sin(back + side * turn), o.z + 1.6 * cos(back + side * turn)) > .6) ?? 0;
+      const away = back + side * open, dash = between(3.6, 5.2);
       o.vx = dash * sin(away); o.vz = dash * cos(away); o.fright = between(.9, 1.7);
       // The shoal forms again further off.
       school.way = turnTo(school.way, away, 6, .1);

@@ -483,7 +483,7 @@ void main(){
     vec4 grain=w.y*above+w.x*side+w.z*front;
     vec3 slope=w.y*vec3(above.r-.5,0.,above.g-.5)+w.x*vec3(0.,side.g-.5,side.r-.5)+w.z*vec3(front.r-.5,front.g-.5,0.);
     n=normalize(n-1.5*slope);
-    vec3 stone=mix(vec3(.150,.146,.140),vec3(.185,.160,.128),smoothstep(.3,.8,fract(nature.y*3.7)));
+    vec3 stone=mix(vec3(.088,.086,.083),vec3(.110,.095,.076),smoothstep(.3,.8,fract(nature.y*3.7)));
     color=stone*mix(.30,1.75,smoothstep(.15,.85,grain.b));
     // Paler where it has been chipped, stained with iron, and speckled.
     vec3 broad=texture2D(rockTile,.37*q.xz+.21*q.y).rgb;

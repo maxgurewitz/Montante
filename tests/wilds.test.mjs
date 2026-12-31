@@ -3,11 +3,11 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Vector3, BoxGeometry } from "three";
 
-let server, places, Animals, Batch, PondLayout, heightOver;
+let server, places, Animals, luck, Batch, PondLayout, heightOver;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   places = await server.ssrLoadModule("/src/wild/places.ts");
-  ({ Animals } = await server.ssrLoadModule("/src/wild/animals.ts"));
+  ({ Animals, luck } = await server.ssrLoadModule("/src/wild/animals.ts"));
   ({ Batch } = await server.ssrLoadModule("/src/wild/batch.ts"));
   ({ PondLayout } = await server.ssrLoadModule("/src/pondField.ts"));
   ({ heightOver } = await server.ssrLoadModule("/src/wild/sweep.ts"));
@@ -76,6 +76,8 @@ test("a sword passes over a plant at the height of its sweep", () => {
 
 // ---- The animals, on a land whose water lies beyond x = 4
 const heard = [];
+const same = seed => { let n = seed; luck.draw = () => { n = Math.imul(n ^ n >>> 15, 1 | n) + 0x6d2b79f5 | 0; const t = Math.imul(n ^ n >>> 14, 61 | n); return ((t ^ t >>> 12) >>> 0) / 2 ** 32; }; };
+const everySeed = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const habitat = {
   depth: x => x - 4, iced: () => true, ground: () => 0,
   flower: (x, z) => ({ x: x + 1, y: .3, z }), thicket: () => ({ x: -7, y: 0, z: 0 }),
@@ -109,7 +111,8 @@ test("a frog on the bank dives when you walk up to it", () => {
   assert.equal(frog.state, "gone");
 });
 
-test("fish live only below the ice, flee from steps and settle by someone who stands still", () => {
+test("fish live only below the ice, flee from steps and settle by someone who stands still", () => { for (const seed of everySeed) {
+  same(seed);
   const animals = new Animals(habitat);
   run(animals, 5, me(8), summer);
   assert.ok(animals.fish.every(({ here }) => !here));
@@ -125,7 +128,7 @@ test("fish live only below the ice, flee from steps and settle by someone who st
   // Someone who does not move is soon forgotten.
   run(animals, 4, { ...walker, speed: 0 }, winter);
   assert.ok(near.filter(({ fright }) => fright).length < 3);
-});
+} });
 
 test("a fight clears the air, and peace brings them back", () => {
   const spring = { ...summer, spring: 1 }, animals = new Animals(habitat);
