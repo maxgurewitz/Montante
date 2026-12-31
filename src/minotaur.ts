@@ -1,6 +1,7 @@
 import * as T from "three";
 import { orbitalSculpt } from "./chimeraEyes";
 import { jawSocket } from "./creatureSculpt";
+import { growAlong } from "./hornSurface";
 import type { EnemyPart, Sculpt, TubeRing } from "./enemySurface";
 
 const {sin,cos,exp,abs,PI}=Math;
@@ -59,6 +60,7 @@ function skull(s:Sculpt) {
     },(a,t)=>new T.Color(0x32211e).lerp(new T.Color(0x948576),
       (.20+.60*t+.14*cos(111*t+.43*sin(a*3)+3*t*t))*(1-.89*smooth(t,.68,1))));
     for(let i=first;i<s.splats.length;i++)s.splats[i].rough=.26;
+    growAlong(s.splats.slice(first),"horn",horn.getPoints(32).map(p=>p.toArray()),t=>smooth(t,.30,1));
     // A folded, downturned ear below each horn socket.
     s.shell(16,16,(a,t)=>{
       const fold=sin(PI*t)**.72;
@@ -118,9 +120,11 @@ function mouth(s:Sculpt,lower:boolean) {
     const u=(i+(lower ? .33 : 0))/4.5, x=.108*u, z=-.529+.084*u*u+(lower ? .014 : 0);
     const root=.054+sign*.037-.008*u*u;
     const long=abs(i)===3, length=(long ? .061 : .038)+.005*sin(i*11+sign);
+    const first=s.splats.length;
     s.loft([[x,root,z,.013,.011],[x,root-sign*.018,z-.005,.013,.011],
       [x*.98,root-sign*length,z-(long ? .013 : .006),long ? .003 : .01,.005]],
     (a,t)=>new T.Color(0x765137).lerp(new T.Color(0xd6bb8e),t*.83),8,6);
+    growAlong(s.splats.slice(first),"tooth",[[x,root,z],[x*.98,root-sign*length,z-(long ? .013 : .006)]]);
   }
   for(let i=lining;i<s.splats.length;i++)s.splats[i].skin="mouth";
 }

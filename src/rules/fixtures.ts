@@ -25,6 +25,9 @@ export interface Fixture {
   handling?: true;
   // The enemies have a temper of their own. Without a choice it is wolves and hyenas.
   wits?: true;
+  // A study of horns and teeth. One of each kind stands in an arc, in front of a
+  // low sun, and they can hold still.
+  horns?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
   // With the new plants, stones and small animals, which can be taken away again.
@@ -57,6 +60,7 @@ export const fixtures = [
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
   { id: "tempers", label: "Enemy personalities · wolf and hyena", wave: 3, picks: true, wits: true },
+  { id: "horns", label: "Horns and teeth · new surface", wave: 3, picks: true, horns: true, stand: [15, 10] },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];
@@ -67,6 +71,10 @@ export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const
 type Species = Exclude<typeof bestiary[number]["species"], `folk-${string}`>;
 export const foes = [...bestiary.map(({ species }) => species).filter((name): name is Species => !name.startsWith("folk-")), ...bossKinds] as const;
 export type Foe = typeof foes[number];
+// Who stands in the study of horns and teeth, and which way one looks at them:
+// towards the evening sun.
+export const horned = ["wolf", "goat", "crocodile", "bull", "hyena"] as const satisfies readonly Foe[];
+export const hornsYaw = 1.12, hornsHour = 17.1;
 export const formOf = (foe: Foe) => heirOf(bestiary.findIndex(({ species }) => species === foe));
 export const mostFoes = 9, usualFoes = 3;
 export const isBoss = (foe: Foe | undefined): foe is typeof bossKinds[number] => bossKinds.some(kind => kind === foe);

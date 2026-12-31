@@ -8,6 +8,7 @@ import type { Joint } from "./skeleton";
 import { type Columns, flag, vec3 } from "./rules/columns";
 import type { BladeVolume } from "./swordHitbox";
 import type { AtlasUniform } from "./enemyAtlases";
+import { sweptHorn } from "./hornSurface";
 import { type Splat, splatGeometry, splatMesh } from "./splats";
 
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
@@ -116,7 +117,7 @@ class RamCoat {
     this.maps.push(map.x,map.y,map.z);
   }
   sockets(){ for(const sample of orbitalSculpt(1,this.samples)) this.add(sample); }
-  skin(shape:Surface, rings:number, around:number) {
+  skin(shape:Surface, rings:number, around:number, horn=false) {
     for(let j=0;j<rings;j++) for(let i=0;i<around;i++) {
       const t=(j+0.5)/rings, a=tau*(i+0.5+0.25*(j%2))/around;
       const {p,radial,map}=shape(a,t);
@@ -127,7 +128,7 @@ class RamCoat {
       if(n.dot(radial)<0)n.negate();
       const u=du.normalize(), tangent=n.clone().cross(u);
       const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(u,tangent,n));
-      this.add({p:p.toArray(),s:[w*0.93,h*0.97,Math.max(0.002,Math.min(w,h)*0.17)],q,c:0x958270},map);
+      this.add({p:p.toArray(),s:[w*0.93,h*0.97,Math.max(0.002,Math.min(w,h)*0.17)],q,c:0x958270,...horn && {horn:sweptHorn("horn",q,T.MathUtils.smoothstep(t,.25,1))}},map);
     }
   }
   wool(shape:Surface,count:number,flow:(a:number,t:number)=>T.Vector3,patch:(a:number,t:number)=>boolean, rootTone?:(t:number)=>number) {
@@ -322,7 +323,7 @@ export function ramHeadGeometry() {
   coat.sockets();
   for(const side of [-1,1]) {
     coat.skin(earSkin(side),22,18);
-    coat.skin(hornSkin(side),115,20);
+    coat.skin(hornSkin(side),115,20,true);
   }
   // A pointed chin beard and shorter cheek fringes hang independently of the
   // swept-back ruff. Leave the opening inside the horn free of hair.

@@ -13,6 +13,7 @@ import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { cyclopsLighting, looseFlesh, cyclopsMaterial } from "./cyclopsSurface";
 import { solidSkinShader, solidVaryings } from "./solidSkin";
 import { folkLighting, folkMaterial } from "./folkSurface";
+import { grainOf, hornAttribute, type HornGrain, hornLighting, hornMaterial, hornShine, hornVertex } from "./hornSurface";
 import { clayShader, clayVaryings } from "./claySkin";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
@@ -54,6 +55,8 @@ export type Splat = {
   clothFootprint?: [number, number];
   parentWeight?: number;
   parentSlope?: [number,number];
+  // Horn, a tooth or a claw: the way it grows, and how near the tip (hornSurface.ts).
+  horn?: HornGrain;
   plate?: {bend: [number, number, number]; edge: [number, number, number]};
   hairGuide?: [number, number];
   // A corner of a closed skin: how open it lies, where it is in the painted
@@ -178,6 +181,7 @@ flat varying vec3 bend, cutEdge;
 #endif
 attribute vec3 pigment;
 attribute vec2 finish;
+${hornAttribute}
 uniform vec3 brazierCenters[4];
 
 varying vec3 localPlane;
@@ -850,6 +854,7 @@ void main() {
     }
   }
   materialFinish = finish;
+  ${hornVertex}
   #ifdef FITTED_STEEL
     bend=plateBend; cutEdge=plateEdge;
   #endif
@@ -1207,6 +1212,7 @@ ${fairyLightShader}
 uniform FairyLight companion;
 ${chimeraEyeShader}
 ${folkMaterial}
+${hornMaterial}
 ${killGrade}
 ${fighterInjuryShader}
 #ifdef FIGHTER_BLOOD
@@ -1371,6 +1377,11 @@ void main() {
   float coarse = paintField(brush);
   float metal = materialFinish.x;
   float roughness = materialFinish.y;
+  #ifdef HORN_GRAIN
+  // The colour of a horn without the light on it, and how much light reaches it.
+  vec3 hornPigment=baseColor;
+  float hornOpen=1.;
+  #endif
   float cloud = cloudSun(cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
   float incidence=dot(normalWorld,key)+(coarse-.5)*.13;
   float sunlight,sky;
@@ -1658,6 +1669,9 @@ void main() {
     }else{
       float enamel=1.-smoothstep(.29,.40,roughness);
       float cavity=mix(.23,1.,exposure)*mix(.84,1.,enamel);
+      #ifdef HORN_GRAIN
+      hornPigment=pigment;hornOpen=cavity;
+      #endif
       vec3 light=daylight.ambient*(.54+.35*max(n.y,0.))+.76*daylight.direct*diffuse
         +emberColor*.28*fireDiffuse;
       lit=pigment*light*cavity*(.91+.14*grain);
@@ -1792,6 +1806,9 @@ void main() {
         vec4 horn=studyView(1.,uv);
         vec3 keratin=mix(vec3(.16,.111,.065),horn.rgb*vec3(.78,.72,.61),.88*horn.a);
         pigment=keratin*(.94+.85*(ramSample.z-2.));
+        #ifdef HORN_GRAIN
+        hornPigment=pigment;
+        #endif
         pigment+=vec3(.027,.024,.019)*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),18.);
       }else{
         vec4 detail=studyView(0.,uv);
@@ -1893,6 +1910,9 @@ void main() {
     #endif
     #ifdef MINOTAUR
       pigment=minotaurHide(pigment,surface+hideOffset,coord,baseColor,roughness,coarse);
+      #ifdef HORN_GRAIN
+      if(plateRow<.5 && roughness<.4)hornPigment=pigment;
+      #endif
     #endif
     #ifdef GRIZZLY_COAT
     // No black pad: the skin of the cheeks runs on around the nose.
@@ -2263,6 +2283,14 @@ void main() {
   ${folkLighting}
   }
   #endif
+  #if defined(HORN_GRAIN) && (defined(CYCLOPS_HIDE) || (defined(BEASTFOLK) && defined(SOLID_SKIN)))
+  // The pores of the skin around it hardly show on horn.
+  hornPigment=mix(litPigment,baseColor*.85,.75);
+  #endif
+  #if defined(HORN_GRAIN) && defined(CLAY_SKIN)
+  hornOpen=mix(.45,1.,openSkin);
+  #endif
+  ${hornLighting}
   float accent=0.;
   #ifdef FIGHTER_INJURY
     shadeFighterInjury(surface,normalWorld,viewDirection,key,lit,accent);
@@ -2631,6 +2659,7 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
     geometry.setAttribute("parentBind", new THREE.InstancedBufferAttribute(
       Float32Array.from(splats.flatMap(s=>[s.parentWeight??0,...(s.parentSlope??[0,0])])),3));
   }
+  if(splats.some(s=>s.horn))geometry.setAttribute("hornGrain",new THREE.InstancedBufferAttribute(Float32Array.from(grainOf(splats)),4));
   if(splats.some(s=>s.plate)){
     geometry.setAttribute("plateBend", new THREE.InstancedBufferAttribute(
       Float32Array.from(splats.flatMap(s=>s.plate?.bend ?? [0,0,0])),3));
@@ -2791,6 +2820,7 @@ function reduceSurface(source: Splat[], spacing: number): Splat[] {
       m: metal / weight,
       rough: roughness / weight,
       skin: members[0].skin,
+      ...members[0].horn && { horn: members[0].horn },
     });
   }
   return result;
@@ -2800,7 +2830,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
   const material = new THREE.ShaderMaterial({
     vertexShader: splatVertexShader,
     fragmentShader,
-    defines: { ...(beast && { BEAST_SURFACE: 1 }), ...(geometry.hasAttribute("plateBend") && { FITTED_STEEL: 1 }) },
+    defines: { ...(beast && { BEAST_SURFACE: 1 }), ...(geometry.hasAttribute("plateBend") && { FITTED_STEEL: 1 }), ...(geometry.hasAttribute("hornGrain") && { HORN_GRAIN: 1 }) },
     fog: true,
     transparent: true,
     depthWrite: true,
@@ -2813,6 +2843,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
       // Everything with this shader has to say so, or it takes the last one's.
       ...(beast ? { ...beastTextures(), coatPass: { value: 0 }, paintedLocks: { value: 1 } } : {}),
       ...(geometry.hasAttribute("plateBend") && {steelFinish:plateFinishSampler()}),
+      ...(geometry.hasAttribute("hornGrain") && { hornShine }),
       killFrame: killFlash.frame, killPulse: unaccented,
       brazierCenters: { value: brazierCenters },
     },
