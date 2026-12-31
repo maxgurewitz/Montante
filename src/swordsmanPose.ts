@@ -128,6 +128,10 @@ export function forgetStance(rig: HeroRig) {
   keepStance(rig);
 }
 
+// How far the hips, the chest and the head turn around the pistol: up close, and
+// for a camera high above.
+const smallTurn={hipWaits:.12,chestWaits:.22,headWaits:-.45,hipAims:-.32,chestAims:-.55,lean:-.15,twist:.13,rock:.10};
+const bigTurn={hipWaits:.30,chestWaits:.44,headWaits:-.76,hipAims:-.48,chestAims:-.78,lean:-.27,twist:.30,rock:.30};
 export function poseSwordsman(rig: HeroRig, time: number, speed: number, swing: number, side: number, hurt: number, gait?: RunPose) {
   const { stance: { armTime, armStep }, e } = rig;
   speed = clamp(speed, 0, 1);
@@ -631,19 +635,30 @@ function swordsmanPose(
     // the sword was in. Look down the sights independently of the chest.
     const chest=rig.spine, head=rig.head;
     // While the hand waits on the belt, that shoulder is drawn back.
-    const waiting=pistol.lower*ours;
-    hip.rotation.y=lerp(hip.rotation.y,.12,waiting);
-    chest.rotation.y=lerp(chest.rotation.y,.22,waiting);
-    head.rotation.y=lerp(head.rotation.y,-.45,waiting);
-    hip.rotation.y=lerp(hip.rotation.y+.11*draw,-.32,reach);
-    chest.rotation.y=lerp(chest.rotation.y+.18*draw,-.55,reach)+.13*kick;
-    chest.rotation.x=lerp(chest.rotation.x,-.15,reach)+.10*kick-.09*seat;
+    const waiting=pistol.lower*ours, turned=pistol.bold ? bigTurn : smallTurn;
+    hip.rotation.y=lerp(hip.rotation.y,turned.hipWaits,waiting);
+    chest.rotation.y=lerp(chest.rotation.y,turned.chestWaits,waiting);
+    head.rotation.y=lerp(head.rotation.y,turned.headWaits,waiting);
+    hip.rotation.y=lerp(hip.rotation.y+.11*draw,turned.hipAims,reach);
+    chest.rotation.y=lerp(chest.rotation.y+.18*draw,turned.chestAims,reach)+turned.twist*kick;
+    chest.rotation.x=lerp(chest.rotation.x,turned.lean,reach)+turned.rock*kick-.09*seat;
     chest.rotation.z=lerp(chest.rotation.z,-.045,reach);
     head.rotation.y+=.25*seat;
     head.rotation.x-=.30*seat;
     const gaze=new Quaternion().setFromEuler(
       new Euler(sightPitch,aim-rig.root.rotation.y,.22,"YXZ"));
     head.quaternion.slerp(hip.quaternion.clone().multiply(chest.quaternion).invert().multiply(gaze),reach);
+    if(pistol.bold){
+      // The whole body goes with a blow, and only the head and hand with a slip.
+      const knock=pistol.knock!, way=pistol.knockWay!, slip=pistol.slip!;
+      hip.position.y-=.12*Math.max(waiting,reach)+.07*knock;
+      hip.position.z+=.07*waiting*(1-reach)-.07*reach+.17*kick+.10*knock*way;
+      hip.rotation.y+=.26*knock*way;
+      chest.rotation.y+=.62*knock*way;
+      chest.rotation.x+=.20*knock*way;
+      head.rotation.x-=.34*slip;
+      head.rotation.y+=.40*slip;
+    }
   }
   const cast = gait?.bombCast;
   if (cast) {
@@ -718,6 +733,13 @@ function swordsmanPose(
         Math.cos(travel) * reach +
         sign * d * plant,
     );
+    if(pistol?.bold){
+      // Standing still he spreads his feet: the left hip back while he waits,
+      // and side on to the target once he aims. A blow costs him half a step.
+      const ours=1-pistol.free, aims=pistol.lead, waits=pistol.lower*ours*(1-aims), stands=1-smoothstep(speed,.10,.34);
+      target.x+=sign*(.12*waits+.03*aims)*stands;
+      target.z+=((i ? -.15 : .17)*waits+(i ? .40 : -.27)*aims)*stands+(i ? 0 : .30*pistol.knock!*pistol.knockWay!);
+    }
     if(whirl){
       target.lerp(whirl.feet.ankles.at(e * 2 + i),orbit);
     }
@@ -1009,7 +1031,15 @@ function swordsmanPose(
   if(cast)blade.lerp(new Vector3(d*.68,.54,.48).normalize(),Math.max(cast.draw,cast.reach)).normalize();
   // One hand holds the sword from the moment the other one leaves it.
   const oneHanded=pistol ? Math.max(pistol.lead,.9*pistol.lower*(1-pistol.free)) : 0;
-  if(oneHanded)blade.lerp(new Vector3(.78,.51,.36).normalize(),oneHanded).normalize();
+  if(pistol?.bold){
+    // Straight out to the side while he waits, and straight back behind the shot,
+    // so that the sword and the pistol make one long line.
+    const {lead,knock,slip}=pistol, waits=.94*pistol.lower*(1-pistol.free);
+    if(waits)blade.lerp(new Vector3(.98,-.02,.20).normalize(),waits).normalize();
+    if(lead)blade.lerp(new Vector3(.27,.16,.95).normalize(),lead).normalize();
+    if(knock)blade.lerp(new Vector3(.72,-.30,-.62).normalize(),.85*knock*(1-engagement)).normalize();
+    if(slip)blade.add(new Vector3(0,.10*Math.sin(29*time),.22*Math.sin(23*time)).multiplyScalar(slip)).normalize();
+  }else if(oneHanded)blade.lerp(new Vector3(.78,.51,.36).normalize(),oneHanded).normalize();
   const guard=impact?.guard;
   if (guard) {
     blade.lerp(new Vector3(guardSide*.80,.46,-.31).normalize(),guard.weight);
@@ -1137,7 +1167,14 @@ function swordsmanPose(
       wrist.copy(leadDelta.setLength(reach).add(rig.arms[1].position));
   }
   // Carry the sword low and outside the extended pistol arm.
-  if(oneHanded)wrist.lerp(new Vector3(.19,-.35,-.19).applyQuaternion(inChest)
+  if(pistol?.bold){
+    const hold=(x:number,y:number,z:number,weight:number)=>{
+      if(weight)wrist.lerp(new Vector3(x,y,z).applyQuaternion(inChest).add(rig.arms[1].position),weight);
+    };
+    hold(.38,-.33,-.05,.94*pistol.lower*(1-pistol.free));
+    hold(.16,-.26,.36,pistol.lead);
+    hold(.36,-.34,-.16,.85*pistol.knock!*(1-engagement));
+  }else if(oneHanded)wrist.lerp(new Vector3(.19,-.35,-.19).applyQuaternion(inChest)
     .add(rig.arms[1].position),oneHanded);
   const lowWheel = wheel && blade.y < 0;
   if ((special && a >= cutStart) || lowWheel) {
@@ -1185,7 +1222,7 @@ function swordsmanPose(
   // There the left elbow hangs outside the ribs, and the right one leads its
   // forearm across the chest. A straighter wrist would put both inside it.
   const freeArms = (1-grasp)*(1-overhead)*(1-evadeWeight)*(1-orbit)*(1-(guard?.weight??0))*
-    (1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0,pistol?.draw??0));
+    (1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0,pistol?.draw??0,pistol?.knock??0));
   const aroundLeft = parked([.60,.86],[.09,.415])*freeArms, aroundRight = parked([.59,.765],[.56,1.47])*freeArms;
   // The left elbow reaches its place by dropping under the grip.
   const under = plainCut && d>0 ? settled*freeArms*smootherstep(a,.38,.55) : 0;
@@ -1246,7 +1283,7 @@ function swordsmanPose(
   }
   rig.weapon.position.copy(hand);
   const guardWeight=(1-.50*leftCatch)*(1-.28*engagement)*(1-.87*wheelWeight)*(1-overhead)*(1-evadeWeight)*(1-orbit)*
-    (1-(guard?.weight??0))*(1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0,pistol?.draw??0));
+    (1-(guard?.weight??0))*(1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0,pistol?.draw??0,pistol?.knock??0));
   const { stance } = rig, step = stance.armStep[rig.e], opening = lerp(Math.PI,.85,Math.max(engagement,steering));
   const swivel = (i: number) => {
     stance.swivels.opening[rig.e*2+i] = opening;
@@ -1271,12 +1308,22 @@ function swordsmanPose(
     const across=clamp(eye.x,-.05,.20);
     const rise=clamp(eye.y-sightHeight+(span+eye.z)*Math.tan(sightPitch),-.025,.045);
     const forward=Math.sqrt(span*span-across*across-rise*rise);
-    const line=new Vector3(across,rise+.12*kick,-forward+.075*kick)
+    const line=new Vector3(across,rise+(pistol.bold ? .30 : .12)*kick,-forward+(pistol.bold ? .20 : .075)*kick)
       .applyAxisAngle(axisY,yaw).applyQuaternion(inChest).add(shoulder);
     handAtBelt.lerp(line,reach);
     handAtBelt.x-=.12*Math.sin(Math.PI*reach);
     support.lerp(handAtBelt,draw);
     leftElbow.lerp(new Vector3(-.56,-1,.12),draw);
+    if(pistol.bold){
+      const inRoot=(x:number,y:number,z:number)=>new Vector3(x,y,z).applyQuaternion(inChest), {knock,knockWay,slip}=pistol;
+      // The elbow sticks out behind him, where it holds the cape off that hip.
+      leftElbow.lerp(inRoot(-1.2,.15,.85),draw*(1-reach));
+      if(slip)support.add(inRoot(-.36+.05*Math.sin(37*time),.16,-.10+.07*Math.sin(31*time)).multiplyScalar(slip*draw*(1-reach)));
+      if(knock){
+        support.lerp(inRoot(-.86,.16,.42*knockWay!).setLength(.97*span).add(shoulder),knock);
+        leftElbow.lerp(inRoot(-.3,-1,.3),knock);
+      }
+    }
   }
   if(pickup && !dock)support.lerp(rig.spine.worldToLocal(pickup.target.clone()),pickup.weight);
   if(cast){

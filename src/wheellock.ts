@@ -96,7 +96,7 @@ export interface Wearer {
 export class Holster{
   readonly mount=new T.Group();
   readonly socket=new T.Group();
-  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,free:0,lead:0,lower:0,cock:0,aim:0,seat:0,sightPitch:-.07,sightHeight:muzzle.z*drawnDepth+.035};
+  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,free:0,lead:0,lower:0,cock:0,bold:0,knock:0,knockWay:1,slip:0,aim:0,seat:0,sightPitch:-.07,sightHeight:muzzle.z*drawnDepth+.035};
   private readonly turn=new T.Quaternion();
   private readonly barrelRotation=new T.Quaternion();
   private readonly palm=new T.Vector3();
@@ -209,6 +209,8 @@ export class Wheellock{
   private readonly holster:Holster;
   readonly effects=new PowderShot(pistolStats.speed,pistolStats.range);
   readonly sight=sightLine();
+  // Where it last was in the hand.
+  private readonly held=new T.Object3D();
   // Where a new pistol is hung when it is taken from the cloth.
   get socket(){return this.holster.socket;}
 
@@ -224,7 +226,8 @@ export class Wheellock{
     this.gun.visible=this.hook.visible=this.sight.visible=this.effects.root.visible=false;
   }
   // Called once the hero has the pose of this moment.
-  show(now:number,draw:PistolDraw|undefined,block:Block,grasp=0){
+  // `jolt` is what a blow or a slip of the hand did to it.
+  show(now:number,draw:PistolDraw|undefined,block:Block,grasp=0,jolt?:{knockedAt:number;knockOut:number;slip:number}){
     this.sight.visible=false;
     if(!this.gun.visible)return;
     if(!draw || now<draw.drawAt){
@@ -232,9 +235,14 @@ export class Wheellock{
       const {cock}=this.holster.poseAt(now,draw,grasp);
       this.gun.position.set(0,.030*cock,-.012*cock);
       this.gun.rotation.x=-.10*cock;
+      if(jolt)this.dangle(now,jolt);
     }else{
       const {sightPitch}=this.holster.poseAt(now,draw,grasp);
-      if(this.holster.carry(now,draw) && !draw.released){
+      const level=this.holster.carry(now,draw);
+      this.held.position.copy(this.gun.position);
+      this.held.quaternion.copy(this.gun.quaternion);
+      this.held.scale.copy(this.gun.scale);
+      if(level && !draw.released){
         const {muzzle:from,direction,span}=this.holster.bore(draw.yaw,block);
         this.sight.position.copy(from);
         this.sight.rotation.set(sightPitch,draw.yaw,0,"YXZ");
@@ -242,6 +250,22 @@ export class Wheellock{
         this.sight.visible=span>0;
       }
     }
+  }
+  // Out of the hand it falls back to its hook, and swings there until it hangs still.
+  private dangle(now:number,{knockedAt,knockOut,slip}:{knockedAt:number;knockOut:number;slip:number}){
+    const {gun,held}=this, age=now-knockedAt;
+    if(age>=0 && age<1.4){
+      const swing=Math.exp(-3.2*age)*ease(age,0,.06);
+      gun.rotation.x+=1.15*swing*Math.sin(15*age);
+      gun.rotation.z+=.75*swing*Math.sin(11*age);
+      const left=knockOut*(1-ease(age,0,.24));
+      if(left){
+        gun.position.lerp(held.position,left);
+        gun.quaternion.slerp(held.quaternion,left);
+        gun.scale.lerp(held.scale,left);
+      }
+    }
+    gun.rotation.z+=.22*slip*Math.sin(34*now);
   }
   fire(at:number,from:T.Vector3,direction:T.Vector3,span:number){this.effects.start(at,from,direction,span);}
   update(now:number){if(this.effects.root.visible)this.effects.update(now);}

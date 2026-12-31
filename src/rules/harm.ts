@@ -18,7 +18,7 @@ import { finishRefill } from "./gifts";
 import { fx } from "./effects";
 import { finishWounds } from "./enemies";
 import { runLost } from "./waves";
-import { clearBombCast, pistolCancel } from "./arsenal";
+import { clearBombCast, pistolCancel, pistolKnocked } from "./arsenal";
 import { stopWhirl } from "./moves";
 import { bodyRadius, catchFoot, endLeap, plantHeavySteps, releaseTurnPlant, startTrip, Tripping, trips } from "./footing";
 import { keepStance } from "../swordsmanPose";
@@ -88,17 +88,21 @@ function receiveImpact(f: Entity, from: Vector3, yaw: number, strength: number, 
   const velocity = Runner.velocity.at(f), rig = rigOf(f), downed = Downed.has(f);
   Runner.hurt[f] = 1;
   clearBombCast(f);
-  if (!jostled || fatal || Downed.has(f) || Knocked.has(f)) pistolCancel(f);
+  // The pistol is out of the hand either way. Below, it is seen to go.
+  const losesPistol = !jostled || fatal || downed || Knocked.has(f);
   // A fresh launch can catch the fighter on the ground or halfway through rising.
   // Lighter follow-ups deal damage while the current fall continues.
-  if (!fatal && !downed && Knocked.has(f) && !weight?.launch) return;
-  if (!fatal && !downed && !weight && HeavySteps.has(f) && isOffBalance(f)) return;
+  if (!fatal && !downed && (Knocked.has(f) && !weight?.launch || !weight && HeavySteps.has(f) && isOffBalance(f))) {
+    if (losesPistol) pistolCancel(f);
+    return;
+  }
 
   if (strikeDirection) direction.copy(strikeDirection);
   else if (weight) direction.set(-Math.sin(yaw), -Math.cos(yaw));
   else direction.set(Position.x[f] - from.x, Position.z[f] - from.z);
   if (direction.lengthSq() < .0001) direction.set(-Math.sin(yaw), -Math.cos(yaw));
   direction.normalize();
+  if (losesPistol) pistolKnocked(f, direction);
 
   const launch = fatal || downed ? lethalLaunch(strength, weight) : weight?.launch;
   if (weight || fatal || downed) {

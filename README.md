@@ -218,6 +218,8 @@ Choose **Jackal greatbow** to face a lone wave-six archer with the Feather Cloak
 
 The [Wheellock pistol fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=wheellock) puts the pistol on the canvas and lines up targets for piercing shots. Clear the group to repeat the drill.
 
+The [Pistol handling fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=pistol-handling) tries out another way to draw it, against any enemy or boss you pick. With nobody near, holding the button draws the pistol without a swing first, and a quick click swings when you let go. How far is near depends on how fast each enemy is (`nobodyNear` in `src/rules/situation.ts`). With somebody near he swings at once, and his hand leaves the sword as soon as the cut is done. The poses are larger, to read from the high camera. If a blow stops the draw, his arm is flung out. If your aim is unsteady, his hand slips off the grip and the charge starts again. “New moves” switches back to the way the game does it, and `&gloves=1` adds the Gale gloves.
+
 [Try the pistol with Gale Gloves equipped](https://maxgurewitz.github.io/Montante/qa/?fixture=wheellock&gloves=1). Quickly circling the attack stick or mouse starts Whirlwind and cancels the pistol draw for the rest of that hold. Once the pistol is drawn, you can aim freely.
 
 Choose **Cinder bombs combat** to start on wave three with Cinder bombs equipped and ready. Leap backward and attack in the air to throw the first volley. Combat drills keep the original blast size. Choose **Normal game** for the 50% larger effects, damage radius and stagger radius. [Open the Cinder bombs combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=cinder-bombs).

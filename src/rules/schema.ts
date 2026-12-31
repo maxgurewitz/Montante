@@ -128,6 +128,9 @@ export const Study = component("Study", group({
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of the hair they stand and are looked at.
   still: flag(true),
+  // The pistol is handled in a new way: bigger poses, no swing at the empty air,
+  // and a sign of what broke off the draw.
+  handling: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.
@@ -161,6 +164,11 @@ export const Gait = component("Gait", group({
   air: num(), glide: num(), landingReach: num(), airKick: num(), skid: num(), spin: num(), armAim: num(), rage: num(),
   // How far the left hand has come to the pistol on the belt.
   grasp: num(),
+  // When a blow last knocked that hand away, which way it went, seen from the
+  // fighter, and how far out the pistol was.
+  knockedAt: num(-Infinity), knockWay: num(1), knockOut: num(),
+  // When the hand last slipped because the aim was unsteady, and how far off it is.
+  slippedAt: num(-Infinity), slip: num(),
   // Bent back by two small hands on the forehead.
   pushed: num(),
   special: maybeName("slam", "backSlam"), wheelGuard: flag(), limited: flag(),
@@ -265,7 +273,10 @@ export const Drawing = component("Drawing", group({
   fired: optional({ at: num(), yawOffset: num(), hurriedAt: num(Infinity) }),
   // What the player asked for while the hand was busy: a swing, and a new draw
   // for as long as the thumb stays down.
-  swing: optional({ heading: maybe() }), again: flag(), thumb: vec2(),
+  swing: optional({ heading: maybe() }),
+  // A press with nobody near. A click still becomes a swing once it is let go.
+  held: optional({ heading: maybe(), at: num() }),
+  again: flag(), thumb: vec2(),
 }), fighters);
 // The keeper's fairy refills a fighter's health between waves.
 export const Refill = component("Refill", group(fairyRefill), fighters);

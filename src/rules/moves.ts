@@ -5,7 +5,7 @@ import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sp
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
 import { beginWheel, linkWheel, steerWheel, wheelDriving, wheelOverhead, wheelThrusting } from "../wheelingStroke";
-import { bossAimPoint, diveNeeded, lungeNeeded, readMoment, stepNeeded } from "./situation";
+import { bossAimPoint, diveNeeded, lungeNeeded, nobodyNear, readMoment, stepNeeded } from "./situation";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
@@ -35,10 +35,16 @@ export function perform(f: Entity, act: Act) {
   switch (act.k) {
     case "strike":
       if (grizzlyHolds(f)) { struggle(); return; }
+      if (drawsInstead(f)) {
+        putRow(Drawing.held, f, { heading: act.heading, at: now });
+        Sword.owned[f] = 1;
+        return;
+      }
       Sword.owned[f] = Number(strike(f, act.heading)); return;
     case "aim":
       if (!Sword.owned[f]) return;
-      if (Drawing.has(f) && Drawing.swing.on[f]) Drawing.swing.heading[f] = act.heading;
+      if (Drawing.has(f) && Drawing.held.on[f]) Drawing.held.heading[f] = act.heading;
+      else if (Drawing.has(f) && Drawing.swing.on[f]) Drawing.swing.heading[f] = act.heading;
       else refineAim(f, act.heading);
       return;
     case "leap": leap(f); return;
@@ -48,15 +54,23 @@ export function perform(f: Entity, act: Act) {
       if (pistolRecovering(f) || pistolBusy(f) || canDraw(f)) pistolPress(f);
       return;
     case "hold": if (!Whirling.has(f)) pistolHold(f, act.x, act.y, act.heading); return;
-    case "lift":
+    case "lift": {
+      const clicked = act.fired && Drawing.has(f) && Drawing.held.on[f] === 1 && now - Drawing.held.at[f] < longestClick, heading = Drawing.held.heading[f];
       pistolLift(f, act.fired);
+      if (clicked) strike(f, missing(heading) ? undefined : heading);
       if (Whirling.has(f)) releaseWhirl(Whirling, f);
       Sword.owned[f] = 0;
       return;
+    }
     case "take": walkToGift(f, act.gift); return;
   }
 }
 
+// With nobody in reach of the sword, now or in a moment, a press that is held
+// only draws the pistol. Which it is shows when it is let go.
+const longestClick = .25;
+const drawsInstead = (f: Entity) => Study.handling[arena] === 1 && Drawing.has(f) && !Drawing.released[f] && !pistolAiming(f) && !Drawing.held.on[f] &&
+  swingOf(f) < 0 && !Leaping.has(f) && !BombCast.has(f) && now > LeapMemory.slamUntil[f] && nobodyNear(f);
 const canDraw = (f: Entity) => canAct(f) && !Held.has(f) && !Leaping.has(f) && !GiftWalk.has(f) && !isOffBalance(f) && !Whirling.has(f);
 // What the player asked for while the pistol kept a hand busy.
 export function resumeAfterShot(f: Entity) {
