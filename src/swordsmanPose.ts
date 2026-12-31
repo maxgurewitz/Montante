@@ -137,14 +137,14 @@ const ontoGrip=(sweep:number)=>smootherstep(sweep,.74,1);
 // The left shoulder follows that arm, from the front to far behind.
 const sweptTurn=(sweep:number,coil:number)=>{
   const round=aroundBack(sweep), down=ontoGrip(sweep), turn=(front:number,back:number,waits:number)=>lerp(lerp(front,back,round),waits,down);
-  return {...bigTurn,hipWaits:turn(-.24,.38,.42)+.20*coil,chestWaits:turn(-.42,.50,.22)+.10*coil,headWaits:turn(.56,-.80,-.60)-.28*coil};
+  return {...bigTurn,hipWaits:turn(-.24,.38,.42)+.20*coil,chestWaits:turn(-.42,.50,.25)+.10*coil,headWaits:turn(.56,-.80,-.60)-.28*coil};
 };
 // The body answers that arm, a moment ahead of it: away from it to the side of
 // the sword, then deep forward with the left hip out towards the pistol, and
 // last a crouch over the leg on the sword's side.
 const answer=(sweep:number,coil:number)=>{
   const round=aroundBack(sweep+.09), down=ontoGrip(sweep), beat=(out:number,behind:number,grip:number)=>lerp(lerp(out,behind,round),grip,down);
-  return {aside:beat(.27,.26,.20)+.05*coil,bow:beat(.06,.34,.24)+.07*coil,hips:beat(-.03,-.09,.04),sink:beat(.03,.07,.13)+.04*coil,dip:beat(-.24,-.16,-.04)};
+  return {aside:beat(.27,.26,.26)+.05*coil,bow:beat(.06,.34,.20)+.07*coil,hips:beat(-.03,-.09,.04),sink:beat(.03,.07,.13)+.04*coil,dip:beat(-.24,-.16,-.04)};
 };
 const bigTurn={hipWaits:.30,chestWaits:.44,headWaits:-.76,hipAims:-.48,chestAims:-.78,lean:-.27,twist:.30,rock:.30};
 export function poseSwordsman(rig: HeroRig, time: number, speed: number, swing: number, side: number, hurt: number, gait?: RunPose) {
@@ -1342,6 +1342,8 @@ function swordsmanPose(
       .applyAxisAngle(axisY,yaw).applyQuaternion(inChest).add(shoulder);
     handAtBelt.lerp(line,reach);
     handAtBelt.x-=.12*Math.sin(Math.PI*reach);
+    // Out of the holster it goes round his ribs, not through them.
+    if(pistol.bold)handAtBelt.add(new Vector3(-.12*Math.sin(Math.PI*Math.min(1,1.3*reach)),0,0).applyQuaternion(inChest));
     support.lerp(handAtBelt,draw);
     leftElbow.lerp(new Vector3(-.56,-1,.12),draw);
     if(pistol.bold){
@@ -1356,7 +1358,8 @@ function swordsmanPose(
       support.add(inRoot(-.34*Math.sin(Math.PI*draw)*out*aroundBack(sweep),0,0));
       // It trails the arm on the way round. At the grip it stays behind the chest,
       // however far that has turned, or it would bend the wrong way.
-      leftElbow.lerp(new Vector3(-.60,-.10,1).lerp(inRoot(-Math.cos(way),-.9,Math.sin(way)),out),draw*(1-reach));
+      // But it sticks out to the side, or the cape would hide the whole arm.
+      leftElbow.lerp(new Vector3(-1,.05,.5).lerp(inRoot(-Math.cos(way),-.9,Math.sin(way)),out),draw*(1-reach));
       if(slip)support.add(inRoot(.07*Math.sin(37*time),.05*Math.sin(43*time),.09*Math.sin(31*time)).multiplyScalar(slip*draw*(1-reach)));
       if(knock){
         support.lerp(inRoot(-.86,.16,.42*knockWay!).setLength(.97*span).add(shoulder),knock);

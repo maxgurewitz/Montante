@@ -6,8 +6,7 @@ import { listen } from "./rules/effects";
 import { idle, looked, repeat, setInputs, settle, steady, type Input } from "./rules/input";
 import { watchPoses } from "./rules/posing";
 import { layRun, resume, takeCheckpoint } from "./rules/run";
-import { isAttending } from "./rules/presence";
-import { arena, AsksAgain, Away, Clock, fighterAt, Run, type Seat } from "./rules/schema";
+import { arena, Clock, Run, type Seat } from "./rules/schema";
 import { setTime, step } from "./rules/time";
 import { packetTicks, writeUp, type Bytes, type Copy, type Decided, type Down, type Holding } from "./wire";
 
@@ -167,13 +166,11 @@ export class SharedSession implements Session {
     try { return what(); } finally { entered.enter(); }
   }
   private get about(): Holding {
-    return { seed: Run.seed[arena], progress: Run.played[arena], begun: Run.stage.of(arena) !== "waiting" };
+    return { seed: Run.seed[arena], progress: Run.played[arena], seat: this.seat };
   }
   // Undefined until there has been a game at all.
   get stage() { return this.begun ? this.read(() => Run.stage.of(arena)) : undefined; }
   get holds() { return this.begun ? this.read(() => this.about) : undefined; }
-  // Whose player has asked for another run, and who is still on the line.
-  get table() { return this.read(() => ([0, 1] as const).map(fighterAt).map(f => ({ asks: AsksAgain.has(f), here: isAttending(f), away: Away.has(f) }))); }
   copy(): Copy { return { tick: this.confirmedTo, last: this.last, state: this.verified.save() }; }
   // The partner has only just come in, perhaps, and must be in their own copy.
   copyFrom(tick: number, give: (copy: Copy) => void) {
@@ -306,9 +303,10 @@ export class SharedSession implements Session {
       for (const past of [news, mine, guesses]) past.delete(tick);
       const { about } = this;
       if (tick % reportEvery === 0) out.report(tick, verified.hash(), about);
-      // The rules laid a new run. Nothing that was shown belongs to it.
-      if (Clock.tick[arena] === 0) { renewed = keep = true; cues.forget(); }
-      keep ||= about.begun && this.confirmedTo - this.keptAt >= keepEvery;
+      // The rules laid a new run. Nothing that was shown belongs to it, and
+      // nothing in it is worth keeping yet.
+      if (Clock.tick[arena] === 0) { renewed = true; keep = false; cues.forget(); }
+      keep ||= about.progress > 0 && this.confirmedTo - this.keptAt >= keepEvery;
     }
     this.keptAt = Math.min(this.keptAt, this.confirmedTo);
     if (renewed) this.resting = right = false;

@@ -9,7 +9,7 @@ import type { Act, Input } from "./rules/input";
 // They may be lost, doubled or late. Everything else goes through one reliable
 // channel. The room never looks inside an input any further than it has to,
 // and never into a copy of the game.
-export const protocol = 3;
+export const protocol = 4;
 
 export type Bytes = Uint8Array<ArrayBuffer>;
 class Pen {
@@ -49,7 +49,7 @@ class Reader {
 }
 
 // ---- An input
-const actKinds = ["strike", "aim", "leap", "whirl", "sustain", "press", "hold", "lift", "take", "begin", "away", "back", "join", "again"] as const satisfies
+const actKinds = ["strike", "aim", "leap", "whirl", "sustain", "press", "hold", "lift", "take", "begin", "away", "back", "join"] as const satisfies
   readonly Act["k"][];
 // The room passes on only the presses that it knows. To it, being ready is a gift
 // that no keeper carries: like any gift, it still counts when it comes late.
@@ -67,8 +67,6 @@ function writeActs(pen: Pen, acts: readonly Act[]) {
       case "lift": pen.u8(act.fired ? 1 : 0); break;
       case "take": pen.u8(giftIds.indexOf(act.gift)); break;
       case "ready": pen.u8(act.on ? readyGift : notYetGift); break;
-      case "away": pen.u8(act.leaving ? 1 : 0); break;
-      case "again": pen.u32(act.seed); break;
     }
   }
 }
@@ -85,8 +83,6 @@ const readActs = (from: Reader): Act[] => from.list(from.u8(), (): Act => {
       const gift = from.u8();
       return gift >= notYetGift ? { k: "ready", on: gift === readyGift } : { k, gift: giftIds[gift] };
     }
-    case "away": return { k, leaving: from.u8() === 1 };
-    case "again": return { k, seed: from.i32() };
     case undefined: throw new RangeError("Unknown act");
     default: return { k };
   }
@@ -179,34 +175,37 @@ export function readDown(bytes: Uint8Array): Down {
 }
 
 // ---- The reliable channel
-export type Presence = "open" | "here" | "away" | "gone";
-const presences = ["open", "here", "away", "gone"] as const satisfies readonly Presence[];
-const wants = ["invite", "find", "join", "return"] as const;
+// A room of one's own for a friend, whoever else is looking, the room behind a
+// link, or the one with a code that was typed and could be wrong. Whoever has a
+// place in the room with their code gets that one, whatever they say here.
+const wants = ["invite", "find", "link", "code"] as const;
 const refusals = ["full", "unknown", "busy", "version"] as const;
 const starts = ["fresh", "yours", "copy"] as const;
 export type Refusal = typeof refusals[number];
 
-// The most current game that a returning browser can go on from by itself.
-export interface Holding { seed: number; progress: number; begun: boolean }
+// The run that this browser can bring back by itself, and whose half is its own.
+export interface Holding { seed: number; progress: number; seat: Seat }
 export type Hello = {
   k: "hello"; protocol: number;
   // Which edition of the rules this page plays by. Two players need the same one.
   edition: number;
   want: typeof wants[number]; seed: number;
-  code?: string; token?: string; holds?: Holding;
+  // A number that this browser once drew for itself. The room knows it by that.
+  me: string;
+  code?: string; holds?: Holding;
 };
 export type ToRoom =
   | Hello
-  | { k: "begin" } | { k: "again" } | { k: "leave" }
+  | { k: "leave" }
   // This browser has lost the game, and needs a copy.
   | { k: "lost" }
   // The game, for the partner's browser that started with this epoch.
   | { k: "copy"; epoch: number; bytes: Bytes }
   // The game after this tick, in a number that is the same in both browsers.
+  // In the clearing nothing has been played yet, so the progress is 0.
   | { k: "report"; tick: number; hash: number; seed: number; progress: number };
 export type FromRoom =
-  | { k: "seat"; code: string; token: string; seat: Seat }
-  | { k: "room"; running: boolean; seats: readonly [Presence, Presence] }
+  | { k: "seat"; code: string; seat: Seat }
   | { k: "refused"; why: Refusal }
   // Go on from a new game, from the best one this browser has, or from the
   // copy that is on its way. This is the next tick to be decided.
@@ -215,9 +214,9 @@ export type FromRoom =
   | { k: "give"; epoch: number; tick: number }
   | { k: "part"; first: boolean; last: boolean; bytes: Bytes };
 
-const codeLetters = 5, tokenBytes = 24;
-const toRoom = ["hello", "begin", "again", "leave", "lost", "copy", "report"] as const satisfies readonly ToRoom["k"][];
-const fromRoom = ["seat", "room", "refused", "start", "give", "part"] as const satisfies readonly FromRoom["k"][];
+const codeLetters = 5, browserBytes = 16;
+const toRoom = ["hello", "leave", "lost", "copy", "report"] as const satisfies readonly ToRoom["k"][];
+const fromRoom = ["seat", "refused", "start", "give", "part"] as const satisfies readonly FromRoom["k"][];
 
 // Each message is framed by its length and its kind.
 export function writeToRoom(m: ToRoom): Bytes {
@@ -225,10 +224,10 @@ export function writeToRoom(m: ToRoom): Bytes {
   switch (m.k) {
     case "hello":
       pen.u8(m.protocol).u32(m.edition).u8(wants.indexOf(m.want)).u32(m.seed)
-        .u8((m.code ? 1 : 0) | (m.token ? 2 : 0) | (m.holds ? 4 : 0));
+        .u8((m.code ? 1 : 0) | (m.holds ? 4 : 0));
       if (m.code) pen.text(m.code);
-      if (m.token) pen.hex(m.token);
-      if (m.holds) pen.u32(m.holds.seed).u32(m.holds.progress).u8(m.holds.begun ? 1 : 0);
+      if (m.holds) pen.u32(m.holds.seed).u32(m.holds.progress).u8(m.holds.seat);
+      pen.hex(m.me);
       break;
     case "copy": pen.u8(m.epoch).all(m.bytes); break;
     case "report": pen.u32(m.tick).u32(m.hash).u32(m.seed).u32(m.progress); break;
@@ -238,8 +237,7 @@ export function writeToRoom(m: ToRoom): Bytes {
 export function writeFromRoom(m: FromRoom): Bytes {
   const pen = new Pen().u32(0).u8(fromRoom.indexOf(m.k));
   switch (m.k) {
-    case "seat": pen.text(m.code).hex(m.token).u8(m.seat); break;
-    case "room": pen.u8(m.running ? 1 : 0).u8(presences.indexOf(m.seats[0])).u8(presences.indexOf(m.seats[1])); break;
+    case "seat": pen.text(m.code).u8(m.seat); break;
     case "refused": pen.u8(refusals.indexOf(m.why)); break;
     case "start": pen.u8(starts.indexOf(m.how)).u8(m.epoch).u32(m.tick).u32(m.seed); break;
     case "give": pen.u8(m.epoch).u32(m.tick); break;
@@ -257,8 +255,8 @@ function readToRoom(kind: number, bytes: Bytes): ToRoom {
   switch (k) {
     case "hello": {
       const m = { k, protocol: from.u8(), edition: from.u32(), want: wants[from.u8()], seed: from.i32() }, has = from.u8();
-      return { ...m, ...(has & 1 && { code: from.text(codeLetters) }), ...(has & 2 && { token: from.hex(tokenBytes) }),
-        ...(has & 4 && { holds: { seed: from.i32(), progress: from.u32(), begun: from.u8() === 1 } }) };
+      const found = { ...(has & 1 && { code: from.text(codeLetters) }), ...(has & 4 && { holds: { seed: from.i32(), progress: from.u32(), seat: from.u8() as Seat } }) };
+      return { ...m, ...found, me: from.hex(browserBytes) };
     }
     case "copy": return { k, epoch: from.u8(), bytes: from.rest() };
     case "report": return { k, tick: from.u32(), hash: from.u32(), seed: from.i32(), progress: from.u32() };
@@ -269,8 +267,7 @@ function readToRoom(kind: number, bytes: Bytes): ToRoom {
 function readFromRoom(kind: number, bytes: Bytes): FromRoom {
   const from = new Reader(bytes), k = fromRoom[kind];
   switch (k) {
-    case "seat": return { k, code: from.text(codeLetters), token: from.hex(tokenBytes), seat: from.u8() as Seat };
-    case "room": return { k, running: from.u8() === 1, seats: [presences[from.u8()], presences[from.u8()]] };
+    case "seat": return { k, code: from.text(codeLetters), seat: from.u8() as Seat };
     case "refused": return { k, why: refusals[from.u8()] };
     case "start": return { k, how: starts[from.u8()], epoch: from.u8(), tick: from.u32(), seed: from.i32() };
     case "give": return { k, epoch: from.u8(), tick: from.u32() };

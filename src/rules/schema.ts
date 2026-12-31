@@ -90,6 +90,8 @@ export const Run = component("Run", group({
   stage: name("waiting", "playing", "falling"),
   // Both are ready, and have been for this many seconds.
   closing: num(),
+  // When the last one fell.
+  lostAt: num(),
   // Ticks of play so far. Of two copies of a run, the one that is further
   // along is the one to go on from.
   played: int(),
@@ -251,8 +253,6 @@ export const Gone = component("Gone", group({ since: num(), returning: flag() })
 // set off (see gathering.ts).
 export const Entering = component("Entering", group({ since: num() }), fighters);
 export const Ready = component("Ready", group({}), fighters);
-// The run is lost, and their player has asked for another one, on this ground.
-export const AsksAgain = component("AsksAgain", group({ seed: int() }), fighters);
 
 // Shut in the fist of the Cyclops. Three strokes open it.
 export const Held = component("Held", group({ strokes: tiny(), readyAt: num() }), fighters);

@@ -96,11 +96,6 @@ test("a place in the clearing outlasts a dropped line, but the run waits for who
   assert.ok(r.isHere(guest) && !r.isAttending(guest) && stage() === "waiting", "three minutes later the place is still theirs");
   play(2, [undefined, [{ k: "back" }]]);
   assert.equal(stage(), "playing");
-  // Someone who really leaves is gone at once.
-  clearing();
-  play(9, join);
-  play(.1, [undefined, [{ k: "away", leaving: true }]]);
-  assert.ok(!r.isHere(r.fighterAt(1)));
 });
 
 test("the room takes a word about being ready for a gift, which is never too late", async () => {

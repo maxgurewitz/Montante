@@ -41,7 +41,8 @@ Not goals for now: falling back from one transport to the other during play, dir
 | The game state | Each browser, worked out from those inputs | Identical in both. A slower browser is behind, never different. |
 | A backup copy of the game | Each browser's own storage | Written every few seconds and when the page is hidden. |
 | The saved run (checkpoint) | Both browsers' storage | Written when a wave ends. |
-| Room code, seats, who is connected | Server, in memory | Forgotten ten minutes after the last player leaves. |
+| Room code, seats, whose browser has which, who is connected | Server, in memory | Forgotten ten minutes after the last player leaves. A link opens the room again. |
+| Which browser this is | Each browser's own storage | A random number, another one for every server. |
 
 The server's only knowledge of a game is two numbers: which tick it has reached, and how many ticks the run has been played in total.
 
@@ -151,7 +152,6 @@ Written in Rust, in a private repository of its own.
 // One record per room, in one array. No objects are created per tick.
 Room = {
   code,                        // five letters
-  phase: gathering | running,
   seed,                        // which run this is
   tick, progress,              // where the game is, and how much has been played
   seats: [Seat, Seat],
@@ -159,9 +159,10 @@ Room = {
 }
 Seat = {
   presence: open | here | away | gone,
-  connection, nonce,           // the nonce is what makes this player's token theirs
+  browser,                     // the number of the browser that has this place
+  connection,
   early: bytes,                // inputs that arrived ahead of their tick
-  late: Act[], word: Act[],    // late actions, and the room's own (away, back, join, begin)
+  late: Act[], word: Act[],    // late actions, and the room's own (away, back, join)
   newest, confirmed, heardAt,  // ticks
   roundTrip,
 }
@@ -174,19 +175,27 @@ What it does:
 - **Passing a copy along.** On a rejoin it asks one browser for its game and streams it to the other. It never reads or keeps it.
 - **Comparing hashes.** Each browser reports a hash of its verified game every 60 ticks.
 - **Local play.** It serves the built site over HTTP and its certificate's fingerprint at `/rooms.json`, so one address is all there is to open.
-- **Links to it.** Told its `PUBLIC_ADDRESS`, it prints a link to the published QA page that holds its address and that fingerprint. Only a QA page takes a server from a link, and it says which one. A seat's token is only ever sent to the server that signed it.
+- **Links to it.** Told its `PUBLIC_ADDRESS`, it prints a link to the published QA page that holds its address and that fingerprint. Only a QA page takes a server from a link, and it says which one. Each server knows a browser by another number, so none can go to another in its name.
 
 It has no disk. Nothing is lost when it restarts except the rooms' tick counters, which the browsers bring back (section 8).
 
-### Seat tokens **(detail)**
+### Whose seat it is **(detail)**
 
-A token proves who holds a seat. Today the server remembers them. Here they are signed instead, so a server that has forgotten a room, or restarted, can still recognise its players:
+A browser draws a random number of 16 bytes for each server, once, and says it in every hello. The server keeps it beside the seat, and never tells the partner.
 
 ```ts
-token = nonce + sign(serverKey, code + seat + nonce)
+on(hello) {
+  room = rooms[hello.code]
+  if (room has a seat of hello.browser)  give that one, whatever they ask for
+  else if (they are looking for a partner)  give a seat beside whoever else is looking, or in a new room
+  else if (room has a free seat and no run)  give that one
+  else if (room)                         "taken"
+  else if (they typed the code)          "unknown"
+  else                                   open the room again under this code
+}
 ```
 
-`serverKey` comes from `ROOMS_KEY`, or is random at start-up. With a random key, a restart ends every room's tokens.
+Whoever comes back to a forgotten room brings their copy of the run along (section 8). So the server needs no secret of its own, and a restart costs nobody their seat.
 
 The server's settings are listed in its own repository.
 
@@ -233,13 +242,14 @@ game = memory ?? storedCopyIfNewerThanCheckpoint ?? build(checkpoint) ?? build(s
 | The server restarts mid-fight | Both browsers still have the game in memory. The first to reconnect sets the room's tick, and the other takes its copy if it is behind. |
 | A new device, or storage was cleared, and nobody else is connected | Nothing to continue from. The run is gone. |
 | A friend joins before the run has begun | They take the host's copy. The server adds a `join` action to the input stream. |
-| Both say that they are ready | `ready` is a player's input like any other, and the rules begin the run once both are in their places. The server lets through only the actions it knows, so `ready` travels as a `take` of a gift that doesn't exist. Each browser then sends `begin`, which tells the server that nobody else may come in. |
-| You leave a run while your partner fights on | Your browser hangs up and keeps its token, and the server keeps your seat. To your partner it looks like a dropped connection. |
+| Both say that they are ready | `ready` is a player's input like any other, and the rules begin the run once both are in their places. The server lets through only the actions it knows, so `ready` travels as a `take` of a gift that doesn't exist. The server learns from the next report that something has been played, and lets nobody else in. |
+| You leave a run while your partner fights on | Your browser hangs up, and the server keeps your seat. To your partner it looks like a dropped connection. |
 | You leave before the run has begun, or after you both fell | You give up the seat. Before a run, whoever stays keeps the code and waits in a new game. |
-| Nobody is connected and the run hasn't begun | The server keeps the room for `GRACE_MS`. That is how long an invite works after its page is gone. |
-| "Play again" after both fall | The server adds an `again` action with a new seed to the input stream, on the seat that pressed it. The rules accept it only if the run is lost, and remember who asked. Once both have, both browsers build the new run from the first seat's seed. A partner whose line dropped has a minute to come back and ask. One who left the game isn't waited for. |
+| Your connection drops before the run has begun | The server keeps your seat for a minute. After that the invite still works: it opens the room again. |
+| You follow a link to a room where you have a seat | You get your own seat, whatever you asked for. |
+| Both fall | Fourteen seconds later the rules themselves lay a new clearing, on new ground, with both players in it. Both browsers work it out alike, so the server isn't asked. A player whose line has dropped has a place there too. |
 
-The server can't see the game, so it can't check for itself that a run is lost before starting another. That is why "Play again" goes through the rules **(detail)**. It also means the server's tick is only a count of its decisions. The game's own clock restarts with a new run or a resumed checkpoint, and each browser remembers the difference. With every hash, a browser also reports which run it is in and how far along, which is how the server keeps `seed` and `progress` current.
+The server can't see the game. With every hash, a browser also reports which run it is in and how far along, which is how the server keeps `seed` and `progress` current **(detail)**. The server's tick is only a count of its decisions. The game's own clock restarts with a new run or a resumed checkpoint, and each browser remembers the difference.
 
 Asking for a copy: the browser replies on the reliable channel with its verified game and that game's tick, compressed, about 10 kB. The receiver loads it and then asks for decided ticks from there by confirming up to that tick. The server holds on to decided ticks from the moment it asks until the receiver has caught up.
 
@@ -292,7 +302,7 @@ There is no referee: the server can't tell which copy was right. In every test s
 | File | Change |
 | --- | --- |
 | `src/wire.ts` | The new messages and packets. |
-| `src/roomLink.ts`, `src/roomTransport.ts` | The connection. Reconnects with the seat token. |
+| `src/roomLink.ts`, `src/roomTransport.ts` | The connection. Reconnects by itself. |
 | `src/session.ts` | Takes decided ticks late, twice or out of order. Repeats inputs. Starts from a seed, a checkpoint or a copy. Hands out its verified game on request. |
 | `src/party.ts` | Says what it holds when joining. Stores backup copies and checkpoints. Hides online play when the browser doesn't speak the transport. |
 | `src/rules/input.ts`, `schema.ts` | The camera becomes optional in an input and is kept in the game state. A `join` action. A count of ticks played. |
@@ -324,7 +334,7 @@ The rules for fighting, enemies, bosses, gifts and sword contact are not touched
 | Check | How |
 | --- | --- |
 | The two message implementations agree | One file of example messages, read by both the TypeScript and the Rust tests. |
-| Ordering, late and silent inputs, resending, tokens, lobby | Rust unit tests with a clock the test controls. |
+| Ordering, late and silent inputs, resending, seats, lobby | Rust unit tests with a clock the test controls. |
 | Rollback and rejoining in the browser | The existing session tests, against a small stand-in for the room. |
 | The whole thing | Two Chrome windows and the real server: lobby, a run through both bosses, falling, reloading, dropping, both leaving, a server restart. |
 | Poor networks | The same runs with the server dropping and delaying a share of packets. |
@@ -345,14 +355,14 @@ Order of work, data first:
 
 ## 16. Details we haven't discussed
 
-1. **Signed seat tokens** and `ROOMS_KEY` (section 7).
+1. **Browsers that the server knows again** by a number of their own (section 7).
 2. **"Further along wins"** when a returning player's save is ahead of the live game, and the tick count that makes that comparison possible (section 8).
 3. **How packets repeat and resend**: two earlier inputs, actions until decided, resend after a round trip plus two ticks, give up at 64 ticks behind (section 6).
 4. **The camera sent relative to the fighter** (section 9).
 5. **Backup copy every 5 seconds** in `localStorage`, about 105 kB (section 10).
 6. **A self-signed certificate for local play**, with its fingerprint served to the page (section 7).
 7. **Player two takes player one's copy** on a mismatch, with no attempt to find out who was right (section 11).
-8. **"Play again" as an action that the rules accept or ignore**, and the server's tick as a plain count of decisions (section 8).
+8. **The clearing after a fall together**, laid by the rules, and the server's tick as a plain count of decisions (section 8).
 9. **"Stopped"** means no movement, no leap and no one-off actions (section 5).
 
 ## 17. Where the ideas come from
@@ -405,8 +415,7 @@ None of these change what players see or who holds what.
 
 | Plan | Build | Why |
 | --- | --- | --- |
-| One nonce per room | One per seat | A player who leaves takes their token with them. |
-| A copy names its seat | It names only the room | The ticket already says which seat it is. |
+| A signed token for every seat | The browser's own number | One rule covers new players, reloads and returns. With tokens, a player whose browser had lost one met their own seat as "taken". |
 | The server keeps each player's last input | It only says "again" | Both browsers know the last one. |
 | Nothing about two versions of the page | Each browser says which edition of the rules it has, and two different ones can't share a room | They would work out different games. |
 | Inputs are tied to a tick | Also to a count of how often that browser was told to start | Packets from before a fresh start can still arrive. |

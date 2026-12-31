@@ -1,189 +1,141 @@
 import type { Encyclopedia } from "./encyclopedia/view";
 import { onAudioInput } from "./audioStart";
-import type { Checkpoint } from "./checkpoint";
 import type { GameSound } from "./gameSound";
-import { fixtureIds, fixtureOf, type FixtureId } from "./rules/fixtures";
-import { devFixtures, query } from "./study";
-import { romans } from "./view/hud";
+import { fixtureIds, fixtureOf } from "./rules/fixtures";
+import { devFixtures } from "./study";
+import { look, type Way } from "./ux/look";
+import type { Kept } from "./ux/kept";
+import type { Dialog, Happening, Ux } from "./ux/machine";
+import { dialogWords, menuWords, soundWords, type Tally } from "./ux/words";
 
-const el = (id: string) => document.getElementById(id)!, game = el("game");
-const title = document.title, scenarioIds = [undefined, ...fixtureIds.filter(id => !fixtureOf(id).unlisted)];
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T, game = el("game");
+const scenarioIds = [undefined, ...fixtureIds.filter(id => !fixtureOf(id).unlisted)];
+const labelOf = (id: string | undefined) => fixtureOf(scenarioIds.find(known => known === id)).label;
 
-// What the page is doing. Online, the fight goes on behind a pause.
-export type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
-
-export interface Occasion {
-  mode: Mode;
-  // How the run stands, for under the title.
-  tally: string;
-  // The run that waits behind the title.
-  saved?: Checkpoint;
-  // Who fights beside the player, in a run for two.
-  partner?: "friend" | "partner" | "companion";
-}
-interface Actions {
-  launch(): void;
-  toggle(): void;
-  leave(): void;
-  // Somebody picked what to play, and meant it.
-  start(scenario: FixtureId | undefined): void;
-}
-
-// The title, the pause menu and the dialogs, which know the game only by what
-// they are told.
+// The title, the menu over a run and the dialogs. They show what the state
+// machine says (src/ux), and tell it what was pressed.
 export class Menus {
-  private readonly action = el("action") as HTMLButtonElement;
-  private readonly pause = el("pause") as HTMLButtonElement;
-  private readonly scenarios = el("scenario-dialog") as HTMLDialogElement;
-  private readonly replacing = el("replace-run") as HTMLDialogElement;
-  private readonly settings = el("settings") as HTMLDialogElement;
+  private readonly buttons = { action: el<HTMLButtonElement>("action"), "new-run": el<HTMLButtonElement>("new-run"), "main-menu": el<HTMLButtonElement>("main-menu") };
+  private readonly pause = el<HTMLButtonElement>("pause");
+  private readonly dialogs = { scenes: el<HTMLDialogElement>("scenario-dialog"), replace: el<HTMLDialogElement>("replace-run"), settings: el<HTMLDialogElement>("settings") };
   private encyclopedia?: Encyclopedia;
-  // A link to one entry leads straight to it.
-  private asked = query.get("entry");
-  private occasion?: Occasion;
-  private pending?: { scenario: FixtureId | undefined };
-  // The player wants to leave somebody, and has been asked if they mean it.
-  private leaving = false;
-  // Which one is being played now.
-  scenario?: FixtureId;
+  private now?: Ux;
+  private shown?: string;
 
-  constructor(private readonly actions: Actions, sound: GameSound) {
-    const { action, pause, scenarios, replacing, settings } = this;
-    action.onclick = actions.launch;
-    pause.onclick = actions.toggle;
-    el("main-menu").onclick = () => {
-      if (!this.online || this.occasion?.mode !== "paused" || this.leaving) { actions.leave(); return; }
-      this.leaving = true;
-      this.write();
-      action.focus();
-    };
-    el("new-run").onclick = () => this.askForNew();
-    el("cancel-scenario").onclick = () => scenarios.close();
-    for (const dialog of [scenarios, replacing, settings]) dialog.onkeydown = e => e.stopPropagation();
-    replacing.onclose = () => {
-      const { pending } = this;
-      this.pending = undefined;
-      if (replacing.returnValue === "replace" && pending && this.midway) actions.start(pending.scenario);
-    };
-    if (devFixtures) for (const scenario of scenarioIds) {
+  constructor(private readonly tell: (now: Happening) => void, private readonly sound: GameSound) {
+    const { dialogs } = this;
+    this.pause.onclick = () => tell({ k: "back" });
+    el("encyclopedia-open").onclick = () => tell({ k: "encyclopedia" });
+    el("settings-open").onclick = () => tell({ k: "settings" });
+    el("cancel-scenario").onclick = () => tell({ k: "close" });
+    // The browser closes a dialog by itself: with Escape, or with one of its buttons.
+    for (const [is, dialog] of Object.entries(dialogs) as [Dialog["is"], HTMLDialogElement][]) {
+      dialog.onkeydown = e => e.stopPropagation();
+      dialog.onclose = () => { if (this.now?.dialog?.is === is) tell({ k: dialog.returnValue === "replace" ? "replace" : "close" }); };
+    }
+    if (devFixtures) for (const scene of scenarioIds) {
       const button = document.createElement("button");
-      button.textContent = fixtureOf(scenario).label;
-      button.onclick = () => {
-        scenarios.close();
-        this.choose(scenario);
-      };
+      button.textContent = labelOf(scene);
+      button.onclick = () => tell({ k: "pick", scene, named: scene && labelOf(scene) });
       el("scenario-options").append(button);
     }
-    this.wireSettings(sound);
-    el("encyclopedia-open").onclick = () => void this.openEncyclopedia();
-  }
-  private async openEncyclopedia(entry?: string | null) {
-    const { Encyclopedia } = await import("./encyclopedia/view");
-    if (this.occasion?.mode === "playing" || (!entry && this.busy)) return;
-    this.encyclopedia ??= new Encyclopedia();
-    this.encyclopedia.open(entry);
-  }
-  // Something else is asking for the player's attention.
-  get busy() { return !!game.dataset.boot || this.replacing.open || this.scenarios.open || this.settings.open || !!this.encyclopedia?.dialog.open; }
-  private get midway() { const mode = this.occasion?.mode; return mode === "menu" || mode === "paused"; }
-  private get online() { const partner = this.occasion?.partner; return !!partner && partner !== "companion"; }
-  // One step back inside the menu, if there is one.
-  back() {
-    const { leaving } = this;
-    this.leaving = false;
-    if (leaving) this.write();
-    return leaving;
+    this.wireSettings();
   }
 
-  // ---- Choosing what to play
-  askForNew() {
-    if (!devFixtures) { this.choose(this.scenario); return; }
-    for (const [i, button] of el("scenario-options").querySelectorAll("button").entries())
-      button.autofocus = scenarioIds[i] === this.scenario;
-    this.scenarios.showModal();
-  }
-  private choose(scenario: FixtureId | undefined) {
-    // A run with the companion waits in the clearing until another one begins.
-    if (!this.midway || scenario === "co-op" && this.scenario === scenario) { this.actions.start(scenario); return; }
-    this.pending = { scenario };
-    el("replace-message").textContent = "Starting " + (scenario ? "the " + fixtureOf(scenario).label + " fixture" : "a new game") +
-      " will overwrite your current run on " + this.occasion!.tally.split(" · ")[0].replace("Wave", "wave") + ".";
-    this.replacing.returnValue = "cancel";
-    this.replacing.showModal();
-  }
-
-  // ---- What stands on the page
-  show(occasion: Occasion) {
-    this.occasion = occasion;
-    this.leaving = false;
-    const { mode, partner, saved } = occasion, { action, pause } = this;
+  show(ux: Ux, kept: Kept, tally: Tally) {
+    const before = this.now, { mode, menu } = look(ux, kept), { action } = this.buttons, paused = mode === "paused";
+    this.now = ux;
     game.dataset.mode = mode;
-    game.toggleAttribute("data-company", !!partner && (mode === "paused" || mode === "dead"));
-    action.disabled = false;
-    if (this.asked && mode === "ready") void this.openEncyclopedia(this.asked);
-    this.asked = null;
-    const newRun = el("new-run");
-    newRun.hidden = mode !== "menu" && !saved && !(devFixtures && mode === "paused" && !partner);
-    newRun.textContent = mode === "paused" ? "Restart scenario" : "New game";
-    el("main-menu").hidden = mode !== "paused" && mode !== "dead";
-    el("overlay").hidden = mode === "playing" || mode === "dying";
-    pause.disabled = mode !== "playing" && mode !== "paused";
-    pause.textContent = mode === "paused" ? "▷" : "Ⅱ";
-    pause.setAttribute("aria-label", mode === "paused" ? "Resume game" : "Pause game");
-    if (mode === "playing" || mode === "dying") action.blur();
-    else this.write();
+    game.toggleAttribute("data-company", !!menu && ["paused-together", "menu", "leaving", "both-fallen", "fallen-together"].includes(menu.is));
+    el("overlay").hidden = !menu;
+    this.pause.disabled = mode !== "playing" && !paused;
+    this.pause.textContent = paused ? "▷" : "Ⅱ";
+    this.pause.setAttribute("aria-label", paused ? "Resume game" : "Pause game");
+    if (menu) {
+      const words = menuWords(menu.is, ux, kept, tally);
+      this.put(document.querySelector("h1")!, words.heading);
+      // While it loads, and if that fails, the page itself says so there.
+      this.put(el("subtitle"), words.line);
+      this.lay("action", menu.ways, words.go);
+      this.lay("new-run", menu.ways, words.fresh);
+      this.lay("main-menu", menu.ways, words.leave);
+      if (menu.is === "leaving" && this.shown !== "leaving") action.focus();
+    } else if (this.shown) action.blur();
+    this.shown = menu?.is;
+    this.showSound(ux.sound);
+    if (ux.dialog !== before?.dialog) this.open(ux, kept, tally);
   }
-  private write() {
-    const { action, leaving, online } = this, { mode, tally, saved, partner } = this.occasion!, paused = mode === "paused";
-    const put = (heading: string, line: string, go: string, leave = "Main menu") => {
-      document.querySelector("h1")!.textContent = heading;
-      this.say(line);
-      action.textContent = go;
-      el("main-menu").textContent = leave;
-    };
-    if (mode === "dead" && partner) put("You have both fallen", tally, "Play again?", "Choose someone else");
-    else if (mode === "dead") put(title, tally, "Play again?");
-    else if (mode === "menu") put(title, tally, "Continue");
-    else if (mode === "ready") put(title, saved ? "Wave " + romans(saved.wave) + " · " + saved.kills + " slain" : "", saved ? "Continue" : "New game");
-    else if (leaving) put(`Leave your ${partner}?`, "You can come back for as long as they fight on.", "Stay", "Leave");
-    else if (paused && online) put("Menu", "The fight goes on while this is open.", "Resume", "Leave the run");
-    else if (paused && partner) put("Paused", tally, "Resume", "Leave the run");
-    else put(title + " paused", tally, "Resume game");
+  private put(node: HTMLElement, text: string) { if (node.textContent !== text) node.textContent = text; }
+  private lay(id: keyof Menus["buttons"], ways: readonly Way[], label: string) {
+    const button = this.buttons[id], way = ways.find(way => way.id === id);
+    button.hidden = !way;
+    this.put(button, label);
+    button.onclick = way ? () => this.tell(way.says) : null;
   }
-  say(text: string) { const line = el("subtitle"); if (line.textContent !== text) line.textContent = text; }
-  // Both players have fallen, and it takes the two of them to go again.
-  rematch({ note, waiting }: { note?: string; waiting: boolean }) {
-    this.say(note ?? this.occasion!.tally);
-    this.action.disabled = waiting;
+
+  // ---- The dialogs
+  private open(ux: Ux, kept: Kept, tally: Tally) {
+    const { dialogs } = this, { dialog } = ux;
+    for (const [is, node] of Object.entries(dialogs)) if (node.open && dialog?.is !== is) node.close();
+    if (dialog?.is !== "encyclopedia") this.encyclopedia?.dialog.close();
+    switch (dialog?.is) {
+      case "scenes":
+        for (const [i, button] of el("scenario-options").querySelectorAll("button").entries()) button.autofocus = scenarioIds[i] === ux.scene;
+        break;
+      case "replace": {
+        const { heading, line, confirm } = dialogWords(ux, kept, tally)!;
+        this.put(el("replace-title"), heading);
+        this.put(el("replace-message"), line);
+        this.put(el("confirm-new"), confirm);
+        dialogs.replace.returnValue = "cancel";
+        break;
+      }
+      case "encyclopedia": void this.read(dialog.entry); return;
+      case undefined: return;
+    }
+    if (!dialogs[dialog!.is as keyof typeof dialogs].open) dialogs[dialog!.is as keyof typeof dialogs].showModal();
+  }
+  // Its pages are fetched when somebody first wants to read them.
+  private async read(entry: string | undefined) {
+    try {
+      const { Encyclopedia } = await import("./encyclopedia/view");
+      if (!this.encyclopedia) {
+        this.encyclopedia = new Encyclopedia(entry => this.tell({ k: "turn", entry }));
+        this.encyclopedia.dialog.addEventListener("close", () => { if (this.now?.dialog?.is === "encyclopedia") this.tell({ k: "close" }); });
+      }
+    } catch (error) {
+      console.error(error);
+      this.tell({ k: "close" });
+      return;
+    }
+    // They may have thought better of it meanwhile.
+    const { dialog } = this.now!;
+    if (dialog?.is === "encyclopedia") this.encyclopedia.open(dialog.entry ?? entry);
   }
 
   // ---- Sound and settings
-  private wireSettings(sound: GameSound) {
-    const { settings } = this, toggle = el("sound-toggle") as HTMLButtonElement;
-    const showPreference = () => {
-      if (sound.awaitingPlayback) {
-        toggle.textContent = sound.score && sound.volume.music && sound.volume.game ? "Play music" : "Play sound";
-        toggle.removeAttribute("aria-pressed");
-        toggle.removeAttribute("aria-label");
-        return;
-      }
-      toggle.textContent = sound.enabled ? "Sound on" : "Sound off";
+  private showSound(now: Ux["sound"]) {
+    const toggle = el("sound-toggle");
+    this.put(toggle, soundWords(now));
+    if (now === "on" || now === "off") {
       toggle.setAttribute("aria-label", "Game sound");
-      toggle.setAttribute("aria-pressed", String(sound.enabled));
-    };
-    sound.onPlaybackChange = showPreference;
-    toggle.onclick = () => {
-      if (sound.awaitingPlayback) sound.unlock();
-      else sound.toggle();
-      showPreference();
-    };
-    showPreference();
-    el("settings-open").onclick = () => settings.showModal();
-    const air = el("creature-air") as HTMLInputElement;
+      toggle.setAttribute("aria-pressed", String(now === "on"));
+    } else for (const name of ["aria-pressed", "aria-label"]) toggle.removeAttribute(name);
+  }
+  // Whether the browser lets anything be heard yet is for the browser to say.
+  hear() {
+    const { sound } = this, waits = sound.score && sound.volume.music && sound.volume.game ? "music waits" : "sound waits";
+    this.tell({ k: "heard", sound: sound.awaitingPlayback ? waits : sound.enabled ? "on" : "off" });
+  }
+  private wireSettings() {
+    const { sound, dialogs: { settings } } = this, toggle = el("sound-toggle");
+    sound.onPlaybackChange = () => this.hear();
+    toggle.onclick = () => { this.tell({ k: "sound" }); this.hear(); };
+    const air = el<HTMLInputElement>("creature-air");
     air.checked = sound.creatureAirEnabled;
     air.onchange = () => sound.setCreatureAir(air.checked);
     for (const channel of ["game", "effects", "music"] as const) {
-      const control = el("volume-" + channel) as HTMLInputElement;
+      const control = el<HTMLInputElement>("volume-" + channel);
       const output = settings.querySelector(`output[for="${control.id}"]`) as HTMLOutputElement;
       control.value = String(sound.volume[channel]);
       output.value = control.value + "%";

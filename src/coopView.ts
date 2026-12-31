@@ -1,4 +1,8 @@
 import type { Livery } from "./livery";
+import { look, type SheetLook, type Way } from "./ux/look";
+import type { Kept } from "./ux/kept";
+import type { Happening, Ux } from "./ux/machine";
+import { sheetWords, wayWords } from "./ux/words";
 
 export const seatColors: Record<Livery, string> = { midnight: "#8fc4f2", bone: "#f0c16f" };
 const el = (id: string) => document.getElementById(id)!;
@@ -22,22 +26,6 @@ export class PartnerVitals {
   }
 }
 
-// One way on from where the player is. The main one is what most people came
-// for, and a link is for the few who need something else.
-export interface Way { id: string; label: string; small?: string; look?: "main" | "plain" | "link"; go(): void }
-// What stands below the clearing: a question or some news, and the ways on.
-export interface Sheet {
-  id: string;
-  title: string;
-  note?: string;
-  ways: readonly Way[];
-  // To tell somebody who can't open a link.
-  code?: string;
-  // The player types a code here, and this takes it.
-  enter?(code: string): void;
-  // Where a link has led the page. It could be to a stranger.
-  server?: string;
-}
 export const codeLength = 5;
 
 // A swap that the player didn't ask for may come just as a finger is on its way
@@ -45,7 +33,8 @@ export const codeLength = 5;
 const settlesWithin = 350;
 
 // The clearing is the waiting room. The choices lie over the edge of the
-// picture, one question at a time, and Back always goes back one step.
+// picture, one question at a time. Which one it is, and what follows from a
+// press, is up to the state machine (src/ux).
 export class WaitingRoom {
   private readonly room = el("waiting-room");
   private readonly sheet = el("waiting-sheet");
@@ -58,14 +47,14 @@ export class WaitingRoom {
   private readonly boxes = this.join.querySelectorAll("i");
   private readonly server = el("waiting-server");
   private readonly heard = el("waiting-heard");
-  private shown?: Sheet;
+  private shown?: SheetLook;
   private text = "";
   // The player has just pressed something, so what comes next is their doing.
   private pressed = false;
   private changedAt = -Infinity;
-  constructor(back: () => void) {
+  constructor(private readonly tell: (now: Happening) => void) {
     const { room, join, input } = this;
-    el("waiting-back").onclick = () => this.press(back);
+    el("waiting-back").onclick = () => this.press({ k: "back" });
     // Space and Enter press what has the focus here. They are no leap.
     room.onkeydown = e => { if (e.code === "Space" || e.code === "Enter") e.stopPropagation(); };
     // Typing a code must not walk the fighter around.
@@ -73,9 +62,9 @@ export class WaitingRoom {
     input.oninput = () => { this.write(input.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, codeLength)); };
     join.onsubmit = e => {
       e.preventDefault();
-      const { enter } = this.shown ?? {}, code = input.value;
-      if (code.length < codeLength) { this.tell("A code has five letters."); input.focus(); return; }
-      if (enter) this.press(() => enter(code));
+      const code = input.value;
+      if (code.length < codeLength) { this.say("A code has five letters."); input.focus(); return; }
+      this.press({ k: "enter", code });
     };
     new ResizeObserver(() => this.measure()).observe(this.sheet);
     window.addEventListener("resize", () => this.measure());
@@ -85,23 +74,25 @@ export class WaitingRoom {
     if (view) for (const change of ["resize", "scroll"]) view.addEventListener(change, clear);
   }
   get open() { return !this.room.hidden; }
-  show(open: boolean) {
+  private lift(open: boolean) {
+    if (open === this.open) return;
     this.room.hidden = !open;
     this.pressed = open;
     if (!open) { this.shown = undefined; this.text = ""; }
   }
   // How much of the picture the choices cover, from the bottom or from the right.
-  covers = { below: 0, beside: 0 };
+  private covered = { below: 0, beside: 0 };
+  get covers() { return this.open ? this.covered : undefined; }
   private measure() {
     if (!this.open) return;
     const { left, top, width } = this.sheet.getBoundingClientRect(), aside = left > innerWidth * .25 && width < innerWidth * .6 && top < innerHeight * .2;
-    this.covers = aside ? { below: 0, beside: 1 - left / innerWidth } : { below: Math.min(.7, 1 - top / innerHeight), beside: 0 };
+    this.covered = aside ? { below: 0, beside: 1 - left / innerWidth } : { below: Math.min(.7, 1 - top / innerHeight), beside: 0 };
   }
 
-  private press(go: () => void) {
+  private press(now: Happening) {
     if (performance.now() - this.changedAt < settlesWithin) return;
     this.pressed = true;
-    go();
+    this.tell(now);
   }
   // The letters, each in a box of its own.
   private write(code: string) {
@@ -112,17 +103,21 @@ export class WaitingRoom {
     }
   }
   // Say something about what was just entered, without going anywhere.
-  private tell(text: string) {
+  private say(text: string) {
     this.note.hidden = false;
     this.note.textContent = this.heard.textContent = text;
   }
-  // Called each frame. It only touches the page if something is different.
-  update(sheet: Sheet) {
-    const { shown } = this, { id, title, note, ways, code, server, enter } = sheet;
-    const text = JSON.stringify([id, title, note, ways.map(({ id, label, small, look }) => [id, label, small, look]), code, server]);
+  // It only touches the page if something is different.
+  show(ux: Ux, kept: Kept) {
+    const { sheet } = look(ux, kept), { shown } = this;
+    this.lift(!!sheet);
+    if (!sheet) return;
+    const { is: id, ways, code, server } = sheet, { title, note } = sheetWords(id, ux, kept), types = id === "code" || id === "wrong-code";
+    const buttons = ways.map(way => ({ way, ...wayWords(way, id, ux, kept) }));
+    const text = JSON.stringify([id, title, note, buttons, code, server]);
     this.shown = sheet;
     if (text === this.text) return;
-    const asked = this.pressed, same = shown?.id === id, focus = document.activeElement, here = this.room.contains(focus);
+    const asked = this.pressed, same = types && (shown?.is === "code" || shown?.is === "wrong-code"), focus = document.activeElement, here = this.room.contains(focus);
     this.text = text;
     this.pressed = false;
     if (!asked) this.changedAt = performance.now();
@@ -130,14 +125,14 @@ export class WaitingRoom {
     this.title.textContent = title;
     this.note.textContent = note ?? "";
     this.note.hidden = !note;
-    this.join.hidden = !enter;
+    this.join.hidden = !types;
     this.code.hidden = !code;
     if (code) this.code.querySelector("output")!.value = code;
     this.server.hidden = !server;
     this.server.textContent = server ? "Server: " + server : "";
-    this.lay(ways);
+    this.lay(buttons);
     this.measure();
-    if (enter) {
+    if (types) {
       if (!same) { this.write(""); this.input.focus(); }
       return;
     }
@@ -147,9 +142,9 @@ export class WaitingRoom {
     if (!asked) this.heard.textContent = note ? `${title}. ${note}` : title;
   }
   // A button that is still there keeps its place, and the focus.
-  private lay(ways: readonly Way[]) {
+  private lay(ways: readonly { way: Way; label: string; small?: string }[]) {
     const before = new Map(Array.from(this.ways.children, node => [node.id, node as HTMLButtonElement]));
-    const buttons = ways.map(({ id, label, small, look }) => {
+    const buttons = ways.map(({ way: { id, look, says }, label, small }) => {
       const button = before.get("waiting-" + id) ?? document.createElement("button");
       button.id = "waiting-" + id;
       button.type = "button";
@@ -161,10 +156,10 @@ export class WaitingRoom {
         parts.push(" ", line);
       }
       button.replaceChildren(...parts);
-      button.onclick = () => this.press(() => this.shown?.ways.find(way => way.id === id)?.go());
+      button.onclick = () => this.press(says);
       return button;
     });
-    for (const [id, node] of before) if (!ways.some(way => "waiting-" + way.id === id)) node.remove();
+    for (const [id, node] of before) if (!ways.some(({ way }) => "waiting-" + way.id === id)) node.remove();
     buttons.forEach((button, i) => { if (this.ways.children[i] !== button) this.ways.insertBefore(button, this.ways.children[i] ?? null); });
   }
 }

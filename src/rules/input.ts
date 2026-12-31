@@ -23,14 +23,13 @@ export type Act =
   | { k: "take"; gift: GiftId }
   // Before a run for two: ready to set off, or not yet.
   | { k: "ready"; on: boolean }
-  // Only the room may say the rest. A second player has come into the clearing,
-  // the host is ready, a player's line dropped, or is back, and both fell and
-  // would like another run.
+  // Only the room may say these. A second player has come into the clearing, and
+  // a player's line dropped, or is back.
   | { k: "join" }
-  | { k: "begin" }
-  | { k: "away"; leaving?: boolean }
+  | { k: "away" }
   | { k: "back" }
-  | { k: "again"; seed: number };
+  // A check doesn't wait until everyone is ready. No room lets this through.
+  | { k: "begin" };
 
 // A game on one machine can wait for its music. Shared games never do.
 export interface Score {
