@@ -5,8 +5,11 @@ import { adviceWorks, answer, arrive, begins, companion, enters, escapes, falls,
   nothingOverAFight, opened, partner, press, reload, roomsAreForTwo, settles, shares, somethingToPress, takenOver, theWayBackLeadsThere, visit, type World } from "./world";
 import type { Address, Can } from "../../src/ux/machine";
 
-const phone: boolean = false;
-const can = (): Can => ({ pick: true, online: true, trouble: undefined, stranger: undefined, begins: "co-op", udp: false, touch: phone, shares: false, link: "", pinned: false });
+type Page = "computer" | "phone";
+const page: string = "computer";
+const is = (name: Page) => page === name;
+
+const can = (): Can => ({ pick: true, begins: "co-op", pinned: false, online: { is: "yes", over: "tcp", link: "", stranger: undefined }, device: is("phone") ? { is: "phone", shares: true } : { is: "computer" } });
 type To = "the clearing" | "the invite";
 const address = (to: To): Address => ({ scene: "co-op", invite: to === "the invite" ? "HORSE" : undefined, entry: undefined });
 
@@ -21,7 +24,7 @@ export const playerComesBackLater = (to: To) => { w = visit(w, address(to)); };
 export const pageIsLoaded = () => { w = loads(w); };
 export const pageIsHidden = (hidden: boolean) => { w = hides(w, hidden); };
 export const placeIsOpenedElsewhere = () => { w = takenOver(w); };
-export const inviteLeavesThePage = (how: "copied" | "spelled") => { w = shares(w, how); };
+export const inviteLeavesThePage = (how: "sent" | "spelled") => { w = shares(w, how === "spelled" ? how : is("phone") ? "shared" : "copied"); };
 export const browserLosesItsCopy = () => { w = loses(w); };
 
 export const serverAnswers = (how: "as usual" | "full" | "with somebody" | "too old") => { w = answer(w, how); };

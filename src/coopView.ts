@@ -112,7 +112,7 @@ export class WaitingRoom {
     const { sheet } = look(ux, kept), { shown } = this;
     this.lift(!!sheet);
     if (!sheet) return;
-    const { is: id, ways, code, server } = sheet, { title, note } = sheetWords(id, ux), types = id === "code" || id === "wrong-code";
+    const { is: id, ways, code, server } = sheet, { title, note } = sheetWords(id, ux, kept), types = id === "code" || id === "wrong-code";
     const buttons = ways.map(way => ({ way, ...wayWords(way, id, ux, kept) }));
     const text = JSON.stringify([id, title, note, buttons, code, server]);
     this.shown = sheet;

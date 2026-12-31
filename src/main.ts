@@ -9,7 +9,7 @@ import { killFlash } from "./killFlash";
 import { loadingProgress, paintLoadingProgress } from "./loading";
 import { Menus } from "./menus";
 import { WaitingRoom } from "./coopView";
-import { host, Party, reach } from "./party";
+import { host, Party, device, reach } from "./party";
 import { Pointer } from "./pointer";
 import { gameplayRecorder } from "./recording";
 import { liftDescending } from "./keeperVisit";
@@ -73,7 +73,7 @@ const playsScore = () => !devFixtures || !!scene().campaign;
 // say, goes to the desk. A state machine (src/ux) decides what follows, and
 // comes back here with what is to be done and what the page should show.
 const desk: Desk = new Desk({
-  pick: devFixtures, begins: requested && (scene().offer || coop()) ? requested : undefined, pinned: !!seedOverride, ...reach,
+  pick: devFixtures, begins: requested && (scene().offer || coop()) ? requested : undefined, pinned: !!seedOverride, online: reach, device,
 }, { scene: requested, invite: query.get("join")?.toUpperCase(), entry: query.get("entry") ?? undefined }, shelfFor(host?.url), { does, shows });
 let mode: Mode = "ready";
 
@@ -431,7 +431,7 @@ uploadLate(stage, () => { redraw = true; });
 function frame(at: number) {
   try { nextFrame(at); } catch (error) {
     // What was kept a moment ago would lead back here. Its checkpoint won't.
-    if (mode === "playing" && !party.online) runStore.spoil(kindOf(fixture));
+    if (mode === "playing" && desk.ux.place.at === "fight" && !party.online) runStore.spoil(kindOf(fixture));
     throw error;
   }
 }

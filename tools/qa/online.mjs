@@ -66,7 +66,7 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
   const spent=[];
   Shared.prototype.begin=function(...a){starts++;return begin.apply(this,a);};
   Shared.prototype.replay=function(){replays++;const n=this.playedTo-this.confirmedTo;played+=n;longest=Math.max(longest,n);const from=qaClock();try{return replay.call(this);}finally{spent.push(qaClock()-from);}};
-  window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:desk.ux.room?.code,seat:s?.seat,ahead:s?.ahead,starts,replays,played,longest,
+  window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:party.code,seat:s?.seat,ahead:s?.ahead,starts,replays,played,longest,
     replayMs:[.5,.95,1].map(q=>+(spent.slice().sort((a,b)=>a-b)[Math.min(spent.length-1,Math.floor(spent.length*q))]??0).toFixed(1))};};
   window.qaLine=on=>party.sleep(!on);
   const line=()=>{const l=party.link?.line;return l?.way?.qa?{id:l.way.qa,...l.tally}:undefined;};

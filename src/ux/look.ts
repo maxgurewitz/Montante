@@ -1,5 +1,5 @@
 import { wayBack, type Kept } from "./kept";
-import { offered, pair, type Happening, type Room, type Scene, type Sheet, type Ux } from "./machine";
+import { offered, pair, type Happening, type Mate, type Room, type Scene, type Sheet, type Ux } from "./machine";
 
 // What the page shows of a state, and of what it remembers: which menu, sheet or dialog, and every button
 // with what it says to the machine when it is pressed. The page draws exactly
@@ -55,7 +55,7 @@ export function look(ux: Ux, kept: Kept): Look {
 }
 
 function menu(ux: Ux, kept: Kept): MenuLook | undefined {
-  const { place, room, scene, can } = ux;
+  const { place, scene, can } = ux;
   const go = way("action", { k: "go" }, "main"), leave = way("main-menu", { k: "leave" }), fresh = way("new-run", { k: "new" });
   switch (place.at) {
     case "title": return place.stopped ? { is: "stopped", ways: [go, fresh] } : offered(ux, kept) ? { is: "checkpoint", ways: [go, fresh] } : { is: "title", ways: [go] };
@@ -63,51 +63,56 @@ function menu(ux: Ux, kept: Kept): MenuLook | undefined {
     case "fight":
       if (place.menu === "closed") return undefined;
       if (place.menu === "leaving") return { is: "leaving", ways: [go, leave] };
-      if (room) return { is: "menu", ways: [go, leave] };
+      if (place.room) return { is: "menu", ways: [go, leave] };
       if (scene === pair) return { is: "paused-together", ways: [go, leave] };
       return { is: "paused", ways: can.pick ? [go, fresh, leave] : [go, leave] };
     case "fallen":
       if (!place.over) return undefined;
-      if (room) return { is: "fallen-together", ways: [leave] };
+      if (place.room) return { is: "fallen-together", ways: [leave] };
       return { is: scene === pair ? "both-fallen" : "fallen", ways: [go, leave] };
   }
 }
 
-function sheet({ can, room }: Ux, now: Sheet, kept: Kept): SheetLook {
+function sheet({ can: { online } }: Ux, now: Sheet, kept: Kept): SheetLook {
+  const withCompanion = way("companion", { k: "companion" }), server = online.is === "yes" ? online.stranger : undefined;
   switch (now.at) {
     case "companion": return { is: "companion", ways: [] };
     case "code": return { is: now.unknown ? "wrong-code" : "code", ways: [] };
-    case "invited": return { is: "invited", ways: [way("accept", { k: "accept" }, "main")], server: can.stranger };
-    case "room": return room ? inRoom(room) : { is: "calling", ways: [] };
-    case "choose": return {
-      is: "choose", server: can.stranger, ways: [
-        ...(can.online && wayBack(kept) ? [way("return", { k: "return" })] : []),
+    case "invited": return { is: "invited", ways: [way("accept", { k: "accept" }, "main")], server };
+    case "calling": return { is: "calling", ways: [withCompanion] };
+    case "refused": return turnedAway(now.why);
+    case "room": return inRoom(now.room, now.mate);
+    case "choose": return online.is === "no" ? { is: "choose", ways: [...(kept.pair ? [way("resume", { k: "resume" })] : []), withCompanion] } : {
+      is: "choose", server, ways: [
+        ...(wayBack(kept) ? [way("return", { k: "return" })] : []),
         ...(kept.pair ? [way("resume", { k: "resume" })] : []),
-        ...(can.online ? [way("invite", { k: "invite" }), way("find", { k: "find" })] : []),
-        way("companion", { k: "companion" }),
-        ...(can.online ? [way("code-in", { k: "code" }, "link")] : []),
+        way("invite", { k: "invite" }), way("find", { k: "find" }), withCompanion, way("code-in", { k: "code" }, "link"),
       ],
     };
   }
 }
-function inRoom({ who, there, refused, mate, mine, theirs, sent, code }: Room): SheetLook {
-  const withCompanion = way("companion", { k: "companion" }), chooseElse = way("choose", { k: "choose" });
-  switch (refused) {
+function turnedAway(why: "busy" | "version" | "full"): SheetLook {
+  const chooseElse = way("choose", { k: "choose" });
+  switch (why) {
     case "busy": return { is: "busy", ways: [way("retry", { k: "retry" }, "main"), chooseElse] };
     case "version": return { is: "outdated", ways: [way("reload", { k: "reload" }, "main"), chooseElse] };
     case "full": return { is: "taken", ways: [way("invite", { k: "invite" }, "main"), chooseElse] };
   }
-  if (!there) return { is: "calling", ways: [withCompanion] };
+}
+function inRoom({ who, code }: Room, mate: Mate): SheetLook {
   const ready = way("ready", { k: "ready", on: true }, "main"), notYet = way("not-yet", { k: "ready", on: false }, "plain");
-  if (mate === "away") return { is: "away", ways: [mine ? notYet : ready] };
-  if (mate === "here") {
-    if (mine) return theirs ? { is: "closing", ways: [] } : { is: "mine", ways: [notYet] };
-    return { is: theirs ? "theirs" : "here", ways: [ready] };
+  switch (mate.is) {
+    case "away": return { is: "away", ways: [mate.mine ? notYet : ready] };
+    case "here":
+      if (mate.mine) return mate.theirs ? { is: "closing", ways: [] } : { is: "mine", ways: [notYet] };
+      return { is: mate.theirs ? "theirs" : "here", ways: [ready] };
+    case "nobody": {
+      const { left, sent } = mate;
+      if (who === "partner") return { is: left ? "partner-left" : "finding", ways: [way("invite", { k: "invite" }), way("companion", { k: "companion" })] };
+      if (sent === "spelled") return { is: "spelled", ways: [], code };
+      return { is: sent ? "sent" : left ? "friend-left" : "inviting", ways: [way("send", { k: "send" }, sent ? "plain" : "main")], code };
+    }
   }
-  if (who === "partner") return { is: mate === "left" ? "partner-left" : "finding", ways: [way("invite", { k: "invite" }), withCompanion] };
-  if (sent === "spelled") return { is: "spelled", ways: [], code };
-  const send = way("send", { k: "send" }, sent ? "plain" : "main");
-  return { is: sent ? "sent" : mate === "left" ? "friend-left" : "inviting", ways: [send], code };
 }
 
 function dialog({ dialog: now }: Ux): DialogLook | undefined {

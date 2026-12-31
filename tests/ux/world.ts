@@ -1,6 +1,6 @@
 import { wayBack, type Kept, type Run, type RunKind } from "../../src/ux/kept";
 import { look, pressable, type Way } from "../../src/ux/look";
-import { addressOf, asleep, open, pair, step, wantOf, type Address, type Can, type Deed, type Happening, type Refusal, type Ux } from "../../src/ux/machine";
+import { addressOf, aimOf, asleep, callOf, codeOf, open, pair, step, whoOf, type Address, type Can, type Company, type Deed, type Happening, type Refusal, type Sent, type Ux } from "../../src/ux/machine";
 
 // Everything outside the state machine, for the checks beside this file: the
 // room server, a partner, bad lines, reloads and closed tabs. The machine
@@ -36,8 +36,11 @@ export interface World {
 const alone = (): Room => ({ run: "waiting", mine: true, ready: false, mate: "none", mateReady: false });
 const friends = (): Room => ({ run: "waiting", mine: false, ready: false, mate: "here", mateReady: false });
 const halfway = (): Run => ({ whole: true, wave: 3, kills: 9 });
+// A page looks at its address anew each time it opens. The title leads straight
+// to a scene in it, unless that is a mere study.
+const openAt = (can: Can, address: Address): Ux => open({ ...can, begins: address.scene === "jackal" ? undefined : address.scene }, address);
 export const opened = (can: Can, address: Address): World => ({
-  ux: open(can, address), kept: { solo: undefined, pair: undefined, seat: undefined }, HORSE: address.invite ? friends() : undefined, RAVEN: undefined,
+  ux: openAt(can, address), kept: { solo: undefined, pair: undefined, seat: undefined }, HORSE: address.invite ? friends() : undefined, RAVEN: undefined,
   line: "none", copy: undefined, stands: undefined, broken: "",
 });
 
@@ -49,10 +52,11 @@ function put(w: World, code: string, room: Room | undefined): World {
     default: return w;
   }
 }
-// The room that the page is in.
-export const mine = (w: World): Room | undefined => w.line === "none" ? undefined : roomAt(w, w.ux.room?.code);
+// The room that the page calls or is in, and the one that it hears.
+const nameOf = (ux: Ux): string | undefined => { const call = callOf(ux); return call && codeOf(call); };
+export const mine = (w: World): Room | undefined => w.line === "none" ? undefined : roomAt(w, nameOf(w.ux));
 const change = (w: World, what: Partial<Room>): World => {
-  const code = w.ux.room?.code, room = roomAt(w, code);
+  const code = nameOf(w.ux), room = roomAt(w, code);
   return code && room ? put(w, code, { ...room, ...what }) : w;
 };
 
@@ -60,11 +64,11 @@ const change = (w: World, what: Partial<Room>): World => {
 export function tell(w: World, now: Happening): World {
   const next = step(w.ux, now, w.kept), lost = wayBack(w.kept) && wayBack(next.kept)?.code !== w.kept.seat?.code;
   let told: World = { ...w, ux: next.ux, kept: next.kept, copy: lost ? undefined : w.copy, stands: undefined, broken: w.broken || breach(w, now, next.ux, next.kept, next.does) };
-  for (const deed of next.does) told = carry(told, deed, w.ux.room?.code);
+  for (const deed of next.does) told = carry(told, deed, nameOf(w.ux));
   // The page hangs up by itself while nobody looks at it.
   return tidy(told.line !== "none" && asleep(told.ux) ? cut(told) : told);
 }
-const cut = (w: World): World => ({ ...w, line: "none", ux: step(w.ux, { k: "contact", on: false }, w.kept).ux });
+const cut = (w: World): World => ({ ...w, line: "none", ux: step(w.ux, { k: "dropped" }, w.kept).ux });
 // A room that nothing leads back to is no concern of this player any more. And
 // of a room that the page isn't in, only what they will find on their way back
 // matters. The rest can still happen after the server has answered, and before
@@ -72,9 +76,12 @@ const cut = (w: World): World => ({ ...w, line: "none", ux: step(w.ux, { k: "con
 const tidy = (w: World): World => ({ ...w, HORSE: resting(w, "HORSE", w.HORSE), RAVEN: resting(w, "RAVEN", w.RAVEN) });
 function resting(w: World, code: string, room: Room | undefined): Room | undefined {
   if (!room || code !== "HORSE" && !mentioned(w, code)) return undefined;
-  return w.ux.room?.code === code ? room : { ...room, ready: false, mateReady: false };
+  return nameOf(w.ux) === code ? room : { ...room, ready: false, mateReady: false };
 }
-const mentioned = ({ ux: { room, invite }, kept: { seat } }: World, code: string) => invite === code || room?.code === code || seat?.code === code;
+function mentioned({ ux, kept: { seat } }: World, code: string): boolean {
+  const aim = aimOf(ux);
+  return ux.invite === code || !!aim && codeOf(aim) === code || seat?.code === code;
+}
 function carry(w: World, deed: Deed, code: string | undefined): World {
   switch (deed.k) {
     case "call": return { ...w, line: "none" };
@@ -98,9 +105,9 @@ const seat = (w: World, code: string, room: Room): World => tell({ ...put(w, cod
 // somebody else who is looking, or find this page older than itself or than
 // the partner's.
 export function answer(w: World, how: "as usual" | "full" | "with somebody" | "too old"): World {
-  const { ux } = w, { room } = ux;
-  if (!room || room.refused || w.line !== "none" || asleep(ux) || ux.boot !== "ready") return w;
-  const { code } = room, held = roomAt(w, code), want = wantOf(room), brings = !!code && w.copy === code;
+  const { ux } = w, call = callOf(ux);
+  if (!call || w.line !== "none" || asleep(ux) || ux.boot !== "ready") return w;
+  const code = codeOf(call), { want } = call, held = roomAt(w, code), brings = !!code && w.copy === code;
   if (how === "too old") return refuse(w, "version");
   // Everyone gets their own place, whatever they ask for.
   if (code && held?.mine) return seat(w, code, held);
@@ -114,17 +121,21 @@ export function answer(w: World, how: "as usual" | "full" | "with somebody" | "t
   return seat(w, "RAVEN", want === "find" && how === "with somebody" ? friends() : alone());
 }
 // The room's game is on the screen, or back on it.
-export const arrive = (w: World): World => w.line === "seated" ? report(tell({ ...w, line: "there" }, { k: "contact", on: true })) : w;
+export const arrive = (w: World): World => w.line === "seated" ? report({ ...w, line: "there" }) : w;
 // What the page reads in the room's game.
 function report(w: World): World {
-  const room = mine(w), { place, room: here } = w.ux;
-  if (!room || !here || w.line !== "there") return w;
-  if (room.run === "waiting") {
-    const gathered = here.begun || place.at !== "clearing" ? tell(w, { k: "gathered" }) : w;
-    return tell(gathered, { k: "company", mate: room.mate, mine: room.ready, theirs: room.mateReady });
-  }
-  const begun = place.at === "clearing" ? tell(w, { k: "begun" }) : w, keeps = { ...begun, copy: here.code };
+  const room = mine(w), code = nameOf(w.ux);
+  if (!room || !code || w.line !== "there") return w;
+  if (room.run === "waiting") return tell(w, { k: "company", mate: seen(room) });
+  const begun = w.ux.place.at === "clearing" ? tell(w, { k: "begun" }) : w, keeps = { ...begun, copy: code };
   return room.run === "fallen" && begun.ux.place.at !== "fallen" ? tell(keeps, { k: "fell", seen: false }) : keeps;
+}
+function seen({ mate, ready, mateReady }: Room): Company {
+  switch (mate) {
+    case "none": return { is: "nobody" };
+    case "away": return { is: "away", mine: ready };
+    case "here": return { is: "here", mine: ready, theirs: mateReady };
+  }
 }
 
 export const hangs = (w: World): World => w.line === "none" ? w : tidy(cut(w));
@@ -135,7 +146,7 @@ export const takenOver = (w: World): World => w.line !== "none" ? tell({ ...w, l
 // ---- Everybody else
 // A partner in the room that the page sits in, or that keeps its place.
 export function partner(w: World, does: "comes" | "goes" | "drops" | "is ready" | "isn't ready"): World {
-  const code = w.ux.room?.code, room = roomAt(w, code);
+  const code = nameOf(w.ux), room = roomAt(w, code);
   if (!code || !room?.mine) return w;
   switch (does) {
     case "comes": return room.mate !== "here" ? report(change(w, { mate: "here" })) : w;
@@ -143,7 +154,8 @@ export function partner(w: World, does: "comes" | "goes" | "drops" | "is ready" 
     case "goes": {
       if (room.mate === "none" || room.run !== "waiting") return w;
       // If the line is down just then, nobody is left.
-      return w.line === "none" ? put(w, code, undefined) : report(change(w, { mate: "none", mateReady: false }));
+      // Otherwise whoever stays waits in a new game.
+      return w.line === "none" ? put(w, code, undefined) : report(change(w, { mate: "none", ready: false, mateReady: false }));
     }
     case "is ready": return room.mate === "here" && room.run === "waiting" ? report(change(w, { mateReady: true })) : w;
     case "isn't ready": return room.mateReady ? report(change(w, { mateReady: false })) : w;
@@ -161,7 +173,7 @@ export function friend(w: World, does: "gives up" | "sets off with somebody else
 // Nobody has been on this player's line for too long.
 export function forget(w: World, code: "HORSE" | "RAVEN"): World {
   const room = roomAt(w, code);
-  if (!room?.mine || w.line !== "none" && w.ux.room?.code === code) return w;
+  if (!room?.mine || w.line !== "none" && nameOf(w.ux) === code) return w;
   if (room.run === "waiting") return put(w, code, vacated(room));
   // In a run both places are kept, until nobody has been there for a while.
   return room.mate === "here" ? w : put(w, code, undefined);
@@ -174,26 +186,26 @@ export function begins(w: World): World {
   return report(change(w, { run: "fighting", ready: false, mateReady: false }));
 }
 export function falls(w: World, seen: boolean): World {
-  const { room, place, hidden } = w.ux, held = roomAt(w, room?.code);
-  if (room) return !held?.mine || held.run !== "fighting" ? w : w.line === "there" ? tell(change(w, { run: "fallen" }), { k: "fell", seen }) : change(w, { run: "fallen" });
-  return !hidden && place.at === "fight" && place.menu === "closed" && !place.night ? tell(w, { k: "fell", seen }) : w;
+  const { place, hidden } = w.ux, held = roomAt(w, nameOf(w.ux));
+  if (callOf(w.ux)) return !held?.mine || held.run !== "fighting" ? w : w.line === "there" ? tell(change(w, { run: "fallen" }), { k: "fell", seen }) : change(w, { run: "fallen" });
+  return !hidden && place.at === "fight" && !place.room && place.menu === "closed" && !place.night ? tell(w, { k: "fell", seen }) : w;
 }
 // Some time after a fall together, whoever is still there stands in the
 // clearing. The partner may have fallen alone while this player was away.
 export function gathers(w: World, code: "HORSE" | "RAVEN"): World {
-  const room = roomAt(w, code), here = w.line !== "none" && w.ux.room?.code === code;
+  const room = roomAt(w, code), here = w.line !== "none" && nameOf(w.ux) === code;
   if (!room?.mine || room.run !== "fallen" && (here || room.run !== "fighting" || room.mate !== "here")) return w;
   return report(put(w, code, { ...room, run: "waiting", ready: false, mateReady: false }));
 }
 // A hidden page draws nothing, so a run on this machine alone stands still.
-const still = ({ ux: { hidden, room } }: World) => hidden && !room;
+const still = ({ ux }: World) => ux.hidden && !callOf(ux);
 export const settles = (w: World): World => !still(w) && w.ux.place.at === "fallen" && !w.ux.place.over ? tell(w, { k: "settled" }) : w;
-export const wakes = (w: World): World => !still(w) && w.ux.place.at === "fight" && w.ux.place.night ? tell(w, { k: "woke" }) : w;
+export const wakes = (w: World): World => !still(w) && w.ux.place.at === "fight" && !w.ux.place.room && w.ux.place.night ? tell(w, { k: "woke" }) : w;
 export const companion = (w: World): World => !still(w) && w.ux.place.at === "clearing" && w.ux.place.sheet.at === "companion" ? tell(w, { k: "begun" }) : w;
 // The game is kept every few seconds.
 export function keeps(w: World): World {
-  const { ux: { place, room, scene }, kept } = w;
-  if (place.at !== "fight" || place.night || room) return w;
+  const { ux: { place, scene }, kept } = w;
+  if (place.at !== "fight" || place.room || place.night) return w;
   return scene === pair ? { ...w, kept: { ...kept, pair: halfway() } } : scene ? w : { ...w, kept: { ...kept, solo: halfway() } };
 }
 
@@ -211,7 +223,7 @@ const shown = (w: World) => look(w.ux, w.kept);
 // The other scenes, the pages of the encyclopedia, the settings and the sound
 // have nothing to do with rooms. They have their turn in the check without a server.
 const aside = ({ id }: Way) => id === "sound-toggle" || id === "settings-open";
-export const ways = (w: World): readonly Way[] => w.ux.can.online ? pressable(shown(w), ["co-op"], []).filter(way => !aside(way)) : pressable(shown(w), [undefined, "co-op", "jackal"], ["leap", "wheellock"]);
+export const ways = (w: World): readonly Way[] => w.ux.can.online.is === "yes" ? pressable(shown(w), ["co-op"], []).filter(way => !aside(way)) : pressable(shown(w), [undefined, "co-op", "jackal"], ["leap", "wheellock"]);
 export const press = (w: World, i: number): World => {
   const way = ways(w)[i];
   if (!way || w.ux.hidden) return w;
@@ -221,30 +233,30 @@ export const press = (w: World, i: number): World => {
 export const escapes = (w: World): World => w.ux.hidden ? w : tell(w, { k: "back" });
 export const enters = (w: World, code: string): World => w.ux.hidden ? w : tell(w, { k: "enter", code });
 export const loads = (w: World): World => w.ux.boot === "loading" ? tell(tell(w, { k: "loaded" }), { k: "shown" }) : w;
-export const reload = (w: World): World => tidy({ ...w, ux: open(w.ux.can, addressOf(w.ux)), line: "none", stands: undefined });
+export const reload = (w: World): World => tidy({ ...w, ux: openAt(w.ux.can, addressOf(w.ux)), line: "none", stands: undefined });
 // The tab is closed, and later the player opens the game anew.
-export const visit = (w: World, address: Address): World => tidy({ ...w, ux: open(w.ux.can, address), line: "none", stands: undefined });
-export const shares = (w: World, how: "copied" | "spelled"): World => {
-  const { room } = w.ux;
-  return room?.code && !room.sent && room.who === "friend" && w.line === "there" ? tell(w, { k: "sent", code: room.code, how }) : w;
+export const visit = (w: World, address: Address): World => tidy({ ...w, ux: openAt(w.ux.can, address), line: "none", stands: undefined });
+export const shares = (w: World, how: Sent): World => {
+  const code = nameOf(w.ux), { place } = w.ux, sheet = place.at === "clearing" ? place.sheet : undefined;
+  return code && sheet?.at === "room" && sheet.room.who === "friend" && !(sheet.mate.is === "nobody" && sheet.mate.sent) ? tell(w, { k: "sent", code, how }) : w;
 };
 export const blurs = (w: World): World => tell(w, { k: "blurred" });
 // While nobody is called, a page that isn't looked at does the same with a
 // server as without.
-export const hides = (w: World, on: boolean): World => w.ux.hidden === on || on && w.ux.can.online && !w.ux.room ? w : tell(w, { k: "hidden", on });
+export const hides = (w: World, on: boolean): World => w.ux.hidden === on || on && w.ux.can.online.is === "yes" && !callOf(w.ux) ? w : tell(w, { k: "hidden", on });
 
 // ---- What every step must keep to
 function breach(w: World, now: Happening, ux: Ux, kept: Kept, does: readonly Deed[]): string {
-  const { room } = w.ux, own = wayBack(w.kept), back = wayBack(kept);
+  const own = wayBack(w.kept), back = wayBack(kept), { place } = w.ux, sheet = place.at === "clearing" ? place.sheet : undefined;
   // Nobody can go back to a run that is over: both have fallen, or the server
   // has let others have the place.
-  const over = now.k === "gathered" || now.k === "refused" && now.why === "full" || now.k === "leave" && w.ux.place.at === "fallen" || now.k === "back" && w.ux.place.at === "fallen";
+  const over = now.k === "company" || now.k === "refused" && now.why === "full" || now.k === "leave" && w.ux.place.at === "fallen" || now.k === "back" && w.ux.place.at === "fallen";
   if (now.k !== "replace") {
     if (w.kept.solo && !kept.solo && now.k !== "fell") return "a run is lost, and nobody asked";
     if (w.kept.pair && !kept.pair && now.k !== "fell") return "a run with the companion is lost, and nobody asked";
     if (own && back?.code !== own.code && !over) return "a run with somebody else is lost, and nobody asked";
   }
-  if (now.k === "company" && now.mate === "here" && room?.mate && room.mate !== "here" && w.ux.place.at === "clearing" && !does.some(deed => deed.k === "chime")) return "somebody came, and it didn't chime";
+  if (now.k === "company" && now.mate.is === "here" && sheet && !(sheet.at === "room" && sheet.mate.is === "here") && !does.some(deed => deed.k === "chime")) return "somebody came, and it didn't chime";
   if (now.k === "back" && w.ux.dialog && w.ux.boot === "ready" && ux.place !== w.ux.place) return "back went further than the dialog";
   if (does.some(deed => deed.k === "call") && ux.scene !== pair) return "a run alone called the server";
   return "";
@@ -266,18 +278,19 @@ const twice = (at: At): At => closer(closer(at));
 export const homeIsNear = ({ ux, kept }: World) => ux.boot !== "ready" || isHome(twice(twice(twice({ ux, kept }))));
 export const nothingOverAFight = ({ ux: { dialog, place } }: World) => !dialog || place.at !== "fight" || place.menu !== "closed";
 // A run on this machine waits while nobody looks, and one online never does.
-export const nobodyFightsUnseen = ({ ux: { hidden, place, room }, line }: World) => !hidden || place.at !== "fight" || (room ? line === "none" : place.menu !== "closed");
-export const roomsAreForTwo = ({ ux: { room, scene, can } }: World) => !room || scene === pair && can.online;
+export const nobodyFightsUnseen = ({ ux: { hidden, place }, line }: World) => !hidden || place.at !== "fight" || (place.room ? line === "none" : place.menu !== "closed");
+export const roomsAreForTwo = ({ ux }: World) => !aimOf(ux) || ux.scene === pair && ux.can.online.is === "yes";
+export const noServerIsCalled = ({ ux }: World) => !aimOf(ux);
 // Whoever left a run finds the way back among the choices, and it leads there.
 export const theWayBackLeadsThere = ({ ux, kept }: World) => {
   const run = wayBack(kept);
-  if (!run || !ux.can.online || ux.place.at !== "clearing" || ux.place.sheet.at !== "choose") return true;
-  const there = step({ ...ux, dialog: undefined }, { k: "return" }, kept).ux.room;
-  return there?.code === run.code && look(ux, kept).sheet!.ways.some(way => way.id === "return");
+  if (!run || ux.can.online.is === "no" || ux.place.at !== "clearing" || ux.place.sheet.at !== "choose") return true;
+  const there = callOf(step({ ...ux, dialog: undefined }, { k: "return" }, kept).ux);
+  return !!there && codeOf(there) === run.code && look(ux, kept).sheet!.ways.some(way => way.id === "return");
 };
 // What the page says is so.
 export function honest(w: World): boolean {
-  const room = mine(w), { line, ux } = w;
+  const room = mine(w), { line } = w;
   switch (shown(w).sheet?.is) {
     case "here": return !!room && room.mate === "here" && !room.ready && !room.mateReady;
     case "mine": return !!room && room.mate === "here" && room.ready && !room.mateReady;
@@ -288,20 +301,20 @@ export function honest(w: World): boolean {
     case "calling": return line !== "there";
     // "Two others are there already."
     case "taken": return line === "none";
-    // "Your place is kept while they fight on."
-    case "choose": return ux.room === undefined;
     default: return true;
   }
 }
 // "Reload this page" and "Try again" lead to what the player wanted.
 export function adviceWorks({ ux, kept }: World): boolean {
-  const { room } = ux;
-  if (room?.refused === "busy") {
-    const again = step({ ...ux, dialog: undefined }, { k: "retry" }, kept).ux.room;
-    return again?.code === room.code && again?.who === room.who && !again?.refused;
+  const { place } = ux;
+  if (place.at !== "clearing" || place.sheet.at !== "refused") return true;
+  const { call, why } = place.sheet, code = codeOf(call);
+  if (why === "busy") {
+    const again = callOf(step({ ...ux, dialog: undefined }, { k: "retry" }, kept).ux);
+    return !!again && codeOf(again) === code && whoOf(again) === whoOf(call);
   }
   // A code that was typed has to be typed again.
-  if (room?.refused !== "version" || !room.code || room.typed) return true;
-  const { ux: next } = step(open(ux.can, addressOf(ux)), { k: "loaded" }, kept);
-  return next.room?.code === room.code || next.invite === room.code && next.place.at === "clearing" && next.place.sheet.at === "invited";
+  if (why !== "version" || !code || call.want === "code") return true;
+  const { ux: next } = step(open(ux.can, addressOf(ux)), { k: "loaded" }, kept), led = callOf(next);
+  return !!led && codeOf(led) === code || next.invite === code && next.place.at === "clearing" && next.place.sheet.at === "invited";
 }

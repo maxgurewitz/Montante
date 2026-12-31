@@ -53,7 +53,9 @@ try {
   await run.page.click("#waiting-companion"); await run.step(2);
   assert.match(await run.page.textContent("#replace-message"), /with the AI on wave IV/);
   assert.ok(await saved(run), "nothing is lost before they say so");
-  await run.page.click("#confirm-new"); await run.step(400);
+  await run.page.click("#confirm-new");
+  await run.page.waitForFunction(() => !document.getElementById("replace-run").open);
+  await run.step(2); await run.step(400);
   assert.equal((await run.state()).waiting, false);
   assert.equal(await saved(run), null);
   assert.equal((await stored(run, "montante-pair-now"))?.seed ?? 5, 5, "the copy is of the new run");

@@ -1,12 +1,19 @@
 // Everything around the game for somebody who plays alone, or beside the AI
-// companion, on a page without a server. Run it with `pnpm verify`.
-import { blurs, companion, escapes, falls, hides, homeIsNear, keeps, loads, nobodyFightsUnseen, nothingOverAFight, opened, press, reload, settles,
+// companion. `pnpm verify` runs it once for each of these pages.
+import { blurs, companion, escapes, falls, hides, homeIsNear, keeps, loads, noServerIsCalled, nobodyFightsUnseen, nothingOverAFight, opened, press, reload, settles,
   somethingToPress, spoils, visit, wakes, type World } from "./world";
 import type { Address, Can } from "../../src/ux/machine";
 
-const can = (): Can => ({ pick: true, online: false, trouble: "serverless", stranger: undefined, begins: undefined, udp: false, touch: false, shares: false, link: "", pinned: false });
-type To = "the game" | "the clearing" | "an entry";
-const address = (to: To): Address => ({ scene: to === "the clearing" ? "co-op" : undefined, invite: undefined, entry: to === "an entry" ? "leap" : undefined });
+// "studies": a test page without a server. "game": the page that everybody
+// plays on. "land": a page whose address asks for certain land.
+type Page = "studies" | "game" | "land";
+const page: string = "studies";
+const is = (name: Page) => page === name;
+
+const can = (): Can => ({ pick: !is("game"), begins: undefined, pinned: is("land"), online: { is: "no", why: "serverless" }, device: { is: "computer" } });
+// Only a test page opens on the clearing. The others have the Chimera.
+type To = "the game" | "a scene" | "an entry";
+const address = (to: To): Address => ({ scene: to === "a scene" ? is("game") ? "chimera" : "co-op" : undefined, invite: undefined, entry: to === "an entry" ? "leap" : undefined });
 
 let w: World = opened(can(), address("the game"));
 
@@ -31,4 +38,4 @@ export const thereIsSomethingToPress = () => somethingToPress(w);
 export const theTitleIsNear = () => homeIsNear(w);
 export const noDialogLiesOverAFight = () => nothingOverAFight(w);
 export const nobodyIsHitUnseen = () => nobodyFightsUnseen(w);
-export const noServerIsNeeded = () => !w.ux.room;
+export const noServerIsNeeded = () => noServerIsCalled(w);

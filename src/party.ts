@@ -9,7 +9,7 @@ import { Ready, type Seat } from "./rules/schema";
 import { layShared, type Screen, SharedSession } from "./session";
 import { devFixtures, query } from "./study";
 import type { Desk } from "./ux/desk";
-import { asleep, wantOf, type Can, type Sent, type Ux } from "./ux/machine";
+import { asleep, callOf, codeOf, whoOf, type Company, type Device, type Mate, type Online, type Sent, type Ux } from "./ux/machine";
 import { browserFor } from "./ux/shelf";
 import type { Show } from "./view/show";
 import { type Bytes, type Copy, type FromRoom, type Hello, packCopy, protocol, readDown, unpackCopy } from "./wire";
@@ -25,17 +25,15 @@ const rooms: Host | undefined = (() => {
   return url ? { url, local: false, transport: builtFor } : undefined;
 })();
 export const host = rooms && speaks(rooms.transport) ? rooms : undefined;
-const touch = matchMedia("(pointer: coarse)").matches;
 const link = new URL(location.pathname, location.href);
 link.searchParams.set("fixture", "co-op");
 if (named) for (const key of ["server", "transport", "cert"]) if (query.has(key)) link.searchParams.set(key, query.get(key)!);
 link.searchParams.set("join", "");
 // What this page can do about a second player.
-export const reach: Pick<Can, "online" | "trouble" | "stranger" | "udp" | "touch" | "shares" | "link"> = {
-  online: !!host, trouble: asked && !named ? "garbled" : !rooms ? "serverless" : !host ? "too old" : undefined,
-  stranger: named && !named.local ? new URL(named.url).host : undefined, udp: host?.transport !== "websocket",
-  touch, shares: touch && !!navigator.share, link: link.href,
-};
+export const reach: Online = host
+  ? { is: "yes", over: host.transport === "websocket" ? "tcp" : "udp", link: link.href, stranger: named && !named.local ? new URL(named.url).host : undefined }
+  : { is: "no", why: asked && !named ? "garbled" : !rooms ? "serverless" : "too old" };
+export const device: Device = matchMedia("(pointer: coarse)").matches ? { is: "phone", shares: !!navigator.share } : { is: "computer" };
 // How often a hidden page looks after its game, in seconds.
 const heartbeat = .5;
 // A server that was looked at this recently is still awake.
@@ -54,6 +52,14 @@ interface Stage {
   tick(seconds: number): void;
 }
 
+function differs(now: Company, known: Mate | undefined): boolean {
+  switch (now.is) {
+    case "nobody": return known?.is !== "nobody";
+    case "away": return known?.is !== "away" || known.mine !== now.mine;
+    case "here": return known?.is !== "here" || known.mine !== now.mine || known.theirs !== now.theirs;
+  }
+}
+
 // The second player: the line to their room, and the room's game, which is
 // played by a SharedSession. It tells the desk what it hears, in the words of
 // the state machine, and does what the machine asks for.
@@ -70,12 +76,13 @@ export class Party {
   constructor(private readonly show: Show, private readonly screen: Screen, private readonly desk: Desk, private readonly stage: Stage) {
     // The same place, opened in another tab, is that tab's from now on. Two
     // pages that both call back would throw each other out forever.
-    this.tabs.onmessage = ({ data }) => { if (data === this.desk.ux.room?.code) this.desk.tell({ k: "elsewhere" }); };
+    this.tabs.onmessage = ({ data }) => { if (this.code && data === this.code) this.desk.tell({ k: "elsewhere" }); };
   }
   private readonly tabs = new BroadcastChannel("montante-rooms");
   // True from the first call to a room until the player leaves it.
-  get online() { return !!this.desk.ux.room; }
-  get partnerName() { const { room } = this.desk.ux; return room ? "Your " + room.who : "Companion"; }
+  get online() { return !!callOf(this.desk.ux); }
+  get code() { const call = callOf(this.desk.ux); return call && codeOf(call); }
+  get partnerName() { const call = callOf(this.desk.ux); return call ? "Your " + whoOf(call) : "Companion"; }
   // This browser is in a shared run and has lost the room.
   get offline() { return !!this.link && !!this.session && !this.link.up; }
 
@@ -94,8 +101,8 @@ export class Party {
       // Asked anew for each line, as the room has a name by then, and the run
       // may have gone on.
       hello: () => {
-        const room = this.desk.ux.room!, { code } = room;
-        return { k: "hello", protocol, edition, want: wantOf(room), seed: this.stage.seed(), me: browserFor(host.url), code, holds: code ? this.best(code)?.holds : undefined };
+        const call = callOf(this.desk.ux)!, code = codeOf(call);
+        return { k: "hello", protocol, edition, want: call.want, seed: this.stage.seed(), me: browserFor(host.url), code, holds: code ? this.best(code)?.holds : undefined };
       },
       message: m => this.hear(m), packet: bytes => this.session?.hear(readDown(bytes)), dropped: () => this.report(),
     });
@@ -114,10 +121,11 @@ export class Party {
     this.shown = false;
   }
   async share(code: string) {
-    const url = reach.link + code;
-    let how: Sent = reach.shares ? "shared" : "copied";
+    if (reach.is === "no") return;
+    const url = reach.link + code, shares = device.is === "phone" && device.shares;
+    let how: Sent = shares ? "shared" : "copied";
     try {
-      if (reach.shares) await navigator.share({ title: "Montante", text: "Fight beside me in Montante", url });
+      if (shares) await navigator.share({ title: "Montante", text: "Fight beside me in Montante", url });
       else await navigator.clipboard.writeText(url);
     } catch (error) {
       // They closed the list of apps again.
@@ -132,7 +140,7 @@ export class Party {
   watch(ux: Ux) {
     const sleeps = asleep(ux);
     if (sleeps !== this.slept) this.sleep(this.slept = sleeps);
-    this.beat(ux.hidden && !!ux.room && !sleeps);
+    this.beat(ux.hidden && !!callOf(ux) && !sleeps);
   }
   sleep(on: boolean) {
     if (on) this.session?.keep();
@@ -155,24 +163,19 @@ export class Party {
   // ---- What there is to tell
   // Called each frame, with the game on the screen entered.
   report() {
-    const { link, session, desk } = this, { room, place } = desk.ux;
-    if (!link || !room) return;
-    const there = link.up && !!session?.ready;
-    if (there !== room.there) desk.tell({ k: "contact", on: there });
-    if (!there) return;
+    const { link, session, desk } = this, { place } = desk.ux;
+    if (!link || !this.online) return;
+    if (!link.up || !session?.ready) { if (place.at === "clearing" && place.sheet.at === "room") desk.tell({ k: "dropped" }); return; }
     // Only what the room has decided counts here. A guess may be taken back.
-    const waiting = session!.stage === "waiting";
-    if (waiting && (room.begun || place.at !== "clearing")) desk.tell({ k: "gathered" });
-    if (!waiting && place.at === "clearing") desk.tell({ k: "begun" });
-    if (waiting) this.reportCompany();
+    if (session.stage !== "waiting") { if (place.at === "clearing") desk.tell({ k: "begun" }); return; }
+    const now = this.company(), known = place.at === "clearing" && place.sheet.at === "room" ? place.sheet.mate : undefined;
+    if (differs(now, known)) desk.tell({ k: "company", mate: now });
   }
-  private reportCompany() {
-    const { desk, show: { me, mate } } = this, { room } = desk.ux;
-    if (!room) return;
-    // The partner is noticed in the game itself, as the room says no word of it.
-    const there = !mate || !isHere(mate.f) ? "none" : isAttending(mate.f) ? "here" : "away";
-    const ready = !!me && Ready.has(me), theirReady = !!mate && Ready.has(mate.f);
-    if (there !== (room.mate === "left" ? "none" : room.mate) || ready !== room.mine || theirReady !== room.theirs) desk.tell({ k: "company", mate: there, mine: ready, theirs: theirReady });
+  // The partner is noticed in the game itself, as the room says no word of it.
+  private company(): Company {
+    const { me, mate } = this.show, mine = !!me && Ready.has(me);
+    if (!mate || !isHere(mate.f)) return { is: "nobody" };
+    return isAttending(mate.f) ? { is: "here", mine, theirs: Ready.has(mate.f) } : { is: "away", mine };
   }
 
   // The best game to go on from without anyone's help. What is in memory is
