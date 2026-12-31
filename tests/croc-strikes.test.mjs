@@ -112,10 +112,9 @@ test("what the crocodile does near its prey can hit it", async () => {
   const { pickFight } = await r.load("/src/rules/waves.ts");
   const game = new r.Game().enter(), count = { bites: 0, hits: 0 }, before = new Map();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true } });
+  r.layRun({ seed: 5, players: 1, fixture: "answers" });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   pickFight("crocodile", 1);
-  r.Study.still[r.arena] = 0;
   for (let k = 0; k < 80 * 60; k++) {
     game.enter();
     r.Health.left[r.fighterAt(0)] = 100;
@@ -133,14 +132,23 @@ test("large crocodiles come one at a time", async () => {
   const { pickFight } = await r.load("/src/rules/waves.ts"), { waveSpawnSlot } = await r.load("/src/bestiary.ts");
   const game = new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true } });
+  r.layRun({ seed: 5, players: 1, fixture: "answers" });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
-  const crocs = () => { game.enter(); return r.living.enemies.list().filter(e => r.Enemy.form[e] === crocForm).length; };
-  for (const [foe, all] of [["crocodile", 1], [undefined, 5], ["wolf", 3]]) {
-    pickFight(foe, 3);
-    assert.equal(r.living.enemies.count, all);
-    assert.equal(crocs(), foe === "wolf" ? 0 : 1);
+  pickFight(undefined, 9);
+  let most = 0, came = 0, there = new Set();
+  for (let k = 0; k < 90 * 60; k++) {
+    game.enter();
+    r.Health.left[r.fighterAt(0)] = 100;
+    r.advance([{ ...r.idle(), acts: [] }]);
+    const crocs = r.living.enemies.list().filter(e => r.Enemy.form[e] === crocForm);
+    most = Math.max(most, crocs.length);
+    came += crocs.filter(e => !there.has(e)).length;
+    there = new Set(crocs);
+    // Clear the field now and then, so that others follow.
+    if (k % 600 === 599) for (const e of r.living.enemies.list()) r.destroy(e);
   }
+  assert.equal(most, 1);
+  assert.ok(came > 1, "another one follows");
   // Nor does a wave send a second one while the first is there.
   assert.equal(waveSpawnSlot([crocForm, 0], new Set(["chimera"]), [crocForm], () => 0), 1);
 });

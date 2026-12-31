@@ -46,8 +46,9 @@ export const reminders = {
   down: line("Hold on! If they reach you, I can wake you.", "alert"),
   wakingYou: line("Hold on… you’re waking.", "hushed"),
   offline: line("We’ve lost the connection! I’m calling out to them.", "alert"),
-  partnerAway: line("Their connection dropped. Let’s hold out until they’re back.", "alert"),
-  standstill: line("We can’t go on without them. Let’s wait for their connection."),
+  // Their line dropped, or they stepped out. She can't tell which.
+  partnerAway: line("They’ve gone quiet. Let’s hold out until they’re back.", "alert"),
+  standstill: line("We can’t go on without them. Let’s wait until they’re back."),
   nextWave: line("The fight has already begun. You’ll join it with the next wave."),
   partnerChoosing: line("They’re still choosing a gift."),
 };

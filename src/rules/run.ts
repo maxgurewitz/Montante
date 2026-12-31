@@ -7,9 +7,9 @@ import { beginReward, grant } from "./gifts";
 import { see, type View, viewFrom } from "./input";
 import { giveLuck } from "./luck";
 import { isAttending, stand, walkIn } from "./presence";
-import { arena, AsksAgain, Away, Belongings, BossStory, Clock, Companion, fighterAt, type GiftId, Health, OwedGift, Position,
-  Run, Runner, type Seat, seatOf, SpawnBag, Study, Wave } from "./schema";
-import { setTime } from "./time";
+import { arena, AsksAgain, Away, Belongings, BossStory, Clock, Companion, Entering, fighterAt, type GiftId, Health, OwedGift, Position,
+  Ready, Run, Runner, type Seat, seatOf, SpawnBag, Study, Wave } from "./schema";
+import { now, setTime } from "./time";
 import { nextWave } from "./waves";
 
 // Everything a new run needs to know. The same plan always makes the same game.
@@ -21,14 +21,15 @@ export interface Plan {
   fixture?: FixtureId;
   gifts?: readonly GiftId[];
   // What a check may change about its fixture.
-  study?: Partial<{ aimLead: number; smallBlast: boolean; wheel: boolean; rearStep: boolean; answers: boolean; straight: boolean; alone: boolean; still: boolean; handling: boolean; foe: Foe; foeCount: number; gift: GiftId }>;
+  study?: Partial<{ aimLead: number; smallBlast: boolean; wheel: boolean; rearStep: boolean; answers: boolean; straight: boolean; alone: boolean; handling: boolean; foe: Foe; foeCount: number; gift: GiftId }>;
   // The last fighter's sword is still where it fell.
   landing?: Landing;
   // Whoever is there from the start stands where the player already sees them.
   view?: View;
 }
 
-// Set the stage in an empty game. The run itself starts with a "begin".
+// Set the stage in an empty game. A run for one starts with a "begin", and a run
+// for two once both are ready.
 export function layRun({ seed, players, companion, fixture, gifts, study, landing, view }: Plan) {
   const scene = fixtureOf(fixture);
   setTime(0);
@@ -57,6 +58,14 @@ export function enlist(companion = false) {
   Run.players[arena] = 2;
   if (companion) Companion.add(f);
   walkIn(f, fighterAt(0));
+  if (Run.stage.of(arena) !== "waiting") return;
+  Entering.add(f, { since: now });
+  // Whoever asked for the companion wants to set off with it.
+  if (companion) for (const each of [fighterAt(0), f]) Ready.ensure(each);
+}
+function settleIn() {
+  Run.stage.set(arena, "playing");
+  for (const f of [0, 1].map(fighterAt as (seat: number) => Entity)) { Entering.remove(f); Ready.remove(f); }
 }
 
 export function join() {
@@ -67,7 +76,7 @@ export function join() {
 export function begin() {
   const scene = fixtureOf(Study.fixture.of(arena));
   if (Run.stage.of(arena) !== "waiting") return;
-  Run.stage.set(arena, "playing");
+  settleIn();
   if (!scene.campaign && !scene.offer) return;
   Wave.opening[arena] = 1;
   for (const f of everyFighter()) {
@@ -113,7 +122,7 @@ export function takeCheckpoint(stage: Checkpoint["stage"]): Checkpoint {
 }
 // Pick up a run where it was last saved, on a stage laid from the same seed.
 export function resume(save: Checkpoint) {
-  Run.stage.set(arena, "playing");
+  settleIn();
   Run.kills[arena] = save.kills;
   Run.played[arena] = save.played ?? 0;
   BossStory.last.set(arena, save.lastBoss);

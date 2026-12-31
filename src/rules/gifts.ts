@@ -5,7 +5,6 @@ import { pointStandZ } from "../greatsword";
 import { advanceLift, claimGift, collaring, drawGifts, fittingTimes, type GiftId, giftMark, giftStand, holdingOpeningShot, layGifts,
   liftFinished, liftOpening, liftRadius, liftSelectable, offerOf, openingDistance } from "../keeperVisit";
 import { sprintSpeed } from "../motion";
-import { Navigation } from "../navigation";
 import { groundY } from "../world";
 import type { Entity } from "./ecs";
 import { fx } from "./effects";
@@ -13,10 +12,11 @@ import { everyFighter, healthOf, isHere, isStanding, liftOf, mateOf, maxHealth, 
 import { face, heading, turnTo } from "./footing";
 import { callHound, collarSpot, fetchHound, houndWaits } from "./hounds";
 import { cameraOf, inputOf, viewOf } from "./input";
-import { type Country, land } from "./land";
+import { land } from "./land";
 import { giveLuck, roll } from "./luck";
 import { arena, Belongings, BombBelt, Downed, DrawnBlood, Facing, fighterAt, GiftWalk, Gloves, Health, Lift, lifts, openLifts,
-  Position, Rage, Refill, Run, Runner, Scarred, scarred, type Seat, seatOf, Study, Wave } from "./schema";
+  Position, Rage, Refill, Run, Runner, type Seat, seatOf, Study, Wave } from "./schema";
+import { routeTo } from "./routes";
 import { now } from "./time";
 import { fixture } from "./waves";
 import { wood } from "./wood";
@@ -173,24 +173,9 @@ export function cancelPickup(f: Entity) {
   if (!claimed) fx.giftDropped(f, gift);
 }
 
-// Around the open shaft and between the trees. A route is only kept to save
-// time: the same clearing and the same goal always give the same one.
-const routes: { key: string; country: Country; way: Navigation }[] = [];
 const opening = new Vector3();
-function wayTo(f: Entity, goal: Vector3) {
-  const country = land();
-  liftOpening(Lift, liftOf(f), opening);
-  let key = [opening.x, opening.z, goal.x, goal.z].join();
-  for (const e of scarred) if (Scarred.felled.on[e]) key += `;${Scarred.column[e]},${Scarred.row[e]}`;
-  let route = routes.find(known => known.key === key && known.country === country);
-  if (!route) {
-    const { x: hx, z: hz } = opening;
-    const way = new Navigation((x, z, r) => Math.hypot(x - hx, z - hz) > 1.16 + r && wood.open(x, z, r), .47);
-    routes.unshift(route = { key, country, way });
-    if (routes.length > 8) routes.pop();
-  }
-  return route.way.direction(Position.x[f], Position.z[f], goal.x, goal.z);
-}
+// Around the open shaft and between the trees.
+const wayTo = (f: Entity, goal: Vector3) => routeTo(Position.at(f), goal, liftOpening(Lift, liftOf(f), opening));
 
 const beside = new Vector3();
 // Walks the fighter up to the cloth and puts the gift on them. The screen poses

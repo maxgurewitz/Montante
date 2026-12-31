@@ -88,6 +88,8 @@ export const Run = component("Run", group({
   // pick it up. The land leaves that path open.
   landing: optional({ x: num(), z: num(), standX: num(), standZ: num(), yaw: num() }),
   stage: name("waiting", "playing", "falling"),
+  // Both are ready, and have been for this many seconds.
+  closing: num(),
   // Ticks of play so far. Of two copies of a run, the one that is further
   // along is the one to go on from.
   played: int(),
@@ -124,8 +126,6 @@ export const Study = component("Study", group({
   straight: flag(true),
   // Whom to fight and how many of them, where that can be picked.
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
-  // In the study of the hair they stand and are looked at.
-  still: flag(true),
   // The pistol is handled in a new way: bigger poses, no swing at the empty air,
   // and a sign of what broke off the draw.
   handling: flag(),
@@ -241,6 +241,10 @@ export const Fallen = component("Fallen", group({ at: num() }), fighters);
 // The player's line dropped. After a minute the fighter is gone until the next wave.
 export const Away = component("Away", group({ since: num() }), fighters);
 export const Gone = component("Gone", group({ since: num(), returning: flag() }), fighters);
+// Before a run for two: on the way to their place in the clearing, and ready to
+// set off (see gathering.ts).
+export const Entering = component("Entering", group({ since: num() }), fighters);
+export const Ready = component("Ready", group({}), fighters);
 // The run is lost, and their player has asked for another one, on this ground.
 export const AsksAgain = component("AsksAgain", group({ seed: int() }), fighters);
 

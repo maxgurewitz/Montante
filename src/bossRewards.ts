@@ -202,6 +202,8 @@ export class BossRewards {
   get light(){return this.lamp.light;}
   get groundFocus(){return this.afterBoss ? 1-ease(this.age,0,1.9) : 0;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/clothWidth+.5 : 0;}
+  // What the partner takes a gift from, and the gifts.
+  get offering():T.Object3D[]{return [this.cloth,this.roll,...[...this.inventory.values()].flatMap(({slot})=>[slot.model,slot.shadow])];}
   // Nobody has chosen for a while, so the fairy says what to do.
   get fairySpeaking(){return this.selectable && this.age<this.reminderUntil;}
   get choices(){return this.slots.map(slot=>rewards[giftIds.indexOf(slot.id)]);}
