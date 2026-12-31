@@ -21,7 +21,7 @@ function facings(points: readonly T.Vector3[], out: number[]) {
 }
 // How far the cape is lifted up instead of straight back, and how much farther
 // than usual it may stray from its place while an arm holds it off.
-const tilted = new T.Matrix4().makeRotationX(-.8), slack = .2;
+const tilt = .8, slack = .2;
 const normal = new T.Vector3(), edge = new T.Vector3();
 
 // How the riding cape hangs. It is sewn to the collar along its top row, rests
@@ -134,7 +134,10 @@ export class CapeHang implements Drape {
     this.hip.getWorldPosition(waist);
     this.head.getWorldPosition(neck);
     if (this.reaching) {
-      this.back.copy(node.matrixWorld).multiply(tilted);
+      // However far he bends over, up is up.
+      const behind = this.away.set(0, 0, 1).transformDirection(node.matrixWorld).setY(0).normalize(), across = this.line.set(behind.z, 0, -behind.x);
+      const lift = this.touched.copy(behind).multiplyScalar(Math.cos(tilt)).setY(Math.sin(tilt));
+      this.back.makeBasis(across, scratch.crossVectors(lift, across), lift).setPosition(this.anchor);
       this.above.copy(this.back).invert();
       [shoulder, elbow, wrist].forEach((joint, i) => this.inside[i].copy(joint).applyMatrix4(this.above));
     }
@@ -167,7 +170,8 @@ export class CapeHang implements Drape {
           const p = pos[i], lower = Math.floor(i / columns) / (rows - 1), column = i % columns;
           const touched = this.touched.copy(p);
           // However wildly it is flung, the hem never comes over the shoulder.
-          const ceiling = neck.y - .06 - lerp(.30, .12, slipstream) * lower;
+          // Unless he bends down in front of it, to reach back.
+          const ceiling = neck.y - .06 - lerp(.30, .12, slipstream) * lower + (this.reaching ? .25 : 0);
           if (p.y > ceiling) p.y = ceiling;
           this.clear(p, waist, neck, .20, .20);
           if (!this.reaching) {
