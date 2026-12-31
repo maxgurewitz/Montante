@@ -26,8 +26,6 @@ export const winter = {
   // above zero when winter comes, below when it goes.
   // Zero while nothing changes.
   turn: { value: new Vector4() },
-  // One where the oaks have the new crowns, which take their time to fall.
-  leafy: { value: 0 },
   // How deep the untrodden snow is laid here. Snow tells it.
   laid: undefined as ((x: number, z: number) => number) | undefined,
 };
