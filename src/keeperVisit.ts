@@ -101,8 +101,6 @@ export function claimGift(lift: KeeperVisit, e: number, gift: GiftId) {
   lift.retreat[e] = 0;
   return true;
 }
-// Somebody has waited long enough. The keeper packs up without a choice.
-export function withdrawLift(lift: KeeperVisit, e: number) { if (liftSelectable(lift, e)) lift.retreat[e] = 0; }
 
 // From the keeper's own frame, whose cloth lies towards +Z, to the field.
 export function liftLocal(lift: KeeperVisit, e: number, x: number, y: number, z: number, out = new Vector3()) {

@@ -15,12 +15,9 @@ import { beginReward, sharingGifts, startRefill } from "./gifts";
 import { dismissGrizzly, grizzlyEntryDistance, grizzlyLives, raiseGrizzly } from "./grizzly";
 import { inputOf } from "./input";
 import { giveLuck } from "./luck";
-import { liftSelectable, withdrawLift } from "../keeperVisit";
-import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterAt, flying, GiftWalk, Gone, grizzly, GrizzlyDying, Health,
-  Knocked, Lift, living, OwedGift, Position, Refill, Run, SpawnBag, Study, Wave } from "./schema";
+import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterAt, flying, Gone, grizzly, GrizzlyDying, Health,
+  Knocked, living, OwedGift, Position, Refill, Run, SpawnBag, Study, Wave } from "./schema";
 import { welcomeBack } from "./presence";
-import { now } from "./time";
-import { missing } from "./columns";
 import { destroy, type Entity } from "./ecs";
 import { chimeraSize } from "../chimeraRig";
 
@@ -162,12 +159,11 @@ export function advanceWave(dt: number) {
     if (!Wave.packLead[arena]) fx.wave(Wave.number[arena]);
     return;
   }
+  // The keeper waits for as long as somebody needs to choose.
   if (sharingGifts()) {
-    hurryGifts(dt);
     Wave.intermission[arena] = 0;
     return;
   }
-  Wave.hurryAt[arena] = NaN;
   if (Wave.opening[arena]) {
     if (everyFighter().some(f => OwedGift.has(f))) return;
     // The keeper has left the clearing. The first pack closes in.
@@ -198,25 +194,6 @@ export function advanceWave(dt: number) {
   // On one machine the music may finish its bar first.
   const { score } = inputOf(0);
   if (!score?.hold) nextWave(false, score?.lead ?? 0);
-}
-
-// Once one fighter has chosen, the other has half a minute before the keeper
-// packs up without them.
-const choiceSeconds = 30;
-function hurryGifts(dt: number) {
-  const pair = everyFighter();
-  // Someone who just lost their connection still gets to choose.
-  if (pair.some(f => Away.has(f))) {
-    if (!missing(Wave.hurryAt[arena])) Wave.hurryAt[arena] += dt;
-    return;
-  }
-  const waiting = (f: Entity) => Lift.has(liftOf(f)) && liftSelectable(Lift, liftOf(f)) && !GiftWalk.has(f);
-  const settled = (f: Entity) => !OwedGift.has(f) && !Downed.has(f) && (!Lift.has(liftOf(f)) || !!Lift.claimed.of(liftOf(f)));
-  if (pair.length < 2 || !pair.some((f, i) => waiting(f) && settled(pair[1 - i]))) { Wave.hurryAt[arena] = NaN; return; }
-  if (missing(Wave.hurryAt[arena])) Wave.hurryAt[arena] = now + choiceSeconds;
-  if (now < Wave.hurryAt[arena]) return;
-  Wave.hurryAt[arena] = NaN;
-  for (const f of pair) if (!GiftWalk.has(f) && Lift.has(liftOf(f))) withdrawLift(Lift, liftOf(f));
 }
 
 // A gift that was owed while its fighter was on the ground, or out of the game.

@@ -21,7 +21,7 @@ column in a component. Any other table is filled and read within one tick.
 Health.left[e] -= damage             // a number
 Runner.brushing[f] = 1               // yes is 1, no is 0
 Lunging.kind.of(e) === "lash"        // one of a few names, kept as a number
-Wave.hurryAt[arena] = NaN            // a measurement that may be missing
+Reeling.interruptedSpit[e] = NaN     // a measurement that may be missing
 Position.x[e] += Velocity.x[e] * dt  // a vector is three columns
 Position.at(e).distanceTo(there)     // the same cells, seen as a three.js vector
 Legs.planted.at(chimera * 4 + leg)   // four of them for each entity

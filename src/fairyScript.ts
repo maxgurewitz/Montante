@@ -41,7 +41,6 @@ export const reminders = {
   partnerAway: line("Their connection dropped. Let’s hold out until they’re back.", "alert"),
   standstill: line("We can’t go on without them. Let’s wait for their connection."),
   nextWave: line("The fight has already begun. You’ll join it with the next wave."),
-  partnerChose: line("They’ve chosen. The keeper won’t wait much longer!", "invite"),
   partnerChoosing: line("They’re still choosing a gift."),
 };
 

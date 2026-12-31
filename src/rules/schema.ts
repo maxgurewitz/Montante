@@ -99,8 +99,6 @@ export const Wave = component("Wave", group({
   number: int(), size: tiny(), queued: tiny(), spawnDelay: num(), packLead: num(), intermission: num(),
   // The keeper is still in the clearing, before the run's first pack.
   opening: flag(),
-  // When a fighter who still hasn't chosen a gift loses the chance.
-  hurryAt: maybe(),
   ranksHoldUntil: num(),
 }), arenas);
 

@@ -13,13 +13,11 @@ import { cyclopsLives } from "../rules/cyclops";
 import { centipedeLives } from "../rules/centipede";
 import { chimeraLives } from "../rules/chimera";
 import { grizzlyLives } from "../rules/grizzly";
-import { missing } from "../rules/columns";
 import type { Entity } from "../rules/ecs";
 import { isHere, liftOf } from "../rules/fighter";
 import { reviveReach } from "../rules/harm";
 import { held } from "../rules/presence";
 import { arena, Away, BossStory, Downed, GiftWalk, Knocked, Leaping, Lift, Position, Run, Runner, Staggered, Wave } from "../rules/schema";
-import { now } from "../rules/time";
 import { fixture } from "../rules/waves";
 import { isBossWave } from "../waves";
 import type { FighterView } from "./fighterView";
@@ -29,8 +27,6 @@ import type { Stage } from "./stage";
 const el = (id: string) => document.getElementById(id)!, game = el("game");
 const touch = () => game.dataset.controls === "touch";
 const heads = ["Lion", "Ram", "Serpent"] as const;
-// The keeper packs up this many seconds after she first mentions the time.
-const hurrySeconds = 25;
 
 // How things stand between this player and the room.
 export interface Company {
@@ -133,9 +129,9 @@ export class Guide {
     if (Away.has(mate)) return reminders.partnerAway;
     if (Downed.has(mate)) return Downed.revival[mate] > .02 || Position.at(me).distanceTo(Position.at(mate)) < reviveReach
       ? reminders.wakingThem : reminders.partnerDown;
-    const hurryAt = Wave.hurryAt[arena], visit = liftOf(me);
-    if (missing(hurryAt) || hurryAt - now > hurrySeconds) return;
-    return Lift.has(visit) && liftSelectable(Lift, visit) && !GiftWalk.has(me) ? reminders.partnerChose : reminders.partnerChoosing;
+    // This one's keeper has packed up and gone, and the other's still waits.
+    const theirs = liftOf(mate);
+    if (!Lift.has(liftOf(me)) && Lift.has(theirs) && liftSelectable(Lift, theirs) && !GiftWalk.has(mate)) return reminders.partnerChoosing;
   }
 
   draw(me: Entity, view: FighterView, mate: { f: Entity; view: FighterView } | undefined, company: Company, lift: LiftView, stage: Stage, dt: number, giant?: Giant) {
