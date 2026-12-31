@@ -394,3 +394,14 @@ test("another fight can be picked at any time, and starts at once", () => {
     assert.ok(packed().length === 9 && new Set(packed()).size > 2, `a mix after ${before}: ${packed()}`);
   }
 });
+
+test("the driving cut comes down to the smallest of them, with or without a grafted point", () => {
+  const monkey = 5;
+  for (const [gifts, distances] of [[undefined, [3.7, 4.1, 4.5]], [["grafted-point"], [4.7, 5.1, 5.5]]])
+    for (const distance of distances) for (const lead of [0, 1]) for (const form of [monkey, small, tall]) {
+      // Somebody beside them, so that it is no case for a straight strike.
+      const { passes, ticks } = play({ gifts, form, lead, crowd: [[.9, .3]], strikes: 1, still: true, distance: () => distance });
+      assert.ok(["risingDrive", "fallingDrive"].includes(passes[0].attack), `${passes[0].attack} at ${distance} m`);
+      assert.ok(ticks.some(t => t.struck), `form ${form} at ${distance} m`);
+    }
+});
