@@ -13,6 +13,8 @@ const none = (g: Growth | undefined, least = .02) => g && g.many > least ? g : u
 const sand = [0x6a5236, 0x846a46, 0x9c8258, 0xb3996c], spot = [0x140e0b, 0x1f1610, 0x2c1f16], crest = [0x2c1c11, 0x4a2f1b, 0x644326, 0x86623a];
 const black = [0x0d0d10, 0x17171b, 0x232328, 0x35353a, 0x55545a];
 const ash = [0x363231, 0x4b4643, 0x625b55, 0x7d746a, 0x988d7f], pale = [0x5a5049, 0x756a5f, 0x938677, 0xaa9d8c], wool = [0x4a4037, 0x63574a, 0x80725f, 0x9d8e78, 0xb5a78f];
+// Brown hairs and black ones beside one another, and those of a beard among them.
+const brindle = [0x15110f, 0x543b2a, 0x1c1613, 0x66492f, 0x241a15, 0x463022, 0x191412, 0x73563c], soot = [0x100d0d, 0x36271d, 0x17120f, 0x4a3526, 0x120f0e, 0x211915];
 const grey = [0x564635, 0x77634b, 0x98866b, 0xbcab8e], dirt = [0x352b24, 0x54473b, 0x776a5b, 0x9a8d7d];
 const rust = [0x381d10, 0x4b2a18, 0x5f3a23, 0x755034], white = [0x9c9280, 0xb3aa98, 0xc8bfae], olive = [0x3e382a, 0x57503d, 0x726950, 0x8a8068], cream = [0x8a7760, 0xa69279, 0xbfac92], tawny = [0x46321e, 0x5f492e, 0x7a6344, 0x92805f];
 
@@ -89,14 +91,14 @@ export const folkCoats: Record<number, Coat> = {
   // The ram: matted wool from the nape to the knees, worn away over the ribs and
   // the belly, a close-haired face and a long beard.
   [ramFolk]: {
-    dyes: wool,
+    dyes: brindle,
     hairs: { head: 9000, jaw: 1100, spine: 9400, hip: 3700, tail: 600, arm: 2600, forearm: 1800, thigh: 3800, shin: 1300, foot: 300 },
     grow({ kind }, p, n) {
       const out = .35 * sign(p.x), hang = { lift: .4, droop: 1.3, clump: .85, wide: 1.25 }, fleece = { lift: .6, droop: .7, clump: .9, wide: 1.35 }, down = { lift: .2, droop: .2, clump: .3, wide: 1.4 };
       if (kind === "tail") return { many: 1, lie: [0, -.5, 1], long: .13, ...hang };
       if (kind === "jaw") {
         const chin = smooth(-p.z, .15, .20) * smooth(-n.y + .4 * abs(n.x), .1, .6);
-        return chin > .4 ? { many: 1, lie: [0, -1, .30], long: .32, ...hang, lift: .05, droop: 3, clump: 1, dye: grey } : none({ many: smooth(-n.y + abs(n.x), .1, .5), lie: [.3 * out, -1, .8], long: .03, ...down, dye: grey });
+        return chin > .4 ? { many: 1, lie: [0, -1, .30], long: .32, ...hang, lift: .05, droop: 3, clump: 1, dye: soot } : none({ many: smooth(-n.y + abs(n.x), .1, .5), lie: [.3 * out, -1, .8], long: .03, ...down, dye: soot });
       }
       if (kind === "head") {
         const k = headSize(ramFolk), x = p.x / k, y = p.y / k, z = p.z / k, ax = abs(x);
@@ -110,11 +112,11 @@ export const folkCoats: Record<number, Coat> = {
         if (back > .4) return { many: 1, lie: [.8 * out, -1, .5], long: .13, ...fleece };
         if (poll > .4) return { many: 1, lie: [.6 * out, -.3, -1], long: .08, ...fleece };
         const cheek = smooth(z, -.12, -.04) * (1 - smooth(y, .19, .24));
-        return { many: 1, lie: [.7 * out, -.6, 1], long: .026 + .06 * cheek, ...(cheek > .4 ? hang : down), dye: ax < .032 && z < -.12 ? dirt : wool };
+        return { many: 1, lie: [.7 * out, -.6, 1], long: .026 + .06 * cheek, ...(cheek > .4 ? hang : down), dye: cheek > .2 || ax < .032 && z < -.12 ? brindle : wool };
       }
       if (kind === "spine") {
         const cape = smooth(p.y, .55, .85), front = smooth(-n.z, -.1, .5), throat = front * smooth(p.y, .86, .98), bald = front * (1 - throat), side = (1 - cape) * smooth(abs(n.x), .5, .9);
-        return none({ many: 1 - .90 * bald - .45 * side * (1 - bald), lie: [.8 * out, -1, .15], long: bald > .5 ? .035 : .085 + .07 * max(cape, throat), ...(bald > .5 ? down : fleece), dye: throat > .4 ? grey : undefined });
+        return none({ many: 1 - .90 * bald - .45 * side * (1 - bald), lie: [.8 * out, -1, .15], long: bald > .5 ? .035 : .085 + .07 * max(cape, throat), ...(bald > .5 ? down : fleece), dye: throat > .4 ? soot : undefined });
       }
       if (kind === "hip") return none({ many: 1 - .8 * smooth(p.y, .12, .21) * smooth(-n.z, 0, .5), lie: [.3 * out, -1, .1], long: .095, ...hang, lift: .4 });
       if (kind === "thigh") return none({ many: 1, lie: [.15 * out, -1, .1], long: .066 + .035 * smooth(-p.y, .42, .62), ...hang, lift: .35 });
