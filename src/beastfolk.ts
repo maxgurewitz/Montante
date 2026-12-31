@@ -89,6 +89,24 @@ export const folkPupil: Record<number, number> = { [apeFolk]: 0, [ramFolk]: 1, [
 const anguish = (y: number, front: number) => (x: number, py: number, z: number) => step(-z, front - .10, front - .05) * bump(abs(x), .075) * (
   .0036 * bump(py - y - .045, .032) * cos((py - .55 * max(0, .05 - abs(x))) * 260) - .0050 * bump(abs(x) - .011, .0045) * bump(py - y - .010, .022));
 
+// The one place where the person's own skin shows is around the eyes: a bare ring
+// of it, whole at the lids and lost in the hide at an uneven edge. From 0 to 1.
+export function ringOf(form: number, x: number, y: number, z: number) {
+  const { place: [cx, cy, cz], normal: [nx, ny, nz], radius: r } = folkOrbit[form], a = abs(x) - cx, b = y - cy, c = z - cz, n = Math.hypot(nx, ny, nz), deep = (a * nx + b * ny + c * nz) / n;
+  if (deep < -1.3 * r || abs(a) > 4 * r || abs(b) > 4 * r) return 0;
+  const away = Math.sqrt(max(0, a * a + b * b * 1.25 + c * c - deep * deep)) / r;
+  return (1 - step(away + .5 * (cloudy(x * 55, y * 55, z * 55 + form) - .5), 2.05, 2.5)) * step(deep / r, -1.3, -.8);
+}
+function humanSkin(out: Color, form: number, p: Vector3) {
+  const ring = ringOf(form, p.x, p.y, p.z);
+  if (!ring) return;
+  const { place: [cx, cy], radius: r } = folkOrbit[form], down = (p.y - cy) / r, across = (abs(p.x) - cx) / r;
+  ink(out, 0xd2a27e, .97 * ring);
+  // Blood under it, a tired shadow below the eye, and red along the lids.
+  ink(out, 0xb98062, ring * .25 * step(cloudy(p.x * 40, p.y * 40, p.z * 40), .45, .8));
+  ink(out, 0x94605a, ring * .42 * bump(down + 1.35, .40) * bump(across, 1.3)); ink(out, 0xa04c40, ring * .34 * bump(Math.hypot(across, down * 1.5) - 1, .22));
+}
+
 // ---- Heads
 // A neck as deep as the skull is high: it starts at the crown and goes straight
 // over into the hump between the shoulders.
@@ -98,6 +116,8 @@ const nape = (clay: Clay, k: number, y = 0, z = 0, long = 1) => clay
   .add(muscle([[.095 * k, .215 + y, z], [.128 * k, .060, .085 + z], [.120 * k, .06 - .20 * long, .085 + .045 * long + z]], [.034 * k, .046 * k, .040 * k]), .03);
 const along: Record<number, V3> = { [hyenaFolk]: [0, -.6, .8], [wolfFolk]: [0, -.6, .8], [ramFolk]: [0, -.75, .66], [apeFolk]: [0, -.75, .66] };
 interface Head {
+  // Whose it is, if a person's skin shows around its eyes.
+  form?: number;
   // How far behind the lips the tongue ends.
   tongue?: number;
   // The head with its mouth shut.
@@ -188,9 +208,11 @@ function wolfHead(): Head {
     tint(p, n, _shade, out) {
       const { x, y, z } = p, ax = abs(x);
       hide(out, s.base, s.blood, s.stain, p, .2);
-      ink(out, 0x171416, .45 * (1 - step(-z, .36, .40)) * step(-z, .16, .24) * bump(ax, .07) * step(y, .15, .20)); 
+      // The face is a lighter grey than the rest of him, lightest on the cheeks.
+      const face = step(-z, .04, .13) * (1 - step(y, .31, .37)); ink(out, 0x74716f, .62 * face); ink(out, 0x8d8a87, .40 * face * bump(ax - .070, .045) * (1 - step(y, .21, .25)));
+      ink(out, 0x2a2829, .50 * (1 - step(-z, .36, .40)) * step(-z, .16, .24) * bump(ax, .034) * step(y, .15, .20));
       ink(out, 0x7a6054, .60 * (1 - step(Math.hypot((ax - .061) / .050, (y - .246) / .040), .55, 1.1)) * step(-z, .11, .15)); ink(out, 0x4a2a2c, .60 * bump(ax - .062, .036) * bump(y - .228, .018) * step(-z, .12, .15)); ink(out, 0x17110f, .85 * bump(y - (.298 - .20 * ax), .010) * step(-z, .11, .13) * step(ax, .012, .022) * (1 - step(ax, .092, .108)));
-      ink(out, 0x5a433c, .85 * step(-z, .365, .415) * step(y, .148, .162)); nostrils(out, ax, y, z, .192, -.424, 1.32); ink(out, 0x3a2e2e, .7 * step(y, .36, .40) * step(-n.z, .2, .7));
+      ink(out, 0x352c2b, .85 * step(-z, .365, .415) * step(y, .148, .162)); nostrils(out, ax, y, z, .192, -.424, 1.32); ink(out, 0x3a2e2e, .7 * step(y, .36, .40) * step(-n.z, .2, .7));
       ink(out, 0x141112, .8 * step(-z, .30, .32) * (1 - step(-z, .38, .39)) * step(ax, .02, .03) * step(cos(z * 420) * cos(y * 420), .45, .75) * step(y, .11, .125));
       // The scar across one eye.
       ink(out, 0xb08078, .9 * bump(x - (.058 + .12 * (y - .25)), .0055) * step(y, .15, .18) * (1 - step(y, .36, .38)) * step(-z, .08, .1));
@@ -287,7 +309,7 @@ function apeHead(): Head {
 }
 const heads: Record<number, () => Head> = { [hyenaFolk]: hyenaHead, [wolfFolk]: wolfHead, [ramFolk]: ramHead, [apeFolk]: apeHead };
 const built = new Map<number, Head>();
-const headOf = (form: number) => { let h = built.get(form); if (!h) { built.set(form, h = heads[form]()); socketEyes(h.clay, folkOrbit[form]); } return h; };
+const headOf = (form: number) => { let h = built.get(form); if (!h) { built.set(form, h = heads[form]()); h.form = form; socketEyes(h.clay, folkOrbit[form]); } return h; };
 
 export function teethOf(h: Pick<Head, "clay" | "mouth" | "gap" | "teeth">, lower: boolean): Splat[] {
   const { clay, mouth, gap, teeth } = h, row = new Clay(), sign = lower ? 1 : -1;
@@ -350,6 +372,7 @@ export function mouthParts(h: Head, lower: boolean, lip: number, tongue: number)
     const inside = clay.uncut(p.x, p.y, p.z) < -.0035, line = mouth(p.x, p.z), off = lower ? line - gap(p.x, p.z) * .5 - p.y : p.y - line - gap(p.x, p.z) * .5;
     if (inside) { out.set(shadeOf(0x4a1a1c)); ink(out, 0x5e302e, .8 * (1 - step(-clay.uncut(p.x, p.y, p.z), .004, .026))); return; }
     tint(p, n, shade, out);
+    if (!lower && h.form !== undefined) humanSkin(out, h.form, p);
     if (p.z < back - .02) ink(out, lip, .8 * (1 - step(off, .002, .011)));
   } });
   if (!lower) return skin;
@@ -686,7 +709,7 @@ function tail(form: number, index: number) {
 }
 export const tailLink = (form: number): [number, number, number] => form === apeFolk ? [0, -.018, .185] : form === ramFolk ? [0, -.012, .085] : form === wolfFolk ? [0, -.030, .165] : [0, -.022, .140];
 
-const sizes: Record<number, number> = { [apeFolk]: 1.27, [hyenaFolk]: 1.12, [wolfFolk]: 1.08, [ramFolk]: 1.12 };
+const sizes: Record<number, number> = { [apeFolk]: 1.27, [hyenaFolk]: 1.29, [wolfFolk]: 1.08, [ramFolk]: 1.12 };
 export const headSize = (form: number) => sizes[form] ?? 1;
 const grown = (splats: Splat[], k: number) => { for (const s of splats) { s.p = [s.p[0] * k, s.p[1] * k, s.p[2] * k]; s.s = [s.s[0] * k, s.s[1] * k, s.s[2] * k]; } return splats; };
 export function gazeOf(form: number): Gaze { const { place, radius, ...rest } = folkOrbit[form], k = headSize(form); return { ...rest, place: place.map(v => v * k), radius: radius * k }; }

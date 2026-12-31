@@ -1,5 +1,5 @@
 import type { Vector3 } from "three";
-import { apeFolk, folkBuild, headSize, hyenaFolk, ramFolk, spotted, wolfFolk } from "./beastfolk";
+import { apeFolk, folkBuild, headSize, hyenaFolk, ramFolk, ringOf, spotted, wolfFolk } from "./beastfolk";
 import type { Coat, Growth } from "./beastHair";
 import { crocForm } from "./bestiary";
 import { step as smooth } from "./carve";
@@ -27,6 +27,7 @@ export const folkCoats: Record<number, Coat> = {
       if (kind === "tail") return last ? { many: 1, lie: [0, -.4, 1], long: .19, lift: .5, droop: .8, clump: .6, dye: spot } : { many: 1, lie: [0, -.2, 1], long: .075, ...shag };
       if (kind === "head") {
         const k = headSize(hyenaFolk), x = p.x / k, y = p.y / k, z = p.z / k, ax = abs(x), up = bell(x, .045) * smooth(z, -.15, -.11) * smooth(n.y + n.z, .3, .7);
+        if (ringOf(hyenaFolk, x, y, z) > .3) return undefined;
         // Down on the back of the ears, and a pale fringe along their edge.
         if (y > .425 || ax > .125 && y > .31) return none({ many: n.z > -.2 ? 1 : .35 * (1 - bell(ax - .155, .022)), lie: [out, 1, .3], long: n.z > -.2 ? .028 : .035, lift: .3, droop: .1, dye: n.z > -.2 ? undefined : cream });
         // The muzzle is bare, and so are the lids.
@@ -61,6 +62,7 @@ export const folkCoats: Record<number, Coat> = {
       if (kind === "tail") return { many: 1, lie: [.6 * out, .05, 1], long: [.13, .19, .22, .21, .17][index], lift: .75, droop: .35, clump: .5, wide: 1.2, dye: n.y > .1 || index === 4 ? black : ash };
       if (kind === "head") {
         const k = headSize(wolfFolk), x = p.x / k, y = p.y / k, z = p.z / k, ax = abs(x);
+        if (ringOf(wolfFolk, x, y, z) > .3) return undefined;
         if (y > .435 || ax > .118 && y > .325) return none({ many: n.z > -.2 ? 1 : .4 * (1 - bell(ax - .135, .02)), lie: [out, 1, .2], long: .03, lift: .3, droop: .1, dye: n.z > -.2 ? black : pale });
         const mask = Math.hypot((ax - .068) / .040, (y - .243) / .030), lids = z < -.10 ? 1 - smooth(mask, .85, 1.1) : 0, nose = smooth(-z, .345, .375);
         if (lids > .5 || nose > .5 || y < .15 && z < -.17 ) return undefined;
@@ -98,6 +100,7 @@ export const folkCoats: Record<number, Coat> = {
       }
       if (kind === "head") {
         const k = headSize(ramFolk), x = p.x / k, y = p.y / k, z = p.z / k, ax = abs(x);
+        if (ringOf(ramFolk, x, y, z) > .3) return undefined;
         if (y > .40 && z < .10) return undefined;
         if (ax > .120 && y > .19) return none({ many: .8, lie: [out, -.6, .2], long: .03, ...down });
         const mask = Math.hypot((ax - .084) / .038, (y - .255) / .030), lids = z < -.06 ? 1 - smooth(mask, .85, 1.1) : 0, nose = smooth(-z, .275, .30);
@@ -136,6 +139,7 @@ export const folkCoats: Record<number, Coat> = {
         dye: n.y > .15 ? index > 4 ? [0x2c221b, 0x40332a, 0x57483a] : [0x4c3a2b, 0x67503b, 0x82684c] : n.y < -.45 ? [0x9c8a70, 0xb3a288, 0xc9baa0] : [0x6b5641, 0x857058, 0x9d876b] };
       if (kind === "head") {
         const k = headSize(apeFolk), x = p.x / k, y = p.y / k, z = p.z / k, ax = abs(x);
+        if (ringOf(apeFolk, x, y, z) > .3) return undefined;
         if (ax > .142 && y > .15 && y < .26 && z > -.05 && z < .04) return none({ many: .3, lie: [out, .5, .5], long: .03, ...soft });
         if (z > .06 && y < .24) return { many: 1, lie: [.7 * out, -1, .6], long: .11, ...soft, dye: n.z < 0 ? olive : rust };
         const back = smooth(z, -.10, -.02), cap = y - (.268 + .45 * min(ax, .10) - .05 * smooth(z, -.12, .05));

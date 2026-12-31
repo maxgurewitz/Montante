@@ -193,7 +193,7 @@ export function sculptCrocodile(part: string, index: number): Splat[] {
     case "tail": return tailPiece(index);
     case "head": case "jaw": {
       if (!eyed) { eyed = true; socketEyes(crocClay, folkOrbit[crocForm]); }
-      const lower = part === "jaw", splats = mouthParts({ ...crocHead, teeth: undefined }, lower, 0x54604c, 0x43201f), all = [...splats, ...crocTeeth(lower)];
+      const lower = part === "jaw", splats = mouthParts({ ...crocHead, teeth: undefined, form: crocForm }, lower, 0x54604c, 0x43201f), all = [...splats, ...crocTeeth(lower)];
       if (lower) { for (const s of all) s.p = [s.p[0], s.p[1] - crocHinge[1], s.p[2] - crocHinge[2]]; return all; }
       bindTo(splats, -.03, .11, [0, -.8, .6]);
       return [...all, ...eyeballs(folkOrbit[crocForm])];
