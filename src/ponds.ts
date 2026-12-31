@@ -17,9 +17,9 @@ import url from "./pond-foley.mp3?url";
 import cues from "./pond-foley.json";
 export const pondFoley={url,cues};
 
-const level=groundY+.105;
+export const level=groundY+.105;
 // Ice has to carry whoever stood in the water, so it lies at the level of their soles.
-const iceLevel=groundY+.004;
+export const iceLevel=groundY+.004;
 const up=new T.Vector3(0,1,0);
 const widths:Record<string,number>={head:.138,neck:.103,spine:.232,hip:.174,arm:.081,
   forearm:.072,hand:.069,thigh:.112,shin:.085,foot:.081,jaw:.129,pastern:.072,tail:.055};
@@ -28,6 +28,8 @@ const widths:Record<string,number>={head:.138,neck:.103,spine:.232,hip:.174,arm:
 // under the water plane, including the blade's actual angle and length.
 class Reflections {
   readonly target=new T.WebGLRenderTarget(1,1);
+  // What stands in the water. It turns itself upside down.
+  readonly also=new T.Group();
   private scene=new T.Scene();
   private mesh=new T.InstancedMesh(new T.SphereGeometry(1,8,6),new T.MeshBasicMaterial(),256);
   private start=new T.Vector3();
@@ -42,7 +44,7 @@ class Reflections {
     this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.mesh.position.y=2*level;
     this.mesh.scale.y=-1;
-    this.scene.add(this.mesh);
+    this.scene.add(this.mesh,this.also);
   }
   private limb(w:number,tint:number){
     const axis=this.axis.subVectors(this.end,this.start);
@@ -92,9 +94,10 @@ class Reflections {
     near(hero);
     for(const {fig} of enemies)if(hero.root.position.distanceToSquared(fig.root.position)<25**2)near(fig);
     for(const hound of hounds)if(layout.depth(hound.root.position.x,hound.root.position.z)>-2.5)this.hound(hound);
-    if(!this.mesh.count)return false;
+    const {count}=this.mesh;
+    if(!count && !this.also.children.some(({visible})=>visible))return false;
     this.mesh.instanceMatrix.needsUpdate=true;
-    this.mesh.instanceColor!.needsUpdate=true;
+    if(count)this.mesh.instanceColor!.needsUpdate=true;
     const size=renderer.getDrawingBufferSize(this.size);
     this.target.setSize(Math.max(1,Math.ceil(size.x/4)),Math.max(1,Math.ceil(size.y/4)));
     const old=renderer.getRenderTarget(), alpha=renderer.getClearAlpha();
@@ -343,7 +346,7 @@ let cracked=false;
 export class Ponds {
   readonly layout:PondLayout;
   readonly field=new RippleField();
-  private readonly mirrors=new Reflections();
+  readonly mirrors=new Reflections();
   private readonly atlas=new T.DataTexture(pondMaps.shore,256,256);
   private readonly eddies=new T.DataTexture(pondMaps.currents,128,128);
   private readonly bed=new T.DataTexture(pondMaps.bed,384,384,T.RGFormat);
@@ -388,7 +391,7 @@ export class Ponds {
     uniforms.snowMap.value=map.target.texture;
     uniforms.mapCenter.value=map.center;
   }
-  private heightOf(x:number,z:number){
+  heightOf(x:number,z:number){
     const {cover,turn:{value:turn}}=winter;
     if(!cover.value)return level;
     const age=turnAge(x,z), s=T.MathUtils.smoothstep(age,.5,2.2);

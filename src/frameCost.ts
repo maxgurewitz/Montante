@@ -26,6 +26,7 @@ export function measureFrame(stage: Stage) {
   const all = time(), rows: [string, number][] = [
     ["snow", without(snow?.root)], ["short grass", without(stage.lawn?.root)], ["tall grass", without(stage.meadow?.root)],
     ["oaks", without(...stage.trees.slots.flatMap(({ mesh, litter }) => [mesh, litter.mesh]))], ["ponds", without(stage.ponds?.mesh)],
+    ...stage.wilds ? [["new plants and animals", without(stage.wilds.root)] as [string, number]] : [],
   ];
   const { cover } = winter, was = cover.value;
   cover.value = 0;

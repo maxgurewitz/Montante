@@ -96,6 +96,8 @@ export class FieldView {
   }
   // Whoever has to be seen by the shadows, the camera and the shader compiler.
   get figures(): readonly { readonly fig: Figure }[] { return [...this.beasts.values()]; }
+  // Where all that walk on their own feet stand.
+  footing() { return Array.from(this.beasts.values(), ({ fig }) => fig.root.position); }
   get bear() { return this.grizzly?.rig; }
   get cyclopsRig() { return this.giant?.rig; }
   get boss(): Chimera | Centipede | Giant | Grizzly | undefined { return this.elder?.rig ?? this.giant?.rig ?? this.lion?.rig ?? this.grizzly?.rig; }

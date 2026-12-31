@@ -20,6 +20,7 @@ import { Snow } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
 import type { ReturnSite } from "../worldSeed";
+import type { Wilds } from "../wild/wilds";
 
 // The ponds bring large textures, so they load beside everything else.
 const pondAssets = import("../ponds");
@@ -61,6 +62,8 @@ export class Stage {
   ponds?: InstanceType<PondModule["Ponds"]>;
   meadow?: Meadow;
   lawn?: Lawn;
+  // The small things of the land and its animals, on trial in a fixture.
+  wilds?: Wilds;
   readonly snow: Snow;
   readonly season = new SeasonTurn();
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
@@ -102,6 +105,7 @@ export class Stage {
     // Read the camera's horizontal right axis during orbit and lock-on transitions.
     this.sound = new GameSound(this.ears, () => Math.atan2(-camera.matrixWorld.elements[2], camera.matrixWorld.elements[0]), sampleSurface);
   }
+  get seed() { return this.country?.seed ?? 0; }
   async load() { this.pondModule = await pondAssets; }
 
   // Lay out a country, or the one that is there with its trees whole again.
@@ -141,6 +145,7 @@ export class Stage {
       this.ponds?.ice(this.snow.map);
       this.bury();
       this.sound.setSnow(this.snow.depthAt.bind(this.snow), this.ponds?.frozen);
+      this.wilds?.settle();
     }
     trees.reset(seed, varied);
     if (clearing) { this.season.settle(season); return; }
@@ -257,6 +262,7 @@ export class Stage {
   // Returns how much standing grass was in the way. A landing has a `shock` of 1.
   press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number, shock = 0) {
     this.lawn?.grid.press(at, vx, vz, radius, weight, this.clock, shock);
+    this.wilds?.press(at, vx, vz, radius, weight, this.clock);
     return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock, shock) : 0;
   }
   // Blood reaches the ground. True when that is under water.
