@@ -21,8 +21,10 @@ export const fairyTint = (amber: boolean) => tints[amber ? "amber" : "blue"];
 // A fairy keeping watch over the fallen bends her light into a halo, the way
 // ice crystals ring the moon. A partner inside it feeds the light, which runs
 // round the dimmed ring clockwise, from the top of the picture, until it closes.
+// Before a run for two, it marks the partner's place in the same way, and closes
+// as the two say that they are ready.
 export class Vigil {
-  update(dt: number, down: boolean, at: Vector3, revival: number, amber: boolean) {
+  update(dt: number, down: boolean, at: { readonly x: number; readonly z: number }, revival: number, amber: boolean) {
     const { halo, bend } = fairyLight.value;
     halo.z = MathUtils.damp(halo.z, down ? 1 : 0, down ? 2.6 : 3.4, dt);
     if (halo.z < .004) halo.z = 0;
@@ -114,8 +116,11 @@ vec3 haloIrradiance(vec4 halo, vec4 bend, vec2 from, float height) {
   vec2 right=normalize(vec2(viewMatrix[0][0],viewMatrix[2][0])+vec2(1e-5,0.));
   vec2 ahead=vec2(right.y,-right.x);
   float turn=fract(atan(dot(from,right),dot(from,ahead))/6.2831853+1.), done=clamp(halo.w,0.,1.);
-  float soft=.012/max(.3,r), closed=smoothstep(.985,1.,done);
-  float full=max(closed,(1.-smoothstep(done-soft,done+soft,turn))*smoothstep(0.,.02,done));
+  // It fades in from where it set out, and inside the ring both its sides melt away.
+  float soft=.012/max(.3,r), melt=.02+.13*(1.-done), closed=smoothstep(.985,1.,done);
+  float begun=smoothstep(0.,melt,turn)*smoothstep(0.,.02,done);
+  float full=max(closed,begun*(1.-smoothstep(done-soft,done+soft,turn)));
+  float filled=max(closed,begun*(1.-smoothstep(done-melt,done,turn)));
   vec3 rim=haloBand(r,${haloRadius.toFixed(2)}*wander,.10,.40)*shimmer;
   vec3 lane=haloBand(r,${haloRadius.toFixed(2)}*wander,.21,.27);
   // The end that is still running burns brightest.
@@ -127,7 +132,7 @@ vec3 haloIrradiance(vec4 halo, vec4 bend, vec2 from, float height) {
   // Untouched, the ring is as bright as ever. Once it fills, the rest of it dims.
   float waiting=mix(1.75,.55,smoothstep(0.,.06,done));
   vec3 light=(rim*waiting*(1.-full)+lane*full*(3.1+1.3*closed)+head*4.6)*(1.+.62*sun)
-    +within*full*(.34+.30*closed)*(1.+.8*sun)+pool*(.16+.45*done*done);
+    +within*filled*(.34+.30*closed)*(1.+.8*sun)+pool*(.16+.45*done*done);
   return bend.rgb*light*halo.z*(1.-smoothstep(.35,1.7,height));
 }
 // One bowed band, like an arc of ice light around the sun. Its crest leans the

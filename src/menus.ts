@@ -14,21 +14,17 @@ export type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
 
 export interface Occasion {
   mode: Mode;
-  online: boolean;
   // How the run stands, for under the title.
   tally: string;
   // The run that waits behind the title.
   saved?: Checkpoint;
-  // A link brought the player here to join somebody.
-  invited: boolean;
-  // A shared run can be taken up again.
-  again?: "Rejoin" | "Continue";
+  // Who fights beside the player, in a run for two.
+  partner?: "friend" | "partner" | "companion";
 }
 interface Actions {
   launch(): void;
   toggle(): void;
-  toTitle(): void;
-  rejoin(): void;
+  leave(): void;
   // Somebody picked what to play, and meant it.
   start(scenario: FixtureId | undefined): void;
 }
@@ -46,6 +42,8 @@ export class Menus {
   private asked = query.get("entry");
   private occasion?: Occasion;
   private pending?: { scenario: FixtureId | undefined };
+  // The player wants to leave somebody, and has been asked if they mean it.
+  private leaving = false;
   // Which one is being played now.
   scenario?: FixtureId;
 
@@ -53,8 +51,12 @@ export class Menus {
     const { action, pause, scenarios, replacing, settings } = this;
     action.onclick = actions.launch;
     pause.onclick = actions.toggle;
-    el("main-menu").onclick = actions.toTitle;
-    el("rejoin").onclick = actions.rejoin;
+    el("main-menu").onclick = () => {
+      if (!this.online || this.occasion?.mode !== "paused" || this.leaving) { actions.leave(); return; }
+      this.leaving = true;
+      this.write();
+      action.focus();
+    };
     el("new-run").onclick = () => this.askForNew();
     el("cancel-scenario").onclick = () => scenarios.close();
     for (const dialog of [scenarios, replacing, settings]) dialog.onkeydown = e => e.stopPropagation();
@@ -84,6 +86,14 @@ export class Menus {
   // Something else is asking for the player's attention.
   get busy() { return !!game.dataset.boot || this.replacing.open || this.scenarios.open || this.settings.open || !!this.encyclopedia?.dialog.open; }
   private get midway() { const mode = this.occasion?.mode; return mode === "menu" || mode === "paused"; }
+  private get online() { const partner = this.occasion?.partner; return !!partner && partner !== "companion"; }
+  // One step back inside the menu, if there is one.
+  back() {
+    const { leaving } = this;
+    this.leaving = false;
+    if (leaving) this.write();
+    return leaving;
+  }
 
   // ---- Choosing what to play
   askForNew() {
@@ -93,7 +103,8 @@ export class Menus {
     this.scenarios.showModal();
   }
   private choose(scenario: FixtureId | undefined) {
-    if (!this.midway) { this.actions.start(scenario); return; }
+    // A run with the companion waits in the clearing until another one begins.
+    if (!this.midway || scenario === "co-op" && this.scenario === scenario) { this.actions.start(scenario); return; }
     this.pending = { scenario };
     el("replace-message").textContent = "Starting " + (scenario ? "the " + fixtureOf(scenario).label + " fixture" : "a new game") +
       " will overwrite your current run on " + this.occasion!.tally.split(" · ")[0].replace("Wave", "wave") + ".";
@@ -104,34 +115,40 @@ export class Menus {
   // ---- What stands on the page
   show(occasion: Occasion) {
     this.occasion = occasion;
-    const { mode, online, tally, saved, invited, again } = occasion, { action, pause } = this;
+    this.leaving = false;
+    const { mode, partner, saved } = occasion, { action, pause } = this;
     game.dataset.mode = mode;
+    game.toggleAttribute("data-company", !!partner && (mode === "paused" || mode === "dead"));
     action.disabled = false;
     if (this.asked && mode === "ready") void this.openEncyclopedia(this.asked);
     this.asked = null;
     const newRun = el("new-run");
-    newRun.hidden = mode !== "menu" && !saved && !(devFixtures && mode === "paused" && !online);
+    newRun.hidden = mode !== "menu" && !saved && !(devFixtures && mode === "paused" && !partner);
     newRun.textContent = mode === "paused" ? "Restart scenario" : "New game";
     el("main-menu").hidden = mode !== "paused" && mode !== "dead";
     el("overlay").hidden = mode === "playing" || mode === "dying";
     pause.disabled = mode !== "playing" && mode !== "paused";
     pause.textContent = mode === "paused" ? "▷" : "Ⅱ";
     pause.setAttribute("aria-label", mode === "paused" ? "Resume game" : "Pause game");
-    if (mode === "playing" || mode === "dying") {
-      action.blur();
-      return;
-    }
-    el("main-menu").textContent = online ? "Leave the game" : "Main menu";
-    document.querySelector("h1")!.textContent = mode === "paused" && !online ? title + " paused" : title;
-    this.say(online && mode === "paused" ? "The fight goes on while this menu is open." : mode !== "ready" ? tally
-      : saved ? "Wave " + romans(saved.wave) + " · " + saved.kills + " slain" : "");
-    action.textContent = mode === "dead" ? "Play again?" : mode === "paused" ? "Resume game"
-      : saved || mode === "menu" ? "Continue" : invited ? "Join the game" : "New game";
-    this.offer(again);
+    if (mode === "playing" || mode === "dying") action.blur();
+    else this.write();
   }
-  offer(again?: string) {
-    el("rejoin").hidden = !again;
-    if (again) el("rejoin").textContent = again;
+  private write() {
+    const { action, leaving, online } = this, { mode, tally, saved, partner } = this.occasion!, paused = mode === "paused";
+    const put = (heading: string, line: string, go: string, leave = "Main menu") => {
+      document.querySelector("h1")!.textContent = heading;
+      this.say(line);
+      action.textContent = go;
+      el("main-menu").textContent = leave;
+    };
+    if (mode === "dead" && partner) put("You have both fallen", tally, "Play again?", "Choose someone else");
+    else if (mode === "dead") put(title, tally, "Play again?");
+    else if (mode === "menu") put(title, tally, "Continue");
+    else if (mode === "ready") put(title, saved ? "Wave " + romans(saved.wave) + " · " + saved.kills + " slain" : "", saved ? "Continue" : "New game");
+    else if (leaving) put(`Leave your ${partner}?`, "You can come back for as long as they fight on.", "Stay", "Leave");
+    else if (paused && online) put("Menu", "The fight goes on while this is open.", "Resume", "Leave the run");
+    else if (paused && partner) put("Paused", tally, "Resume", "Leave the run");
+    else put(title + " paused", tally, "Resume game");
   }
   say(text: string) { const line = el("subtitle"); if (line.textContent !== text) line.textContent = text; }
   // Both players have fallen, and it takes the two of them to go again.

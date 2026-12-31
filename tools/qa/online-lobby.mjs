@@ -6,62 +6,76 @@ import { openPair, transport } from "./online.mjs";
 // A link leads to a server elsewhere, which WebSockets only reach with a real
 // certificate. There is none here.
 const linked = transport === "webtransport", o = await openPair({ lag: 40, linked });
-const [host, guest] = o.pair, back = r => r.up && r.entered;
-const word = g => g.page.textContent("#waiting-word"), shown = (g, id) => g.page.isVisible(id);
-const ready = async () => !await host.page.isDisabled("#waiting-begin") && !await guest.page.isDisabled("#waiting-begin");
+const [host, guest] = o.pair;
+const sheet = g => g.page.$eval("#waiting-sheet", node => node.dataset.sheet), shown = (g, id) => g.page.isVisible(id), heading = g => g.page.textContent("#waiting-title");
+const at = (g, id) => o.until(`${g.name} to see "${id}"`, async () => await shown(g, "#waiting-room") && await sheet(g) === id);
+// Whatever came by itself settles first, so that no press is meant for something else.
+const press = async (g, id) => { await o.step(24); await g.page.click("#waiting-" + id); await o.step(4); };
+const empty = async () => assert.deepEqual(await o.rooms.health().then(({ rooms, players }) => ({ rooms, players })), { rooms: 0, players: 0 });
 try {
   // Strangers.
   for (const g of o.pair) { await g.page.click("#action"); await g.step(2); }
-  await host.page.click("#waiting-find");
-  await o.step(30);
-  assert.equal(await host.page.isDisabled("#waiting-begin"), true);
-  await o.step(620);
-  if (linked) assert.equal(await host.page.textContent("#waiting-server"), "Server: " + new URL(o.rooms.url).host, "the panel says where the link leads");
-  assert.match(await host.page.textContent("#place-2 span"), /companion/i, "after twenty quiet seconds the companion is suggested");
-  assert.equal(await shown(host, "#waiting-companion"), true);
-  await guest.page.click("#waiting-find");
-  await o.until("strangers to meet", ready);
+  if (linked) assert.equal(await host.page.textContent("#waiting-server"), "Server: " + new URL(o.rooms.url).host, "the page says where the link leads");
+  await press(host, "find");
+  await at(host, "finding");
+  assert.deepEqual([await shown(host, "#waiting-ready"), await shown(host, "#waiting-companion"), await shown(host, "#waiting-invite")], [false, true, true]);
+  await press(guest, "find");
+  await o.meet();
+  assert.deepEqual(await Promise.all(o.pair.map(heading)), ["Your partner is here", "Your partner is here"]);
+  assert.equal(await host.page.title(), "Your partner is here – Montante");
+  assert.equal(await host.page.textContent("#waiting-heard"), "Your partner is here. The run begins when you're both ready.", "a screen reader says it too");
   assert.equal((await host.state()).seed, (await guest.state()).seed, "both stand in one forest");
+  const there = ({ at: [x, , z] }) => Math.hypot(x - 2.5, z - 3) < .5;
+  await o.until("the guest to walk to the ring without being steered", async () => there((await guest.state()).me) && there((await host.state()).partner), 9);
   console.log("strangers meet");
 
-  // They can see each other walk about before setting out.
-  const { me: { at: [x, , z] }, partner: { at: [px, , pz] } } = await guest.state();
-  // Towards the host, as there may be a tree on any other side.
-  await guest.keys(Math.abs(px - x) > Math.abs(pz - z) ? px > x ? "KeyD" : "KeyA" : pz > z ? "KeyS" : "KeyW"); await o.step(30); await guest.keys(); await o.step(20);
-  const walked = (await guest.state()).me.at, seen = (await host.state()).partner.at;
-  assert.ok(Math.hypot(walked[0] - x, walked[2] - z) > 1, "the guest walked");
-  assert.ok(Math.hypot(walked[0] - seen[0], walked[2] - seen[2]) < .1, "the host saw it");
+  // Each says that they are ready, and can take it back.
+  await press(host, "ready");
+  await at(host, "mine"); await at(guest, "theirs");
+  assert.equal(await guest.page.textContent("#waiting-heard"), "Your partner is ready. Press Ready to close the ring and begin.");
+  await press(host, "not-yet");
+  await at(host, "here"); await at(guest, "here");
+  await o.step(120);
+  assert.equal((await host.state()).waiting, true);
 
-  await guest.page.click("#waiting-leave");
-  await o.step(10);
-  assert.equal((await guest.state()).mode, "ready");
-  assert.equal(await host.page.isDisabled("#waiting-begin"), true);
-  await host.page.click("#waiting-leave");
-  await o.step(4);
-  await o.step(4);
-  assert.deepEqual(await o.rooms.health().then(({ rooms, players }) => ({ rooms, players })), { rooms: 0, players: 0 });
-  console.log("leaving the waiting room empties it");
+  // Back and Escape are one step, and whoever stays keeps looking.
+  await press(guest, "back");
+  assert.equal(await sheet(guest), "choose");
+  await at(host, "finding");
+  assert.equal(await heading(host), "Your partner has left");
+  await host.page.keyboard.press("Escape"); await o.step(4);
+  assert.equal(await sheet(host), "choose");
+  assert.equal(await shown(host, "#overlay"), false, "no second menu lies underneath");
+  await empty();
+  await host.page.keyboard.press("Escape"); await o.step(4);
+  assert.equal((await host.state()).mode, "ready");
+  await host.page.click("#action"); await host.step(2);
+  console.log("back is one step, and leaving empties the clearing");
 
   // A friend with a bad code, then the right one.
-  for (const g of o.pair) { await g.page.click("#action"); await g.step(2); }
-  await guest.page.fill("#waiting-join input", "BBBBB");
+  await press(guest, "code-in");
+  await guest.page.fill("#waiting-join input", "bbbbb");
   await guest.page.click("#waiting-join button");
-  await o.until("the refusal", async () => /code/i.test(await word(guest)));
-  await host.page.click("#waiting-invite");
-  await o.until("a code", async () => (await o.room(host)).code && await shown(host, "#waiting-code"));
+  await o.until("the refusal", async () => /No game has that code/.test(await guest.page.textContent("#waiting-note")));
+  assert.equal(await sheet(guest), "code", "they can try another one");
+  await press(host, "invite");
+  await at(host, "inviting");
   const { code } = await o.room(host);
-  // The link opens the game with one button to press.
-  await guest.page.goto(o.at("&join=" + code)); await guest.ready();
-  assert.equal(await guest.page.textContent("#action"), "Join the game");
-  await guest.page.click("#action");
-  await o.until("the friend to arrive", ready);
+  assert.equal(await host.page.textContent("#waiting-code output"), code);
+  // The link leads straight to the clearing, with one button to press.
+  await guest.page.goto(o.at("&join=" + code)); await guest.ready(); await o.step(2);
+  assert.deepEqual([await sheet(guest), await heading(guest)], ["invited", "You're invited"]);
+  await press(guest, "accept");
+  await o.meet();
+  assert.equal(await heading(host), "Your friend is here");
   console.log("a link brings a friend");
 
-  // Someone who drops out of the waiting room keeps their place.
+  // Someone who drops out of the clearing keeps their place.
   await guest.reload();
-  await o.until("the friend to return", async () => await ready() && (await o.room(guest)).up, 30);
+  await o.meet();
   await o.begin();
   assert.deepEqual((await Promise.all(o.pair.map(g => o.room(g)))).map(r => r.seat), [0, 1]);
+  assert.equal(await shown(host, "#waiting-room"), false);
   console.log("they set out together");
 
   // Both take a gift, each from their own keeper, and the first wave comes.
@@ -70,13 +84,40 @@ try {
     await Promise.all(o.pair.map((g, i) => g.takeGift(s[i])));
     return s.every(x => x.foes.length);
   }, 40);
-  const [h, g] = await Promise.all(o.pair.map(g => g.state()));
-  assert.equal(h.me.owned.length, 1); assert.equal(g.me.owned.length, 1);
-  assert.deepEqual([h.partner.owned, g.partner.owned], [g.me.owned, h.me.owned]);
-  assert.equal(await o.faults(), 0);
+  const [mine, theirs] = await Promise.all(o.pair.map(g => g.state()));
+  assert.equal(mine.me.owned.length, 1); assert.equal(theirs.me.owned.length, 1);
+  assert.deepEqual([mine.partner.owned, theirs.partner.owned], [theirs.me.owned, mine.me.owned]);
   console.log("each has a gift, and the first wave comes");
+
+  // The invite is used up now. The one who opens it again is told so, and has a way on.
+  await guest.page.keyboard.press("Escape"); await o.step(2);
+  await guest.page.click("#main-menu"); await o.step(2);
+  assert.deepEqual([await guest.page.textContent("h1"), await guest.page.textContent("#action")], ["Leave your friend?", "Stay"]);
+  await guest.page.keyboard.press("Escape"); await o.step(2);
+  assert.equal(await guest.page.textContent("h1"), "Menu", "one step back");
+  await guest.page.click("#main-menu"); await o.step(2); await guest.page.click("#main-menu"); await o.step(4);
+  assert.deepEqual([await sheet(guest), await shown(guest, "#waiting-return")], ["choose", true]);
+  await press(guest, "return");
+  await o.until("the guest to be back in the fight", async () => { const s = await guest.state(); return !s.waiting && s.me.owned.length === 1; }, 30);
+  console.log("a place is kept in a run");
+  await guest.page.keyboard.press("Escape"); await o.step(2);
+  await guest.page.click("#main-menu"); await o.step(2); await guest.page.click("#main-menu"); await o.step(4);
+  await guest.page.evaluate(() => localStorage.removeItem("montante-room-kept"));
+  await guest.page.goto(o.at("&join=" + code)); await guest.ready(); await o.step(2);
+  await press(guest, "accept");
+  await at(guest, "over");
+  assert.equal(await heading(guest), "This place is taken");
+  assert.deepEqual([await shown(guest, "#waiting-invite"), await shown(guest, "#waiting-choose")], [true, true]);
+  await guest.page.goto(o.at("&join=BBBBB")); await guest.ready(); await o.step(2);
+  await press(guest, "accept");
+  await at(guest, "over");
+  assert.equal(await heading(guest), "This invite has run out");
+  await press(guest, "choose");
+  assert.equal(await sheet(guest), "choose");
+  console.log("every dead invite has a way on");
+  assert.equal(await o.faults(), 0);
   for (const g of o.pair) assert.deepEqual(g.errors, []);
 } catch (error) {
-  for (const p of o.pair) console.log(p.name, JSON.stringify(await p.state()).slice(0, 500), JSON.stringify(await o.room(p)), await word(p), p.errors.slice(0, 3));
+  for (const p of o.pair) console.log(p.name, JSON.stringify(await p.state()).slice(0, 500), JSON.stringify(await o.room(p)), await heading(p), p.errors.slice(0, 3));
   throw error;
 } finally { await o.close(); }

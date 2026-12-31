@@ -169,12 +169,12 @@ Seat = {
 
 What it does:
 
-- **Lobby.** Invite codes, "Find a game", seats, the waiting room, who is connected.
+- **Lobby.** Invite codes, "Find a partner", seats, rooms whose run hasn't begun, who is connected.
 - **Ordering.** Section 5, on one 60 Hz clock for all rooms. A room with nobody connected doesn't tick.
 - **Passing a copy along.** On a rejoin it asks one browser for its game and streams it to the other. It never reads or keeps it.
 - **Comparing hashes.** Each browser reports a hash of its verified game every 60 ticks.
 - **Local play.** It serves the built site over HTTP and its certificate's fingerprint at `/rooms.json`, so one address is all there is to open.
-- **Links to it.** Told its `PUBLIC_ADDRESS`, it prints a link to the published QA page that holds its address and that fingerprint. Only a QA page takes a server from a link, and its waiting room says which one. A seat's token is only ever sent to the server that signed it.
+- **Links to it.** Told its `PUBLIC_ADDRESS`, it prints a link to the published QA page that holds its address and that fingerprint. Only a QA page takes a server from a link, and it says which one. A seat's token is only ever sent to the server that signed it.
 
 It has no disk. Nothing is lost when it restarts except the rooms' tick counters, which the browsers bring back (section 8).
 
@@ -232,7 +232,11 @@ game = memory ?? storedCopyIfNewerThanCheckpoint ?? build(checkpoint) ?? build(s
 | You left at wave 3, your partner played on to wave 8 and left, you return first | You resume wave 3. When your partner returns their save is further along, so the room switches to theirs. |
 | The server restarts mid-fight | Both browsers still have the game in memory. The first to reconnect sets the room's tick, and the other takes its copy if it is behind. |
 | A new device, or storage was cleared, and nobody else is connected | Nothing to continue from. The run is gone. |
-| A friend joins the waiting room | They take the host's copy. The server adds a `join` action to the input stream. |
+| A friend joins before the run has begun | They take the host's copy. The server adds a `join` action to the input stream. |
+| Both say that they are ready | `ready` is a player's input like any other, and the rules begin the run once both are in their places. The server lets through only the actions it knows, so `ready` travels as a `take` of a gift that doesn't exist. Each browser then sends `begin`, which tells the server that nobody else may come in. |
+| You leave a run while your partner fights on | Your browser hangs up and keeps its token, and the server keeps your seat. To your partner it looks like a dropped connection. |
+| You leave before the run has begun, or after you both fell | You give up the seat. Before a run, whoever stays keeps the code and waits in a new game. |
+| Nobody is connected and the run hasn't begun | The server keeps the room for `GRACE_MS`. That is how long an invite works after its page is gone. |
 | "Play again" after both fall | The server adds an `again` action with a new seed to the input stream, on the seat that pressed it. The rules accept it only if the run is lost, and remember who asked. Once both have, both browsers build the new run from the first seat's seed. A partner whose line dropped has a minute to come back and ask. One who left the game isn't waited for. |
 
 The server can't see the game, so it can't check for itself that a run is lost before starting another. That is why "Play again" goes through the rules **(detail)**. It also means the server's tick is only a count of its decisions. The game's own clock restarts with a new run or a resumed checkpoint, and each browser remembers the difference. With every hash, a browser also reports which run it is in and how far along, which is how the server keeps `seed` and `progress` current.
@@ -308,7 +312,7 @@ The rules for fighting, enemies, bosses, gifts and sword contact are not touched
 | | |
 | --- | --- |
 | Who can't play over WebTransport | iPhones on Safari older than 26.4, and the roughly 3–5% of networks that block QUIC. They see a message saying so. |
-| Cheating | A modified browser can cheat in its own game, including against a stranger from "Find a game". |
+| Cheating | A modified browser can cheat in its own game, including against a stranger from "Find a partner". |
 | Lost runs | If both players lose their browser storage, the run is gone. The server has no copy. |
 | Young libraries | The Rust layer that browsers connect through is new. I'll confirm Chrome can connect before building the rest. |
 | Hosting | For WebTransport, the host must pass UDP to the server and allow a real certificate. Any host that takes WebSockets will do for the other. |

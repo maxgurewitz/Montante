@@ -377,6 +377,25 @@ test("the keeper lock frames the moving player, lift and gifts and widens during
   }
 });
 
+test("the partner's cloth and gifts stay nearly solid while the rest of their lift is ghostly", async t => {
+  mockEncounterArt(t);
+  const {haunt}=await rules.load("/src/apparition.ts");
+  const terrain=new MeshBasicMaterial(), partners=new BossRewards(terrain,()=>{});
+  t.after(()=>{partners.dispose();terrain.dispose()});
+  haunt(partners);
+  // How much of a surface is left is written into its shader.
+  const opacity=material=>{
+    const shader={uniforms:{},vertexShader:"",fragmentShader:"void main(){\n#include <tonemapping_fragment>\n}"};
+    material.onBeforeCompile(shader,undefined);
+    return Number(shader.fragmentShader.match(/gl_FragColor\.a\*=([\d.]+);/)?.[1]);
+  };
+  const materials=root=>{const found=[];root.traverse(part=>{if(part.isMesh)found.push(part.material)});return found.flat();};
+  const offering=new Set(partners.offering.flatMap(materials));
+  assert.ok(offering.has(partners.cloth.material) && offering.size>1);
+  for(const material of offering)assert.ok(opacity(material)>.8);
+  for(const material of materials(partners.root))if(!offering.has(material))assert.ok(opacity(material)<.5);
+});
+
 test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
   mockEncounterArt(t);
   const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point","cinder-bombs","gale-gloves","berserker-armbands","wheellock","dog-collar"]);

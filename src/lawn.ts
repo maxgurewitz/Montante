@@ -373,12 +373,12 @@ export class LawnGrid {
   dispose() { for (const tile of [...this.tiles.values(), ...this.spare]) tile.geometry.dispose(); }
 }
 
-function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: T.Vector3, canopyLight: T.Texture) {
+function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: T.Vector3, partnerCanvas: T.Vector4, canopyLight: T.Texture) {
   return new T.ShaderMaterial({
     defines: { OUTER_END: lawnRange.outer.toFixed(1), FADE: lawnRange.fade.toFixed(1), FIELD_END: lawnRange.end.toFixed(1), LAWN_HEIGHT: tallest.toFixed(3), CANOPY_MAX: (canopySize - 1).toFixed(1) },
     fog: true, side: T.DoubleSide,
     uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms,
-      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, ...yearUniforms, snowCover: winter.cover, seasonTurn: winter.turn, focus: { value: new T.Vector2() } },
+      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, partnerCanvas: { value: partnerCanvas }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, ...yearUniforms, snowCover: winter.cover, seasonTurn: winter.turn, focus: { value: new T.Vector2() } },
     vertexShader: daylightShader + cloudShader + fairyLightShader + horizonShader + seasonShader + grassPigmentShader + gustShader + canvasPressShader + grassFallShader + /* glsl */`
     #include <fog_pars_vertex>
     uniform float time, shadowSpan, stainOpacity;
@@ -448,7 +448,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       p.y+=modelMatrix[3].y;
       if(liftOpening.w>0. && distance(root,liftOpening.xy)<liftOpening.z){
         p.y+=liftOpening.w;
-      }else if(canvasClearing.z>0.){
+      }else if(canvasLies()){
         p=mix(p,vec3(root.x,modelMatrix[3].y-.04,root.y),canvasPress(root,.12+size));
       }
       vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
@@ -528,7 +528,7 @@ export class Lawn {
   constructor(private readonly ground: ReturnType<typeof createGround>, seed: number, shadows: FigureShadows, stands: boolean) {
     this.canopyLight.minFilter = this.canopyLight.magFilter = T.LinearFilter;
     this.canopyLight.needsUpdate = true;
-    this.material = lawnMaterial(shadows, ground.hatch, ground.canvasClearing, this.canopyLight);
+    this.material = lawnMaterial(shadows, ground.hatch, ground.canvasClearing, ground.partnerCanvas, this.canopyLight);
     this.grid = new LawnGrid(seed, ground, stands);
     this.root.name = "Short grass";
     this.root.position.y = groundY;

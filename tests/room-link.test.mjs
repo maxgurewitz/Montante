@@ -48,6 +48,25 @@ test("a ticket is only ever shown to the server that gave it", () => {
     globalThis.sessionStorage.removeItem("montante-room-tab");
     assert.deepEqual(tickets.load(mine), ticket);
     assert.equal(tickets.load(other), undefined);
+
+    // Only a run is worth going back to.
+    assert.equal(tickets.back(mine), undefined);
+    const run = { ...ticket, who: "friend", begun: true };
+    tickets.save(run);
+    assert.deepEqual(tickets.back(mine), run);
+    // Stepping out of it keeps the place, but a reload no longer leads there.
+    tickets.keep(run);
+    assert.equal(tickets.resuming(mine), false);
+    assert.equal(tickets.load(mine), undefined);
+    assert.deepEqual([tickets.back(mine), tickets.back(other)], [run, undefined]);
+    // Looking for somebody else doesn't lose it, and going back for good does.
+    const next = { ...ticket, code: "XWNBG", token: "another" };
+    tickets.save(next);
+    assert.deepEqual([tickets.load(mine), tickets.back(mine)], [next, run]);
+    tickets.forget(next);
+    assert.deepEqual(tickets.back(mine), run);
+    tickets.forget(run);
+    assert.equal(tickets.back(mine), undefined);
   } finally {
     Object.defineProperty(globalThis, "sessionStorage", { value: tab, configurable: true });
     Object.defineProperty(globalThis, "localStorage", { value: all, configurable: true });

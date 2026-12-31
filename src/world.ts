@@ -4,7 +4,7 @@ import { referenceSeed, type Clearing } from "./worldSeed";
 
 export const groundY = -0.035;
 
-export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosition=new THREE.Vector3(0,-1000,0), hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3()) {
+export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosition=new THREE.Vector3(0,-1000,0), hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3(), partnerCanvas = new THREE.Vector4()) {
   const { material, cover, undergrowth, understory, samplePatches, sampleSurface, lampUniforms } = groundSurface(seed,fairyPosition,hatch);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(512, 512), material);
   ground.rotation.x = -Math.PI / 2;
@@ -36,5 +36,5 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
     cover.setPonds(depth);
     lastX=lastZ=Infinity;
   }
-  return {update,setSeed,setPonds,sampleSurface,lampUniforms,material,undergrowth,understory,cover,samplePatches,hatch,canvasClearing};
+  return {update,setSeed,setPonds,sampleSurface,lampUniforms,material,undergrowth,understory,cover,samplePatches,hatch,canvasClearing,partnerCanvas};
 }

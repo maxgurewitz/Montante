@@ -9,7 +9,8 @@ const save = { wave: 3, health: 71, kills: 8, owned: ["feather-cloak"], partner:
 const saved = game => stored(game, "montante-pair");
 try {
   const game = await Game.open(browser, server.url + "?fixture=co-op");
-  assert.equal(await game.page.isVisible("#rejoin"), false, "nothing to continue yet");
+  await game.draw(false); await game.page.click("#action"); await game.step(2);
+  assert.deepEqual([await game.page.isVisible("#waiting-companion"), await game.page.isVisible("#waiting-resume")], [true, false], "nothing to go on with yet");
   await game.page.close();
   const run = await Game.resume(browser, server.url, save);
   await run.step(10);
@@ -42,17 +43,27 @@ try {
   // An address that asks for its own land has the title first. Beginning afresh
   // replaces the old run only once the new one is under way.
   await run.page.goto(server.url + "?fixture=co-op&seed=5"); await run.ready(); await run.draw(false);
-  assert.equal(await run.page.textContent("#rejoin"), "Continue");
-  await run.page.click("#rejoin"); await run.step(4);
+  await run.page.click("#action"); await run.step(2);
+  assert.match(await run.page.textContent("#waiting-resume"), /Go on with the AI Wave IV, \d+ slain/);
+  await run.page.click("#waiting-resume"); await run.step(4);
   assert.deepEqual([(await run.state()).mode, (await run.state()).seed], ["paused", 4242]);
   await run.page.goto(server.url + "?fixture=co-op&seed=5"); await run.ready(); await run.draw(false);
   await run.page.click("#action"); await run.step(2);
   assert.ok(await saved(run) && await stored(run, "montante-pair-now"));
-  await run.page.click("#waiting-companion"); await run.step(200);
-  await run.page.click("#waiting-begin"); await run.step(2);
+  await run.page.click("#waiting-companion"); await run.step(400);
+  assert.equal((await run.state()).waiting, false);
   assert.equal(await saved(run), null);
   assert.equal((await stored(run, "montante-pair-now"))?.seed ?? 5, 5, "the copy is of the new run");
   assert.equal(await run.page.evaluate(() => localStorage.getItem("montante-run")), null, "the solo run is untouched");
+
+  // Leaving the companion leads back to the clearing, where the run waits.
+  await run.page.keyboard.press("Escape"); await run.step(2);
+  assert.deepEqual(await Promise.all(["h1", "#action", "#main-menu"].map(id => run.page.textContent(id))), ["Paused", "Resume", "Leave the run"]);
+  assert.equal(await run.page.isVisible("#new-run"), false);
+  await run.page.click("#main-menu"); await run.step(4);
+  assert.equal((await run.state()).waiting, true);
+  await run.page.click("#waiting-resume"); await run.step(2);
+  assert.deepEqual([(await run.state()).mode, (await run.state()).seed], ["paused", 5]);
   assert.deepEqual(run.errors, []);
   console.log("co-op checkpoint ok", Math.round(run.time) + " s played");
 } finally { await browser.close(); await server.close(); }

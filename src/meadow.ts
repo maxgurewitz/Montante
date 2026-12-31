@@ -389,7 +389,7 @@ export class Meadow {
   private readonly projection=new T.Matrix4();
 
   constructor(site:ReturnType<typeof createGround>,seed:number,shadows:FigureShadows) {
-    this.material=meadowMaterial(shadows,site.hatch,site.canvasClearing);
+    this.material=meadowMaterial(shadows,site.hatch,site.canvasClearing,site.partnerCanvas);
     this.grid=new MeadowGrid(seed,site);
     this.root.name="Silver grass";
     this.root.position.y=groundY;
