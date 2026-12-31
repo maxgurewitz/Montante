@@ -3,6 +3,8 @@ import houndClips from "./hound-voice.json";
 import houndStepsURL from "./hound-steps.mp3?url";
 import houndSteps from "./hound-steps.json";
 import { bestiary, crocForm, enemyWindupScale, greatbow, kin, monkeyForm } from "./bestiary";
+import { howlSound, howlTakes } from "./creatureCalls";
+import type { ActKind } from "./rules/schema";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
@@ -479,6 +481,7 @@ export class GameSound {
   }
   private pistolReport?: AudioBuffer;
   private waveAir?: AudioBuffer;
+  private wingAir?: AudioBuffer;
   // Render once at equip time. A dry snap, pressure pulse and turbulent
   // blast arrive together, followed by much darker, scattered returns.
   prepareWheellock(){
@@ -591,6 +594,28 @@ export class GameSound {
   }
   // A sheet of snow flies off the blade.
   sweepSnow(at:Point,force:number){this.snowClip("combat","drag",at,.26+.46*force,1.18);}
+
+  // A few small birds burst out of the grass.
+  wings(at:Point,many:number){
+    const ctx=this.context;
+    if(!this.active || this.muted || !this.mixer || ctx?.state!=="running")return;
+    const buffer=this.wingAir ??= this.wingSound(ctx);
+    for(let bird=0;bird<Math.min(4,many);bird++)
+      this.mixer.play("ambient",buffer,0,buffer.duration,at,.20+.05*Math.random(),.86+.34*Math.random(),.24*(Math.random()-.5),{after:.06*bird+.05*Math.random()});
+  }
+  private wingSound(ctx:AudioContext) {
+    const rate=22050, buffer=ctx.createBuffer(1,Math.ceil(rate*1.1),rate), data=buffer.getChannelData(0);
+    let low=0, high=0, beat=0;
+    for(let i=0;i<data.length;i++){
+      const t=i/rate, noise=2*Math.random()-1;
+      // Every beat pushes the air, a little slower as the bird gets away.
+      beat+=(25-7*t)/rate;
+      const push=Math.max(0,Math.sin(2*Math.PI*beat))**1.7;
+      low+=(noise-low)*.24; high+=(low-high)*.045;
+      data[i]=(1-Math.exp(-60*t))*Math.exp(-3.1*t)*(1-t/1.1)*(.10+push)*2.4*(low-high);
+    }
+    return buffer;
+  }
 
   splash(at:Point,force:number,slide=false){
     if(!this.active || this.muted || !this.mixer || this.context?.state!=="running"
@@ -874,6 +899,36 @@ export class GameSound {
     const warns = call === "Warning";
     this.mouthCall(actor,head,"lionHead",call,warns ? .92 : 1.05,0,warns ? .56 : .52);
     if (!warns) this.vocal(actor,"crocodile","Attack",actor,head,.9,.62);
+  }
+  // What the wolf and the hyena have to say between their attacks. The hyena
+  // laughs in its own voice, and the howl is made in creatureCalls.ts.
+  temper(actor:Point, head:Object3D, act:ActKind) {
+    const say=(species:"wolf"|"hyena",call:"Stalk"|"Attack",level:number,rate:number,after=0)=>{
+      if (this.context && this.active && !this.muted) this.play("threat",this.calls.pick(actor,species,call),actor,level,rate,0,{follow:head,creature:true,after});
+    };
+    if (act==="howl") this.howl(actor,head);
+    else if (act==="glare") say("wolf","Attack",.62,.74,.08);
+    else if (act==="feint") say("wolf","Stalk",.60,1.05);
+    // Two breaths of it, the second higher.
+    else if (act==="cackle") { say("hyena","Stalk",.72,1.16,.12); say("hyena","Stalk",.60,1.30,.62); }
+    else if (act==="shy") say("hyena","Attack",.46,1.32);
+    else if (act==="bolt") say("hyena","Attack",.60,1.44);
+    else if (act==="cringe") say("hyena","Stalk",.40,1.42,.15);
+  }
+  private howls:AudioBuffer[]=[];
+  private howl(actor:Point, head:Object3D) {
+    this.stopMouthCall(actor);
+    const ctx=this.context;
+    if (!ctx || !this.active || this.muted || ctx.state!=="running") return;
+    const take=Math.floor(Math.random()*howlTakes), buffer=this.howls[take]??=howlSound(ctx,take);
+    const source=this.mixer?.play("threat",buffer,0,buffer.duration,actor,.95,.97+.06*Math.random(),0,{follow:head,creature:true,after:.34});
+    if (!source) return;
+    const meter=ctx.createAnalyser();
+    meter.fftSize=this.callSamples.length;
+    source.connect(meter);
+    // A blow cuts it off, like any other cry.
+    this.mouthVoices.set(actor,{source,meter});
+    source.addEventListener("ended",()=>{ if(this.mouthVoices.get(actor)?.source===source)this.mouthVoices.delete(actor); },{once:true});
   }
   private mouthCall(actor:Point, mouth:Object3D, species:Voice, call:MouthCall, level:number, elapsed=0, rate=1) {
     this.stopMouthCall(actor);

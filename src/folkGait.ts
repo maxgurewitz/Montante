@@ -38,7 +38,7 @@ const ways: Record<number, Way> = {
 };
 const legOf = (look: number) => folkBuild[look].thigh + folkBuild[look].shin;
 
-type Walk = Pick<BeastMemory, "stride" | "e">;
+type Walk = Pick<BeastMemory, "stride" | "e" | "runs">;
 // A step is short at a slow walk, and grows once a lunge outruns the usual pace.
 function strideOf(look: number, { stride, e }: Walk) {
   const { pace, stride: usual } = bestiary[look], share = stride.speed[e] / pace;
@@ -75,7 +75,7 @@ export function advanceFolk(rig: BeastRig, m: Walk, distance: number, dt: number
   stride.weight[e] = damp(stride.weight[e], clamp(speed / 2.6, 0, 1), 8, dt);
   // The wolf drops onto its hands once it runs straight ahead. A leap is quicker than that.
   const share = stride.speed[e] / bestiary[look].pace;
-  if (look === wolfFolk) stride.lope[e] = damp(stride.lope[e], smooth(share, .78, .94) * (1 - smooth(share, 1.3, 1.6)) * smooth(stride.forward[e], .5, .85), 5, dt);
+  if (look === wolfFolk) stride.lope[e] = damp(stride.lope[e], smooth(share, .78, .94) * (m.runs ? 1 : 1 - smooth(share, 1.3, 1.6)) * smooth(stride.forward[e], .5, .85), 5, dt);
   const travelled = distance / (2 * strideOf(look, m) * rig.size), stands = standing(look, m), phase = stride.step[e] + rhythm / (2 * PI);
   rig.root.updateMatrixWorld();
   const parts = [partOf(phase, 0, stride.lope[e]), partOf(phase, 1, stride.lope[e])], aloft = parts.some(t => t >= stands), far = max(strayed(rig, m, 0), strayed(rig, m, 1));

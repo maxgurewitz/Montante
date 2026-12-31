@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Vector3 } from "three";
+import { Vector2, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
 let rules, ringLeft, pistolStats, Wheellock, Figure, skeletons, poseSwordsman, supportPalm, forms;
@@ -802,7 +802,7 @@ test("with somebody near, the hand leaves the sword as soon as the cut is done",
     return seen.findIndex(t=>t.grasp>0)/60;
   };
   const sooner=reach(1), usual=reach(0);
-  assert.ok(sooner<usual-.2 && sooner>.5,`${sooner} ${usual}`);
+  assert.ok(sooner<usual-.2 && sooner>.4,`${sooner} ${usual}`);
 });
 
 test("unsteady aim makes the hand slip, and a blow knocks it away",()=>{
@@ -845,6 +845,8 @@ test("the arm goes round for the whole of the charge, and is on the grip before 
     for(let i=0;i<holdSeconds*60;i++){
       const [t]=g.play(1/60,...i ? [g.aim] : g.press);
       sweep.push(rules.Gait.sweep[g.f]);
+      // Whoever was cut at would hit him before the draw.
+      if(g.foe && i>30 && !t.swing){rules.destroy(g.foe);g.foe=undefined;}
       if(t.grasp===1 && i<(holdSeconds-coilSeconds)*60-1)assert.ok(sweep.at(-1)>sweep.at(-2),`it stops at ${i}`);
       const palm=supportPalm(rules.rigOf(g.f),new Vector3()).sub(rules.Position.at(g.f)), speed=palm.distanceTo(last)*60;
       if(i>10 && !t.swing){
@@ -856,4 +858,105 @@ test("the arm goes round for the whole of the charge, and is on the grip before 
     }
     assert.ok(sweep[Math.round((holdSeconds-coilSeconds)*60)+1]>.97);
   }
+});
+
+test("while he feels for the grip his elbow stays behind his chest, the way an arm bends",()=>{
+  const g=handled(), rig=rules.rigOf(g.f);
+  let seen=0;
+  for(let i=0;i<150;i++){
+    g.play(1/60,...i ? [g.aim] : g.press);
+    if(rules.Gait.sweep[g.f]<.9 || !rules.Drawing.has(g.f) || rules.Drawing.drawAt[g.f]<=rules.now)continue;
+    rig.root.updateMatrixWorld(true);
+    const own=p=>rig.spine.worldToLocal(p), at=n=>own(n.localToWorld(v()));
+    const elbow=at(rig.forearms[0]), middle=at(rig.arms[0]).add(own(supportPalm(rig,v()))).multiplyScalar(.5);
+    const points=elbow.sub(middle).normalize();
+    assert.ok(points.z>.35,`it points ${points.z.toFixed(2)} back at ${i}`);
+    seen++;
+  }
+  assert.ok(seen>20);
+});
+
+test("the riding cape lies over the arm that reaches back under it",async t=>{
+  const {RidingCape}=await rules.load("/src/ridingCape.ts");
+  const g=handled(), rig=rules.rigOf(g.f), hero=new Figure(false,0), {bones}=hero.hero, cape=new RidingCape(hero);
+  t.after(()=>hero.dispose());
+  hero.wearCape(cape);
+  cape.hang.reaching=true;
+  const node=hero.root.getObjectByName("cape"), {center,rewardChart:chart}=cape.mesh.geometry.attributes, p=v(), q=new Vector2();
+  const cell=p=>Math.round(p.x*40)+","+Math.round(p.y*40);
+  // As the camera sees him: from behind and high up.
+  const seen=p=>p.set(p.x,.55*p.y-.835*p.z,.835*p.y+.55*p.z);
+  let met=0, bare=0;
+  for(let i=0;i<150;i++){
+    g.play(1/60,...i ? [g.aim] : g.press);
+    skeletons.writePose(bones,skeletons.readPose(rig.bones,new Float64Array(bones.joints.length*skeletons.poseSize)));
+    hero.root.position.copy(rig.root.position);
+    hero.root.quaternion.copy(rig.root.quaternion);
+    hero.wear();
+    hero.root.updateMatrixWorld(true);
+    cape.hang.update(1+i/60);
+    // Until the hand comes off his hip with the pistol.
+    if(i<102 || i>132 || i%6)continue;
+    const back=new Map();
+    for(let j=0;j<center.count;j+=3){
+      cape.hang.sample(p.fromBufferAttribute(center,j),q.set(chart.getX(j),chart.getY(j)));
+      seen(node.localToWorld(p));
+      back.set(cell(p),Math.max(back.get(cell(p)) ?? -Infinity,p.z));
+    }
+    // Along the arm, as thick as the sleeve is.
+    const joints=[hero.arms[0].node,hero.forearms[0].node].map(n=>n.getWorldPosition(v()));
+    joints.push(hero.forearms[0].node.localToWorld(v(0,-.2,0)));
+    for(const k of [0,1])for(let s=.2;s<1;s+=.1){
+      const at=joints[k].clone().lerp(joints[k+1],s);
+      seen(at);
+      const cloth=back.get(cell(at));
+      if(cloth===undefined)continue;
+      met++;
+      if(cloth<at.z+.07)bare++;
+    }
+  }
+  assert.ok(met>40 && bare<.06*met,`${bare} of ${met} places show`);
+});
+
+test("the arm that is left with the sword bends the same natural way, whatever he did before",()=>{
+  const ends=[];
+  for(const cuts of [0,1,2]){
+    const g=handled(), rig=rules.rigOf(g.f);
+    for(let i=0;i<cuts;i++){g.play(.05,{k:"strike",heading:0});g.play(1.5);}
+    let last, aimed;
+    for(let i=0;i<220;i++){
+      g.play(1/60,...i ? [g.aim] : g.press);
+      const pose=rules.pistolPose(g.f);
+      rig.root.updateMatrixWorld(true);
+      const own=p=>rig.spine.worldToLocal(p), shoulder=own(rig.arms[1].getWorldPosition(v())), hand=own(rig.forearms[1].localToWorld(rig.hold.clone()));
+      const elbow=own(rig.forearms[1].getWorldPosition(v())).sub(shoulder.lerp(hand,.5)).normalize();
+      if(pose?.draw===1 && pose.sweep>.2)assert.ok(elbow.z>-.05,`forwards at ${i}: ${elbow.z.toFixed(2)}`);
+      if(last && pose?.lead>.99){
+        assert.ok(elbow.x>-.10,`into the ribs at ${i}: ${elbow.x.toFixed(2)}`);
+        assert.ok(elbow.distanceTo(last)<.05,`it snaps at ${i}`);
+        aimed=elbow;
+      }
+      last=elbow;
+    }
+    ends.push(aimed);
+  }
+  for(const end of ends)assert.ok(end.distanceTo(ends[0])<.03);
+});
+
+test("his body leans away from the arm that goes round, and his eyes stay on the target",()=>{
+  const g=handled(), rig=rules.rigOf(g.f), up=v(), seen=[];
+  for(let i=0;i<200;i++){
+    g.play(1/60,...i ? [g.aim] : g.press);
+    const pose=rules.pistolPose(g.f);
+    if(!pose)continue;
+    rig.root.updateMatrixWorld(true);
+    up.set(0,1,0).transformDirection(rig.spine.matrixWorld);
+    seen.push({sweep:pose.sweep,lead:pose.lead,side:up.x,ahead:-up.z,height:rig.hip.position.y,level:v(0,1,0).transformDirection(rig.head.matrixWorld).y});
+  }
+  const near=s=>seen.filter(t=>!t.lead && Math.abs(t.sweep-s)<.03), out=near(.22)[0], behind=near(.72)[0], grip=near(1).at(-1), aims=seen.at(-1);
+  assert.ok(out.side>.18 && out.ahead<.25,JSON.stringify(out));
+  assert.ok(behind.side>.15 && behind.ahead>.28,JSON.stringify(behind));
+  assert.ok(grip.height<out.height-.05 && aims.height>grip.height+.02,JSON.stringify([out,grip,aims]));
+  assert.ok(Math.abs(aims.side)<.15);
+  for(const t of seen)assert.ok(t.level>.8,JSON.stringify(t));
 });

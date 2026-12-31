@@ -96,7 +96,7 @@ const stab = {
 // is straight ahead, and more than that is on the way to the ground.
 const overheadCut = {
   yaw: [0, 2.72, 2.94, 3.04, Math.PI, Math.PI, 2.74, 1.90],
-  pitch: [0, .84, .60, .84, 2.30, 3.40, 3.56, 3.20],
+  pitch: [0, .84, .55, .45, 2.30, 3.40, 3.56, 3.20],
 };
 // Round to someone behind on two steps, as in the spin. The turn is over sooner.
 // The sword stays close to him on the way, held high, and comes straight down as
@@ -131,7 +131,7 @@ const passingLeft = handPath(false, [
 type Path = [number, number, number][];
 const composed = {
   highCross: { normal: [-.45, 1, .10], palms: [[.12,.62,-.36], [.03,.90,-.26], [-.02,.96,-.18], [.14,.74,-.32], [.01,.38,-.56], [-.13,.16,-.40], [-.17,.14,-.31]] },
-  lowCross: { normal: [.20, 1, -.24], palms: [[.12,.62,-.36], [.03,.90,-.26], [-.02,.96,-.18], [.16,.62,-.36], [.02,.20,-.57], [-.13,.16,-.42], [-.17,.15,-.31]] },
+  lowCross: { normal: [.20, 1, -.24], palms: [[.12,.62,-.36], [.03,.90,-.26], [-.02,.96,-.18], [.19,.62,-.38], [.02,.20,-.57], [-.13,.16,-.42], [-.17,.15,-.31]] },
   risingDrive: { normal: [.75, 1, -.04], palms: [[.20,.50,-.27], [.20,.66,-.24], [.16,.44,-.34], [.04,.34,-.60], [-.06,.36,-.62], [-.14,.26,-.44], [-.17,.17,-.32]] },
   fallingDrive: { normal: [-.80, 1, 0], palms: [[.19,.52,-.28], [.16,.84,-.24], [.10,.88,-.32], [.02,.60,-.58], [-.07,.28,-.60], [-.15,.13,-.42], [-.18,.14,-.31]] },
   highYield: { normal: [-.10, 1, .08], palms: [[.20,.36,-.32], [.23,.36,-.36], [.16,.38,-.50], [.03,.40,-.62], [-.10,.36,-.56], [-.20,.24,-.41], [-.19,.16,-.33]] },
@@ -328,6 +328,29 @@ export function wheelOverhead(wheel: WheelingStroke, e: number) { return wheel.a
 // Both of these come straight down from overhead. Only the first dives.
 export function wheelDownright(wheel: WheelingStroke, e: number) { return wheelOverhead(wheel, e) || wheelTurningAbout(wheel, e); }
 function wheelContact(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? .59 : wheelSpinning(wheel, e) ? .5 : wheelRising(wheel, e) ? .534 : .558; }
+// Drama is in the contrast. These strikes go up quickly, nearly stop for a beat
+// with the hips already open, and then fall all at once. Each pair is a time and
+// how far along its path the strike is by then. The feet, the hips and the hands
+// all follow. The moment of contact stays where it is without any of this.
+type Tempo = readonly (readonly [time: number, along: number])[];
+const crossing: Tempo = [[0, 0], [.26, .345], [.45, .405], [.558, .558], [.64, .675], [1, 1]];
+const tempos: Partial<Record<Attack, Tempo>> = {
+  highCross: crossing, lowCross: crossing,
+  overhead: [[0, 0], [.24, .26], [.445, .375], [.558, .558], [.62, .69], [1, 1]],
+  about: [[0, 0], [.36, .34], [.49, .42], [.59, .59], [.655, .70], [1, 1]],
+  stab: [[0, 0], [.16, .20], [.25, .25], [.40, .50], [.455, .535], [.60, .715], [1, 1]],
+};
+// Smooth, and never backwards. Both ends run at the usual pace, where one
+// strike hands over to the next.
+function alongAt(tempo: Tempo, time: number) {
+  let i = 0;
+  while (i < tempo.length - 2 && time > tempo[i + 1][0]) i++;
+  const pace = (k: number) => (tempo[k + 1][1] - tempo[k][1]) / (tempo[k + 1][0] - tempo[k][0]);
+  const through = (k: number) => k === 0 || k === tempo.length - 1 ? 1 : 2 / (1 / pace(k - 1) + 1 / pace(k));
+  const [t0, p0] = tempo[i], [t1, p1] = tempo[i + 1], span = t1 - t0, t = (time - t0) / span;
+  const m0 = through(i) * span, m1 = through(i + 1) * span;
+  return p0 + t * (m0 + t * (3 * (p1 - p0) - 2 * m0 - m1 + t * (2 * (p0 - p1) + m0 + m1)));
+}
 export function wheelImpactPulse(wheel: WheelingStroke, e: number) {
   const offset = (wheel.phase[e] - wheelContact(wheel, e)) / .135;
   return Math.max(0, 1 - offset * offset) ** 2;
@@ -439,8 +462,9 @@ function advanceWheelStep(wheel: WheelingStroke, e: number, dt:number) {
   // Yield the first half of the pass to the feet. The shoulders trail
   // the pivot, then the edge overtakes it as the second boot catches.
   const t=wheel.clock[e]-wheelContact(wheel, e);
-  wheel.phase[e] = wheel.clock[e]+.52*t*Math.max(0,1-(t/.175)**2)**4;
-  const u=MathUtils.smootherstep(wheel.clock[e],.035,wheelTurningAbout(wheel, e) ? .60 : .76);
+  const about=wheelTurningAbout(wheel, e);
+  wheel.phase[e] = about ? alongAt(tempos.about!, wheel.clock[e]) : wheel.clock[e]+.52*t*Math.max(0,1-(t/.175)**2)**4;
+  const u=MathUtils.smootherstep(wheel.clock[e],.035,about ? .60 : .76);
   const steerRoom=1-MathUtils.smoothstep(wheel.clock[e],.24,.45);
   const rear=wheel.spinStart[e]+wheel.flank[e]*Math.PI;
   const bearing=MathUtils.clamp(wheelAimHeading(wheel, e),rear-(Math.PI-spinningFrom),rear+(Math.PI-spinningFrom));
@@ -504,7 +528,8 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   // the shared guard tangents. The falling path needs a stronger burst.
   const t = wheel.clock[e] - wheelContact(wheel, e);
   const burst = Math.max(0, 1 - (t / .23) ** 2) ** 5;
-  wheel.phase[e] = wheel.clock[e] + t * burst * (wheelRising(wheel, e) ? .56 : .90);
+  const tempo = tempos[wheel.attack.of(e)];
+  wheel.phase[e] = tempo ? alongAt(tempo, wheel.clock[e]) : wheel.clock[e] + t * burst * (wheelRising(wheel, e) ? .56 : .90);
 
   const error = wheelAimHeading(wheel, e) - wheel.facing[e];
   const turnAcceleration = 14 + 4 * pivotPush;

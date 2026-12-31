@@ -20,6 +20,21 @@ Two things make this renderer unusual:
 - Characters are made of **Gaussian splats**: many overlapping quads, one large shader, and depth written by the fragment shader. That rules out most early depth rejection, so overlap is expensive.
 - That shader is compiled in **many variants** through `defines` (species, wounds, cut sections, blood). Any of them can turn up for the first time in the middle of a fight.
 
+## Resolution that follows the frame rate
+
+`src/view/sharpness.ts` gives up pixels when frames come late. Not every browser tells how long the graphics card took, so late frames may just as well come from the processor or from a phone that saves its battery. Each change therefore has to prove itself:
+
+```ts
+every(2 seconds) {
+  if (onTrial && slower) { undo(); wait *= 2; }
+  else if (slow && !pixelsAreNotToBlame) {
+    if (!atLowest) lower();
+    else if (noFasterThanBeforeGoingDown) restore();   // if it holds: pixelsAreNotToBlame, for some minutes
+  }
+  else if (fast || rested(wait)) raiseOnTrial();
+}
+```
+
 ## Measuring without a graphics card
 
 Frame times from a software renderer say nothing about a phone. What does carry over is the work that is asked of the driver, and to some extent the time the CPU spends asking.

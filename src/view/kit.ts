@@ -1,9 +1,8 @@
 import * as T from "three";
 import { CinderBombs } from "../cinderBombs";
-import { featherCloak } from "../featherCloak";
 import type { Figure } from "../figures";
 import { giftIds, type GiftId } from "../keeperVisit";
-import { bleach, type Livery } from "../livery";
+import type { Livery } from "../livery";
 import type { RewardSlot } from "../bossRewards";
 import { BeltFitting, CloakFitting, CollarFitting, PairedFitting, PistolFitting, type RewardFitting } from "../rewardFitting";
 import { moccasin } from "../rewardModels";
@@ -24,7 +23,6 @@ export class Kit {
   private armbands?: T.Mesh[];
   private gloves?: T.Mesh[];
   private boots?: T.Mesh[];
-  private cloak?: T.Mesh;
   private gem?: T.Group;
   private readonly worn = new Set<GiftId>();
 
@@ -33,6 +31,8 @@ export class Kit {
     this.bombs = new CinderBombs(this.joint("thigh-left"));
     figure.bones[0].node.add(this.bombs.belt);
     stage.scene.add(this.bombs.root);
+    // It is there from the beginning, for whoever earns it.
+    figure.cloak!.surface.visible = false;
   }
   private joint(name: string) { return this.figure.root.getObjectByName(name)!; }
   private hang(mesh: T.Mesh, joint: string) {
@@ -63,16 +63,6 @@ export class Kit {
     });
   }
   private bootPair() { return this.boots ??= ["foot-left", "foot-right"].map((name, i) => this.hang(moccasin(i ? 1 : -1), name)); }
-  private featherCloak() {
-    if (this.cloak) return this.cloak;
-    const cloak = this.cloak = featherCloak(false), material = cloak.material as T.ShaderMaterial;
-    material.defines.CAPE_CLOTH = 1;
-    material.uniforms.capeBones = { value: this.figure.cloak!.cloth.bones };
-    cloak.frustumCulled = false;
-    this.hang(cloak, "cape");
-    if (this.livery === "bone") bleach(cloak);
-    return cloak;
-  }
   private belted() {
     if (this.pistol) return this.pistol;
     const pistol = this.pistol = new Wheellock(this.figure);
@@ -102,7 +92,7 @@ export class Kit {
       case "wheellock": if (on) this.belted().equip(); else this.pistol?.reset(); return;
       case "cinder-bombs": if (on) this.bombs.belt.equip(); else this.bombs.belt.reset(); return;
       case "grafted-point": this.figure.setSwordPoint(on); return;
-      case "feather-cloak": this.featherCloak().visible = on; return;
+      case "feather-cloak": this.figure.cloak!.surface.visible = on; return;
       case "sanguine-amethyst":
         if (!this.gem) {
           this.gem = swordAmethyst(this.gemFlash);
@@ -138,7 +128,7 @@ export class Kit {
       case "feathered-moccasins": return new PairedFitting(slot, this.bootPair(), slot.id);
       case "wheellock": return new PistolFitting(slot, this.belted().socket);
       case "cinder-bombs": return new BeltFitting(slot, this.bombs.belt);
-      case "feather-cloak": return new CloakFitting(slot, this.featherCloak());
+      case "feather-cloak": return new CloakFitting(slot, this.figure.cloak!.surface);
       // The sword fittings use the blade's socket and the pommel as their targets.
       case "sanguine-amethyst": case "grafted-point": return undefined;
       case "dog-collar": return new CollarFitting(slot, this.figure, this.dog().model);

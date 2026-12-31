@@ -37,6 +37,8 @@ export function sampleTexel<V extends T.Vector3|T.Vector4>(bytes:Uint8Array,size
 // Four bytes for each metre: sod, shale, tone and damp.
 export class SoilField {
   constructor(protected seed:number,public pondDepth?:(x:number,z:number)=>number){}
+  // Where a loose stone leaves the grass no room. Only the eye notices it.
+  stone?:(x:number,z:number)=>boolean;
   private readonly nearby=new Uint8Array(16);
 
   write(x:number,z:number,data:Uint8Array,i:number) {

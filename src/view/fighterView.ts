@@ -211,6 +211,7 @@ export class FighterView {
       this.kit.hound?.draw(f, this.houndTrack, moment, this.clock);
     }
     this.figure.injuries!.setHealth(healthOf(f));
+    if (this.cape) this.cape.hang.reaching = Study.handling[arena] === 1 && Gait.grasp[f] > 0;
     // The Feather cloak needs both shoulders.
     this.wearCape(!owns(f, "feather-cloak") && GiftWalk.gift.of(f) !== "feather-cloak");
     if (!this.dressing(f, moment) && !this.pet(f, moment)) {
@@ -477,9 +478,9 @@ export class FighterView {
     else sound.landed(at, 1);
   }
   blade(heel: T.Vector3, tip: T.Vector3, nextHeel: T.Vector3, nextTip: T.Vector3, spin: number, dt: number) {
-    const { stage: { meadow, ponds, snow, sound }, clock } = this;
+    const { stage: { meadow, ponds, snow, sound, wilds }, clock } = this;
     if (meadow?.root.visible) {
-      const severed = meadow.grid.cut(heel, tip, nextHeel, nextTip, clock, meadow.chaff);
+      const severed = meadow.grid.cut(heel, tip, nextHeel, nextTip, clock, meadow.heads) + (wilds?.cut(heel, tip, nextHeel, nextTip, clock) ?? 0);
       if (severed && clock >= this.nextRustle) {
         sound.cutGrass(nextTip, severed);
         this.nextRustle = clock + .17;
@@ -511,7 +512,7 @@ export class FighterView {
     this.attacker.updateMatrixWorld();
     this.figure.injuries!.setHealth(healthOf(f), this.attacker);
     if (!lost) return;
-    const { ponds, lawn, snow } = stage;
+    const { ponds, lawn, snow, wilds } = stage;
     if (ponds && at.y < .3) ponds.bleed(at, .046, .032);
     stage.spatter(this.mark.copy(at).setY(at.y + 1), travel, healthOf(f) === 0);
     // The fighter's own wounds throw no drops that the lawn or the snow could catch.
@@ -519,6 +520,7 @@ export class FighterView {
       const reach = .2 + 1.1 * Math.random(), side = .7 * (Math.random() - .5);
       lawn.grid.bleed(this.mark.set(at.x + travel.x * reach - travel.z * side, 0, at.z + travel.z * reach + travel.x * side), .02 + .02 * Math.random(), 0, clock);
       if (snow && snowLies(at.x, at.z)) snow.bleed(this.mark, .012 + .016 * Math.random(), 0);
+      wilds?.bleed(this.mark, .012 + .016 * Math.random(), 0);
     }
   }
   woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }

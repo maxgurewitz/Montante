@@ -2,6 +2,7 @@ import type * as THREE from "three";
 import { isFolk, jackalForm, vultureForm } from "./bestiary";
 import { sculptLayout } from "./creatureSculpt";
 import { beastDimensions, buildEnemyPart, type EnemyPart } from "./enemySurface";
+import { featherCloak } from "./featherCloak";
 import { heroFace } from "./heroFace";
 import { buildHeroPart, type HeroPart } from "./heroSurface";
 import { prepareSkinCells } from "./skinCells";
@@ -32,6 +33,7 @@ function make({ kind, side, index, form, key }: PartShape) {
   );
   const face = !beast && kind === "head", name = "part/" + key;
   const mesh = isFolk(form) ? clayPart(name, () => buildEnemyPart(kind as EnemyPart, form, index, side))
+    : kind === "cape" ? featherCloak(false)
     : face ? bakedPair(name, heroFace, () => heroFace(5))!
     : bakedCloud(name, () => beast ? buildEnemyPart(kind as EnemyPart, form, index, side, layoutOf({ kind, side, form }))
       : buildHeroPart(kind as HeroPart, side), kind !== "weapon" && !detailedFace, beast);

@@ -191,7 +191,7 @@ export class TreeField {
     }
   }
 
-  private oak(x:number,z:number) {
+  oakAt(x:number,z:number) {
     const key=keyOf(x,z);
     let oak=this.oaks.get(key);
     if(!oak)this.oaks.set(key,oak=new Oak(x,z,this.seed,this.varied,this.drySite));
@@ -208,7 +208,7 @@ export class TreeField {
     const cx=Math.round(player.x/treeSpacing),cz=Math.round(player.z/treeSpacing);
     const near:{oak:Oak;distance:number}[]=[];
     for(let z=cz-2;z<=cz+2;z++)for(let x=cx-2;x<=cx+2;x++){
-      const oak=this.oak(x,z);
+      const oak=this.oakAt(x,z);
       near.push({oak,distance:(oak.position.x-player.x)**2+(oak.position.z-player.z)**2});
     }
     near.sort((a,b)=>a.distance-b.distance);

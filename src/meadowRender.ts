@@ -95,16 +95,52 @@ export function stalkGeometry(){
   return {geometry,distantStart,stemStart};
 }
 
-const fragmentShader=/*glsl*/`
+// How a stalk leans in the wind and what color it has, which a head that has
+// been cut off takes along.
+export const stalkShader=/*glsl*/`
+vec2 swayAt(vec2 root,float h,float phase,float time,float season,out float surge){
+  // A gust passes across the stand. Secondary ripples travel across
+  // its front, and the ears trail the stem before springing back.
+  vec2 gust=gustAt(root,time);
+  surge=gust.y;
+  float ripple=sin(2.4*root.x+1.6*root.y-3.8*time+phase*.38);
+  float lag=sin(phase+4.1*time-h*1.45);
+  vec2 axis=vec2(cos(phase),sin(phase));
+  vec2 breeze=vec2(.14+.31*surge+.044*ripple,-.085+.076*cos(gust.x+root.x*.22));
+  vec2 lean=breeze+axis*(.145+.065*lag);
+  if(snowCover>0.)lean+=seasonGust(root,season-.12*h);
+  return lean;
+}
+void stalkTones(float h,float phase,float size,float gold,float season,vec4 bloom,float bloomed,bool spike,out vec3 leaf,out vec3 head){
+  leaf=mix(vec3(.038,.083,.024),vec3(.235,.185,.058),gold);
+  head=mix(vec3(.53,.55,.54),vec3(.53,.381,.185),gold);
+  if(yearLook.x+yearLook.y>0.) {
+    leaf=mix(leaf,mix(vec3(.058,.144,.060),vec3(.133,.181,.082),gold),yearLook.x);
+    leaf=mix(leaf,mix(vec3(.090,.088,.028),vec3(.270,.150,.045),gold),yearLook.y);
+    // Full stems with soft golden tips.
+    head=mix(head,mix(vec3(.55,.49,.40),vec3(.50,.32,.15),gold),yearLook.y);
+  }
+  if(snowCover>0.){
+    // Bleached to straw from the root up, with rime on the plumes and the tips.
+    float bleached=winterPart(season-.8*h,vec2(0.,.7),vec2(1.2,2.));
+    float rime=winterPart(season,vec2(1.1,2.),vec2(.1,.9));
+    leaf=mix(leaf,mix(vec3(.150,.112,.062),vec3(.265,.205,.118),gold),.92*bleached);
+    leaf=mix(leaf,vec3(.40,.43,.47),.55*rime*smoothstep(.55,1.,h));
+    head=mix(head,vec3(.46,.47,.48),.62*rime);
+  }
+  head=mix(leaf,head,smoothstep(.94,1.26,size));
+  if(spike)head=mix(head,bloom.rgb*bloom.rgb*(.78+.40*fract(phase*3.7)),smoothstep(0.,.6,bloomed));
+}
+`;
+
+export const fragmentShader=/*glsl*/`
 #include <fog_pars_fragment>
 uniform sampler2D silk;
 varying vec2 tex;
 varying vec3 light;
 varying float remaining;
-#ifdef ROOTED
 varying vec4 splash;
 varying vec3 irradiance;
-#endif
 void main(){
   if(remaining<0.)discard;
   vec3 rgb=light;
@@ -126,7 +162,6 @@ void main(){
     fibres=(.34+.82*fiber.r)*(.54+.52*fiber.a)*(.64+.55*tex.y);
     rgb*=fibres;
   }
-#ifdef ROOTED
   if(splash.x!=0.){
     // Coordinates live on the plant, so drops travel with the bent ear.
     // Each splash has a broken edge, a tapering run and smaller flecks.
@@ -146,7 +181,6 @@ void main(){
     float glint=wet*pow(max(0.,1.-abs(edge+.14)*9.),3.)*.16;
     rgb=mix(rgb,irradiance*(ink*(.31+.7*fibres)+glint),coverage);
   }
-#endif
   gl_FragColor=vec4(rgb,1.);
   #include <fog_fragment>
 }`;
@@ -156,14 +190,14 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
   canopyLight.minFilter=canopyLight.magFilter=T.LinearFilter;
   canopyLight.needsUpdate=true;
   return new T.ShaderMaterial({
-    defines:{ROOTED:1,SHORT_END:meadowRange.shortLeaves.toFixed(1),
+    defines:{SHORT_END:meadowRange.shortLeaves.toFixed(1),
       LEAF_END:meadowRange.tallLeaf.toFixed(1),FIELD_END:meadowRange.horizon.toFixed(1)},
     fog:true,
     side:T.DoubleSide,
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
       liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},partnerCanvas:{value:partnerCanvas},stainOpacity:{value:1},
       fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},...yearUniforms,snowCover:winter.cover,seasonTurn:winter.turn,time:{value:0},focus:{value:new T.Vector2()}},
-    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+seasonShader+yearShader+grassFallShader+/*glsl*/`
+    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+seasonShader+yearShader+grassFallShader+stalkShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
@@ -204,17 +238,10 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float age=max(0.,time-track.z);
       vec2 pressed=bentNow(track.xy*(1.-smoothstep(.4,2.1+5.8*length(track.xy),age)),time,.03*h,${giveShader(tallGive)});
       float fold=length(pressed);
-      // A gust passes across the stand. Secondary ripples travel across
-      // its front, and the ears trail the stem before springing back.
-      vec2 gust=gustAt(root,time);
-      float wave=gust.x,surge=gust.y;
-      float ripple=sin(2.4*root.x+1.6*root.y-3.8*time+phase*.38);
-      float lag=sin(phase+4.1*time-h*1.45);
       vec2 axis=vec2(cos(phase),sin(phase));
-      vec2 breeze=vec2(.14+.31*surge+.044*ripple,-.085+.076*cos(wave+root.x*.22));
-      vec2 lean=breeze+axis*(.145+.065*lag);
       float season=snowCover>0. && seasonTurn.w!=0. ? seasonAge(root) : 0.;
-      if(snowCover>0.)lean+=seasonGust(root,season-.12*h);
+      float surge;
+      vec2 lean=swayAt(root,h,phase,time,season,surge);
       vec2 curve=lean*h*(1.-fold)+pressed;
       float upright=sqrt(max(.025,1.-dot(curve,curve)));
       vec3 stem=vec3(root.x,0.,root.y)+size*h*vec3(curve.x,upright,curve.y);
@@ -248,24 +275,8 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float opacity=weather.enabled ? weather.shadow.z : .94-.32*daylight.diffusion;
       float sun=cloudSun(p)*(1.-texture2D(figureMask,shadowUV).r*opacity);
       float gold=clamp(pigment.x+.19*axis.x,0.,1.);
-      vec3 leaf=mix(vec3(.038,.083,.024),vec3(.235,.185,.058),gold);
-      vec3 head=mix(vec3(.53,.55,.54),vec3(.53,.381,.185),gold);
-      if(yearLook.x+yearLook.y>0.) {
-        leaf=mix(leaf,mix(vec3(.058,.144,.060),vec3(.133,.181,.082),gold),yearLook.x);
-        leaf=mix(leaf,mix(vec3(.090,.088,.028),vec3(.270,.150,.045),gold),yearLook.y);
-        // Full stems with soft golden tips.
-        head=mix(head,mix(vec3(.55,.49,.40),vec3(.50,.32,.15),gold),yearLook.y);
-      }
-      if(snowCover>0.){
-        // Bleached to straw from the root up, with rime on the plumes and the tips.
-        float bleached=winterPart(season-.8*h,vec2(0.,.7),vec2(1.2,2.));
-        float rime=winterPart(season,vec2(1.1,2.),vec2(.1,.9));
-        leaf=mix(leaf,mix(vec3(.150,.112,.062),vec3(.265,.205,.118),gold),.92*bleached);
-        leaf=mix(leaf,vec3(.40,.43,.47),.55*rime*smoothstep(.55,1.,h));
-        head=mix(head,vec3(.46,.47,.48),.62*rime);
-      }
-      head=mix(leaf,head,smoothstep(.94,1.26,plant.z));
-      if(spike)head=mix(head,bloom.rgb*bloom.rgb*(.78+.40*fract(phase*3.7)),smoothstep(0.,.6,spring));
+      vec3 leaf,head;
+      stalkTones(h,phase,plant.z,gold,season,bloom,spring,spike,leaf,head);
       vec3 tone=uv.x>=0.?head:leaf*(.53+.68*uv.y);
       tone*=.81+.19*axis.y+.18*surge;
       float back=pow(max(0.,dot(-eye,daylight.direction)),3.);
@@ -302,61 +313,4 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     }`,
     fragmentShader,
   });
-}
-
-// Recycle the same slots for flying seed heads and thin blade fragments.
-// Ballistic motion is evaluated on the GPU and never enters the physics world.
-export class Chaff {
-  private readonly origin=new T.InstancedBufferAttribute(new Float32Array(224*4),4).setUsage(T.DynamicDrawUsage);
-  private readonly travel=new T.InstancedBufferAttribute(new Float32Array(224*4),4).setUsage(T.DynamicDrawUsage);
-  // The color of a flower spike, and whether it is one.
-  private readonly tint=new T.InstancedBufferAttribute(new Float32Array(224*4),4).setUsage(T.DynamicDrawUsage);
-  private next=0;
-  private expires=0;
-  readonly mesh:T.Mesh<T.InstancedBufferGeometry,T.ShaderMaterial>;
-
-  constructor(field:T.ShaderMaterial){
-    const geo=new T.InstancedBufferGeometry();
-    geo.setIndex([0,1,2,2,1,3]);
-    geo.setAttribute("position",new T.Float32BufferAttribute([-1,0,0,1,0,0,-1,1,0,1,1,0],3));
-    geo.setAttribute("origin",this.origin);geo.setAttribute("travel",this.travel);geo.setAttribute("tint",this.tint);
-    geo.instanceCount=0;
-    this.mesh=new T.Mesh(geo,new T.ShaderMaterial({
-      side:T.DoubleSide,uniforms:field.uniforms,fragmentShader,
-      vertexShader:daylightShader+/*glsl*/`
-      attribute vec4 origin,travel,tint;
-      uniform float time;
-      varying vec2 tex;
-      varying vec3 light;
-      varying float remaining;
-      void main(){
-        float age=time-origin.w;
-        float t=clamp(age,0.,1.);
-        float a=travel.w+6.*sin(travel.w)*t;
-        vec3 p=origin.xyz+travel.xyz*t*(1.-.38*t)+vec3(.69*t*t,-5.4*t*t,0.);
-        bool ear=travel.w>0.;
-        float width=ear?.065+.030*tint.a:.013;
-        tex=ear?vec2(.5+.5*position.x+2.*tint.a,position.y):vec2(-1.);
-        remaining=min(1.-age,p.y);
-        vec4 pos=viewMatrix*vec4(p,1.);
-        pos.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*vec2(position.x*width,(position.y-.5)*.29);
-        light=(ear?mix(vec3(.65,.54,.34),tint.rgb,tint.a):vec3(.25,.21,.065))*(daylight.ambient+.68*daylight.direct);
-        gl_Position=projectionMatrix*pos;
-      }`,
-    }));
-    this.mesh.frustumCulled=false;
-    this.mesh.visible=false;
-  }
-
-  emit(x:number,y:number,z:number,vx:number,vz:number,time:number,ear:boolean,flower?:T.Color){
-    const i=this.next;
-    this.next=(i+1)%this.origin.count;
-    this.origin.setXYZW(i,x,y,z,time);
-    this.tint.setXYZW(i,flower?.r ?? 0,flower?.g ?? 0,flower?.b ?? 0,Number(!!flower));
-    this.travel.setXYZW(i,vx+Math.random()*2-1,1+Math.random()*2.2,vz+Math.random()*2-1,(ear?1:-1)*Math.random()*6.28);
-    this.mesh.geometry.instanceCount=Math.max(this.mesh.geometry.instanceCount,i+1);
-    this.expires=time+1;
-    this.origin.needsUpdate=this.travel.needsUpdate=this.tint.needsUpdate=true;
-  }
-  update(time:number){ this.mesh.visible=time<this.expires; }
 }

@@ -31,7 +31,7 @@ import type { Stage } from "./stage";
 // Everything on the page that a cue can touch.
 type Handlers = { [K in CueName]: (...args: Parameters<Effects[K]>) => Undo | void };
 // These need nothing but the enemies and the ground.
-const fieldCues = ["enemyWarns", "enemyStrikes", "enemyLooses", "enemyStep", "enemyBrakes", "enemyLands", "enemyStomps", "enemyHit",
+const fieldCues = ["enemyActs", "enemyWarns", "enemyStrikes", "enemyLooses", "enemyStep", "enemyBrakes", "enemyLands", "enemyStomps", "enemyHit",
   "enemyWounded", "enemyKilled", "shotLanded", "acidEmitted", "acidSplashed", "chimeraPaw", "chimeraAttack", "chimeraRoar", "chimeraFell",
   "grizzlyPaw", "grizzlyAttack", "grizzlyMaul", "grizzlyQuake", "grizzlyOak", "grizzlyFell",
   "centipedeSound", "centipedeCry", "centipedeDirt", "centipedeCrawl", "centipedeStep", "centipedeSpill", "centipedeSevered",

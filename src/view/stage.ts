@@ -20,6 +20,8 @@ import { Snow } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
 import type { ReturnSite } from "../worldSeed";
+import type { Wilds } from "../wild/wilds";
+import { Sharpness } from "./sharpness";
 
 // The ponds bring large textures, so they load beside everything else.
 const pondAssets = import("../ponds");
@@ -61,6 +63,8 @@ export class Stage {
   ponds?: InstanceType<PondModule["Ponds"]>;
   meadow?: Meadow;
   lawn?: Lawn;
+  // The small things of the land and its animals, on trial in a fixture.
+  wilds?: Wilds;
   readonly snow: Snow;
   readonly season = new SeasonTurn();
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
@@ -102,6 +106,7 @@ export class Stage {
     // Read the camera's horizontal right axis during orbit and lock-on transitions.
     this.sound = new GameSound(this.ears, () => Math.atan2(-camera.matrixWorld.elements[2], camera.matrixWorld.elements[0]), sampleSurface);
   }
+  get seed() { return this.country?.seed ?? 0; }
   async load() { this.pondModule = await pondAssets; }
 
   // Lay out a country, or the one that is there with its trees whole again.
@@ -134,12 +139,14 @@ export class Stage {
         this.meadow = grass ? new Meadow(ground, seed, shadows) : undefined;
         if (this.meadow) scene.add(this.meadow.root);
       }
+      if (this.meadow) this.meadow.heads.wet = this.ponds?.wet;
       this.dressGrass();
       this.sound.setMeadow(!!this.meadow);
       this.snow.settle(seed, this.ponds?.layout, this.snowfall);
       this.ponds?.ice(this.snow.map);
       this.bury();
       this.sound.setSnow(this.snow.depthAt.bind(this.snow), this.ponds?.frozen);
+      this.wilds?.settle();
     }
     trees.reset(seed, varied);
     if (clearing) { this.season.settle(season); return; }
@@ -256,11 +263,12 @@ export class Stage {
   // Returns how much standing grass was in the way. A landing has a `shock` of 1.
   press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number, shock = 0) {
     this.lawn?.grid.press(at, vx, vz, radius, weight, this.clock, shock);
+    this.wilds?.press(at, vx, vz, radius, weight, this.clock);
     return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock, shock) : 0;
   }
-  // Blood reaches the ground. True when that is under water.
+  // Blood reaches the ground. True when that is under water or a stone.
   readonly bleed: NonNullable<BloodSpill["waterContact"]> = (p, radius, deposit, pigment, speed) => {
-    if (this.ponds?.bleed(p, radius, deposit, pigment)) return true;
+    if (this.wilds?.bleed(p, radius, deposit, pigment, speed) || this.ponds?.bleed(p, radius, deposit, pigment)) return true;
     this.lawn?.grid.bleed(p, radius, deposit, this.clock, pigment);
     // It also falls on the soil below, which shows where the snow has gaps.
     if (snowLies(p.x, p.z)) this.snow.bleed(p, radius, deposit, pigment, speed);
@@ -268,6 +276,7 @@ export class Stage {
   };
   // The spray that a cut throws over whatever stands or lies behind it.
   spatter(p: T.Vector3, travel: T.Vector3, lethal: boolean, pigment?: BloodPigment) {
+    this.wilds?.spatter(p, travel, lethal, pigment);
     if (this.meadow?.root.visible) this.meadow.grid.stain(p, travel, this.clock, lethal, pigment);
     if (snowLies(p.x, p.z)) this.snow.spatter(p, travel, lethal, pigment);
   }
@@ -299,26 +308,13 @@ export class Stage {
   }
 
   // ---- The size of the picture
-  private renderScale = 1;
-  private sampled = 0;
-  private samples = 0;
+  private readonly sharpness = new Sharpness();
   // Trade sharpness for speed when the frames come late, and take it back.
-  adapt(elapsed: number) {
-    if (elapsed >= 2) return;
-    this.sampled += elapsed;
-    this.samples++;
-    if (this.sampled < 2) return;
-    const average = this.sampled / this.samples;
-    const next = average > .032 ? Math.max(.58, this.renderScale - .1) : average < .019 ? Math.min(1, this.renderScale + .05) : this.renderScale;
-    this.sampled = this.samples = 0;
-    if (next === this.renderScale) return;
-    this.renderScale = next;
-    this.resize();
-  }
+  adapt(elapsed: number) { if (this.sharpness.frame(elapsed)) this.resize(); }
   // True when the shape of the picture has changed, and not only its size.
   resize() {
     const { canvas, camera, renderer } = this, w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
-    renderer.setPixelRatio(this.renderScale * Math.min(devicePixelRatio, 1.4, Math.sqrt(1100000 / (w * h))));
+    renderer.setPixelRatio(this.sharpness.scale * Math.min(devicePixelRatio, 1.4, Math.sqrt(1100000 / (w * h))));
     renderer.setSize(w, h, false);
     const changed = camera.aspect !== w / h;
     camera.aspect = w / h;

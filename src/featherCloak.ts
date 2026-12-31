@@ -1,10 +1,42 @@
 import * as T from "three";
-import { cloakSurface } from "./heroSurface";
 import { fittedCapePoint } from "./fittedAnatomy";
 import { bakedCloud, type Splat } from "./splats";
 
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 const mix = T.MathUtils.lerp;
+
+function cloakHem(w: number) {
+  const tear = (x: number, width: number, depth: number) =>
+    depth * Math.max(0, 1 - Math.abs(w - x) / width);
+  return (
+    1.09 -
+    0.17 * Math.abs(w) +
+    0.064 * Math.sin(w * 9) +
+    0.045 * Math.sin(w * 18.6) -
+    tear(-0.68, 0.055, 0.105) -
+    tear(0.17, 0.09, 0.128) -
+    tear(0.63, 0.06, 0.089)
+  );
+}
+function cloakSurface(u: number, t: number) {
+  const w = 2 * u - 1,
+    wave = w * 12.4 + t * 0.8 + Math.sin(w * 4.1 + t * 2.5) * 0.85;
+  const width = 0.252 + t * 0.225;
+  const drag = t * t;
+  const yoke = 1 - T.MathUtils.smoothstep(t, 0, .26);
+  return v(
+    w * width - 0.165 * drag + 0.041 * Math.sin(t * 4.8 + w * 2) * t,
+    0.027 - t * cloakHem(w) - 0.047 * (1 - t) * (1 - w * w)
+      + yoke * (.014 + .108 * (1 - w * w)),
+    0.045 +
+      0.251 * t +
+      0.206 * drag +
+      0.054 * (1 - w * w) +
+      (0.016 + t * 0.051) * Math.cos(wave) +
+      0.035 * t * Math.sin(t * 5 + w * 5) +
+      yoke * (.025 + .037 * (1 - w * w)),
+  );
+}
 
 // Rows of coverts overlap long flight feathers. Every vane has two cambered
 // faces, a curved quill, and breaks in its trailing edge.
