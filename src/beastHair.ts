@@ -3,23 +3,23 @@ import { isFolk, jackalForm, monkeyForm } from "./bestiary";
 import { cloudShader, cloudUniforms } from "./cloudLight";
 import { folkCoats } from "./folkCoats";
 import { dayNight, daylightShader } from "./dayNight";
-import { woundCapacity } from "./enemyWounds";
+import { slashes, woundCapacity } from "./enemyWounds";
 
 // A coat of real hairs for the furred animals, over the painted locks of their
 // skin. As on the Mistaken Cyclops each hair is a ribbon that turns to face the
 // camera, bends under its own weight and thins to nothing, and one that would be
 // thinner than a pixel is drawn a pixel wide and fades instead. An animal's coat
 // is denser than his, so here the hairs also gather into tufts at their tips,
-// and the roots lie in the shade of the rest. Only the study of the hair has it.
+// and the roots lie in the shade of the rest.
 const { sin, cos, abs, exp, max, min, hypot, sign, sqrt } = Math;
 const smooth = (x: number, from: number, to: number) => { const t = min(1, max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
 const segments = 4;
 // Beyond this many metres some hairs are left out, and the rest are wider.
 const fullHair = 7;
 
-export const newCoats = { worn: false };
+export const newCoats = { worn: true };
 // How much of the painted locks is left on the body and on the tail.
-const bodyLocks = { value: 1 }, tailLocks = { value: 1 }, sleekLocks = { value: 1 };
+const bodyLocks = { value: .55 }, tailLocks = { value: 0 }, sleekLocks = { value: 1 };
 // The locks of the jackal are fine enough already, but for its tail.
 export const locksOn = (kind: string, form: number) => kind === "tail" ? tailLocks : form === jackalForm ? sleekLocks : bodyLocks;
 export function wearNewCoats(worn: boolean) {
@@ -253,6 +253,8 @@ export function geometryOf(hairs: Hair[], follows: boolean, chance: () => number
     if (follows) add("follow", 1, h => [h.follow]);
     add("tuft", 4, h => [...h.tuft.toArray(), h.lift]);
     add("dye", 4, h => [...h.dye.toArray(), h.grown.droop]);
+    geometry.boundingSphere = new T.Sphere().setFromPoints(hairs.map(({ root }) => root));
+    geometry.boundingSphere.radius += max(...hairs.map(({ long }) => long));
     geometry.instanceCount = geometry.userData.hairs = hairs.length;
   }
   return geometry;
@@ -446,12 +448,13 @@ export class BeastHair extends T.Mesh<T.InstancedBufferGeometry, T.ShaderMateria
     super(geometry, new T.ShaderMaterial({
       uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), daylight: dayNight.uniform, ...cloudUniforms, viewportHeight: { value: 1 }, thicker: { value: 1 }, breeze: { value: 0 }, decay: { value: 0 },
         limp: { value: undefined }, stiff: { value: undefined }, hairDown: { value: undefined }, cutPlane: { value: new T.Vector4(0, 0, 0, 1) },
-        ...(wearer && Object.fromEntries(["cutCenters", "cutAxes", "cutWidths"].map(name => [name, { value: unhurt }]))), ...wearer?.uniforms },
-      defines: { ...wearer?.defines },
+        ...Object.fromEntries(slashes.map(name => [name, { value: unhurt }])), ...wearer?.uniforms },
+      defines: { WOUNDS: woundCapacity, ...wearer?.defines },
       vertexShader, fragmentShader, transparent: true, depthWrite: false, fog: true, side: T.DoubleSide, forceSinglePass: true,
     }));
     this.name = "hair";
-    this.frustumCulled = false;
+    // Hair costs most where nobody sees it, as a pack is mostly off the screen.
+    this.frustumCulled = !wearer;
     this.renderOrder = 1;
     const { uniforms } = this.material, sway = this.sway = new Sway(probe, wearer?.size ?? 1), full = fullHair * (wearer?.near ?? 1);
     [uniforms.limp.value, uniforms.stiff.value] = sway.lags;
@@ -476,7 +479,7 @@ export class BeastHair extends T.Mesh<T.InstancedBufferGeometry, T.ShaderMateria
   // The same hair on what a cut has left. What grew on the other side is gone.
   half(surface: T.Object3D, plane: T.Vector4) {
     const half = new BeastHair(this.geometry, this.probe, this.wearer).growOn(surface);
-    for (const name of ["cutCenters", "cutAxes", "cutWidths"]) if (this.wearer) half.material.uniforms[name] = this.material.uniforms[name];
+    for (const name of slashes) half.material.uniforms[name] = this.material.uniforms[name];
     half.material.uniforms.cutPlane.value.copy(plane);
     return half;
   }

@@ -30,6 +30,8 @@ test("a fresh pack reuses the staged geometry, wound shaders and cut shadows", a
   await shadows.prepareCreatures(renderer,staged);
   const geometry = new Set(staged.map(mesh=>mesh.geometry));
   for (const g of geometry) g.addEventListener("dispose",()=>geometry.delete(g));
+  const coats = new Set();
+  for (const fig of previews) fig.root.traverse(({name,geometry})=>{ if (name==="hair") coats.add(geometry); });
   for (const fig of previews) fig.dispose();
 
   // No live actor or corpse bridges the gap between preload and first spawn.
@@ -40,6 +42,8 @@ test("a fresh pack reuses the staged geometry, wound shaders and cut shadows", a
       if (surface.geometry.getAttribute("center").count >= 256)
         assert.ok(skinCells(surface.geometry),species+" "+node.name);
       surface.traverse(mesh=>{
+        // Hair has a program of its own, and is the same for all of a kind.
+        if (mesh.name==="hair") { assert.ok(coats.has(mesh.geometry),species+" "+node.name+" hair"); return; }
         if (!mesh.isMesh) return;
         const part = species+" "+node.name;
         assert.ok(geometry.has(mesh.geometry),part);

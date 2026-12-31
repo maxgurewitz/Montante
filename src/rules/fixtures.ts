@@ -1,4 +1,4 @@
-import { bestiary, jackalFirstWave, jackalForm, monkeyForm } from "../bestiary";
+import { bestiary, heirOf, jackalFirstWave, jackalForm, monkeyForm } from "../bestiary";
 import type { GiftId } from "./schema";
 
 // A shortcut to one part of the game, for checking it by hand. Everything
@@ -50,10 +50,10 @@ export const fixtures = [
   { id: "grafted-whirlwind", label: "Gale gloves + Grafted point", wave: 3, gifts: ["gale-gloves", "grafted-point"] },
   { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, gifts: ["berserker-armbands"] },
   { id: "dog-collar", label: "Dog collar combat", wave: 3, offer: "dog-collar", stand: besideOak },
-  { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
+  { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: heirOf(monkeyForm) },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
-  { id: "hair", label: "New looks for the enemies", wave: 3, picks: true, hair: true },
+  { id: "hair", label: "Enemies up close", wave: 3, picks: true, hair: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];
@@ -66,12 +66,9 @@ export const foes = [...bestiary.map(({ species }) => species).filter((name): na
 export type Foe = typeof foes[number];
 // Those with a coat, in the order in which they stand for the study of the hair.
 export const furred = ["monkey", "hyena", "wolf", "bull", "goat", "jackal"] as const satisfies readonly Foe[];
-// Those that were drawn anew as something nearly human, in the same study.
+// Those that are something nearly human, in the same study.
 export const redrawn = ["monkey", "hyena", "crocodile", "wolf", "goat"] as const satisfies readonly Foe[];
-export const formOf = (foe: Foe, folk: boolean) => {
-  const anew = folk ? bestiary.findIndex(({ species }) => species === `folk-${foe}`) : -1;
-  return anew < 0 ? bestiary.findIndex(({ species }) => species === foe) : anew;
-};
+export const formOf = (foe: Foe) => heirOf(bestiary.findIndex(({ species }) => species === foe));
 export const mostFoes = 9, usualFoes = 3;
 export const isBoss = (foe: Foe | undefined): foe is typeof bossKinds[number] => bossKinds.some(kind => kind === foe);
 export const fixtureIds = fixtures.map(f => f.id);

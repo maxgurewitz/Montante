@@ -343,7 +343,7 @@ test("a stab keeps its point on the line, and lands from either guard on foes of
 });
 
 // ---- Picking the fight
-const { pickFight } = await r.load("/src/rules/waves.ts"), { foes, isBoss } = await r.load("/src/rules/fixtures.ts"), { bestiary } = await r.load("/src/bestiary.ts");
+const { pickFight } = await r.load("/src/rules/waves.ts"), { foes, formOf, isBoss } = await r.load("/src/rules/fixtures.ts"), { bestiary } = await r.load("/src/bestiary.ts");
 function fight(foe, foeCount = 3) {
   const game = new r.Game().enter();
   r.setInputs([r.idle()]);
@@ -363,10 +363,11 @@ test("the fight that is picked is the one that comes, and comes again", () => {
       assert.equal(r.living.enemies.count, 0);
       continue;
     }
-    assert.deepEqual(packed(), [foe, foe]);
+    const pair = Array(2).fill(bestiary[formOf(foe)].species);
+    assert.deepEqual(packed(), pair);
     for (const e of r.living.enemies.list()) r.destroy(e);
     step(600);
-    assert.deepEqual(packed(), [foe, foe], "the next ones are the same");
+    assert.deepEqual(packed(), pair, "the next ones are the same");
   }
   const { step } = fight(undefined, 9);
   step(900);
@@ -383,7 +384,7 @@ test("another fight can be picked at any time, and starts at once", () => {
   }
   pick("goat", 1);
   step(200);
-  assert.deepEqual(packed(), ["goat"]);
+  assert.deepEqual(packed(), ["folk-goat"]);
   assert.ok(!Object.values(out()).some(Boolean));
   for (const before of ["goat", "chimera"]) {
     pick(before, 1);

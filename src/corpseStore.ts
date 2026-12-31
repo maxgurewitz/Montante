@@ -1,7 +1,7 @@
 import * as T from "three";
 import { BloodSpill, wetCutFace } from "./blood";
 import { Skeleton } from "./corpseDecay";
-import { enableInjury, injuryDefines } from "./enemyWounds";
+import { enableInjury, injuryDefines, slashes } from "./enemyWounds";
 import { stump, stumps, type Stump } from "./exposedBone";
 import { OrganSpill, type Organ } from "./organSpill";
 import { capCorners } from "./sever";
@@ -43,8 +43,6 @@ const owned = (value: unknown): value is Value => {
   const v = value as Record<string, unknown> | null | undefined;
   return !!v && !!(v.isVector2 || v.isVector3 || v.isVector4 || v.isQuaternion || v.isMatrix3 || v.isMatrix4 || v.isColor);
 };
-// The slashes that a body already had when it died.
-const slashes = ["cutCenters", "cutAxes", "cutWidths"];
 
 // Everything that a body needs to come apart: cut skin, faces, bones, organs,
 // blood and the skeleton that is left. Making these takes longer than a frame
@@ -90,7 +88,7 @@ export class CorpseStore {
     // Refill the same uniforms, since Three and the shadows hold on to them.
     for (const [name, uniform] of Object.entries(skin.uniforms)) {
       const from = source.uniforms[name]?.value;
-      if (slashes.includes(name)) uniform.value.forEach((v: T.Vector4, i: number) => { if (from) v.copy(from[i]); else v.set(0, 0, 0, 0); });
+      if (cutsOf.has(name)) uniform.value.forEach((v: T.Vector4, i: number) => { if (from) v.copy(from[i]); else v.set(0, 0, 0, 0); });
       else if (name === "cutSlopes") { if (from) uniform.value.set(from); else uniform.value.fill(0); }
       else if (!(name in source.uniforms)) continue;
       else if (owned(from)) { if (owned(uniform.value)) uniform.value.copy(from); else uniform.value = from.clone(); }
@@ -148,6 +146,7 @@ export class CorpseStore {
     this.skins.clear();
   }
 }
-const cutUniforms = new Set([...slashes, "cutSlopes", "cutPlane", "tealBlood", "killPulse"]);
+const cutsOf = new Set<string>(slashes);
+const cutUniforms = new Set<string>([...slashes, "cutSlopes", "cutPlane", "tealBlood", "killPulse"]);
 // Six at once is a good swing, and most bodies leave fewer bones than this.
 const crowd = 6, usualSpans = 1024;

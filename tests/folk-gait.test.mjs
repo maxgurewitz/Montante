@@ -18,7 +18,7 @@ after(async () => { mock.restoreAll(); await r?.close?.(); });
 function watch(species, seconds = 24) {
   const game = new r.Game().enter(), hz = 60, still = { ...r.idle(), acts: [] };
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true, folk: true } });
+  r.layRun({ seed: 5, players: 1, fixture: "hair", study: { still: true } });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   pickFight(species, 3);
   r.Study.still[r.arena] = 0;
