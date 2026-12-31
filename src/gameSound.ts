@@ -821,12 +821,19 @@ export class GameSound {
   jackalCall(actor:Point, head:Object3D, call:Exclude<JackalCall,"Strain">) {
     this.mouthCall(actor,head,"jackal",call,jackalLevels[call]);
   }
-  private mouthCall(actor:Point, mouth:Object3D, species:Voice, call:MouthCall, level:number, elapsed=0) {
+  // Before and as the large crocodile throws its whole weight at someone. It
+  // growls with the lion's throat, far lower, and its own cry goes on top.
+  crocRoar(actor:Point, head:Object3D, call:"Warning"|"Attack") {
+    const warns = call === "Warning";
+    this.mouthCall(actor,head,"lionHead",call,warns ? .92 : 1.05,0,warns ? .56 : .52);
+    if (!warns) this.vocal(actor,"crocodile","Attack",actor,head,.9,.62);
+  }
+  private mouthCall(actor:Point, mouth:Object3D, species:Voice, call:MouthCall, level:number, elapsed=0, rate=1) {
     this.stopMouthCall(actor);
     if (!this.context || !this.active || this.muted) return;
     // A dying creature loses its animated head. Leave its last cry at the fall.
     const dying = call === "Death";
-    const source = this.vocal(actor,species,call,actor,dying ? actor : mouth,level,1,elapsed);
+    const source = this.vocal(actor,species,call,actor,dying ? actor : mouth,level,rate,elapsed);
     if (!source || dying) return;
     // Meter just this creature's dry voice, before attenuation or effects.
     const meter=this.context.createAnalyser();

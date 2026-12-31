@@ -24,9 +24,9 @@ const edition = () => {
 };
 // A build bakes the models if nobody has yet. The dev server takes a file that
 // matches the sources, and otherwise the page carves its models itself.
-let building = false;
-const modelFile = () => {
-  const root = import.meta.dirname, path = modelPath(root);
+let building = false, qa = false;
+const modelFile = (pack: string) => {
+  const root = import.meta.dirname, path = modelPath(root, pack);
   if (building && !existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_models.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
   return existsSync(path) ? path : undefined;
 };
@@ -38,14 +38,14 @@ export default defineConfig({
   optimizeDeps: { esbuildOptions: { supported } },
   plugins: [{
     name: "bake-models",
-    configResolved({ command }) { building = command === "build"; },
+    configResolved({ command, mode }) { building = command === "build"; qa = mode === "qa"; },
     resolveId(source) { if (source === "virtual:models") return "\0" + source; },
     load(source) {
       if (source !== "\0virtual:models") return;
-      const path = modelFile();
-      return path ? `import url from ${JSON.stringify(normalizePath(path) + "?url")};
-        export { url };
-        export const size = ${statSync(path).size};` : "export const url = undefined, size = 0;";
+      // The game itself has no use for the new looks yet.
+      const packs = (["game", "looks"] as const).flatMap(name => { const path = building && !qa && name === "looks" ? undefined : modelFile(name); return path ? [{ name, path }] : []; });
+      return packs.map(({ name, path }) => `import ${name} from ${JSON.stringify(normalizePath(path) + "?url")};`).join("\n")
+        + `export const packs = { ${packs.map(({ name, path }) => `${name}: { url: ${name}, size: ${statSync(path).size} }`).join()} };`;
     },
   }, {
     name: "bake-speech",

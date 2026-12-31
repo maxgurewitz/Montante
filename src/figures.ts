@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { advanceBeastFeet, type BeastMemory, type BeastMoment, BeastRig, openMouth, poseBeast } from "./beastPose";
 import { BeastHair, hasHair, locksOn, newCoats } from "./beastHair";
+import { crocLip } from "./crocodile";
 import { folkIris, folkPupil, gazeOf } from "./beastfolk";
-import { bestiary, isFolk, jackalForm, kin, ramForm, vultureForm } from "./bestiary";
+import { bestiary, crocForm, isFolk, jackalForm, kin, ramForm, vultureForm } from "./bestiary";
 import type { BloodSpill } from "./blood";
 import { acquirePart, layoutOf, releasePart, type V } from "./bodyParts";
 import { recallBow } from "./bowPose";
@@ -181,7 +182,7 @@ export class Figure {
         const eyes = wearLoose(face);
         if (eyes) this.ownedMaterials.push(eyes);
       }
-      const lip = bird ? v(vultureLip) : jackal ? v([0, .034, -.545]) : form === 1 ? v([0, .075, -1.02]) : form === 0 ? v(minotaurLip) : undefined;
+      const lip = bird ? v(vultureLip) : jackal ? v([0, .034, -.545]) : form === 1 ? v([0, .075, -1.02]) : form === crocForm ? v(crocLip) : form === 0 ? v(minotaurLip) : undefined;
       if (lip) this.roarMouth = new RoarMouth(skull, lip, jaw);
     } else this.injuries = this.dressFighter(one);
     this.animate(0, 0, -1, 1, 0);
@@ -362,7 +363,7 @@ export class Figure {
   // Fur lags behind the skin.
   private ruffle(time: number) {
     for (const spring of this.fur) spring.update(time);
-    if (newCoats.worn && !this.grown && this.animal && hasHair(this.form)) this.grow();
+    if (newCoats.worn && !this.grown && this.animal && hasHair(this.form)) for (const _ of this.growCoat());
     if (this.grown && newCoats.worn) this.root.updateWorldMatrix(true, true);
     for (const hair of this.grown ?? []) {
       hair.visible = newCoats.worn;
@@ -370,13 +371,17 @@ export class Figure {
     }
   }
   // Hair takes a moment to make, so only those who are seen with it have any.
-  private grow() {
-    const kinds = this.bones.map(({ node }) => node.name.split("-")[0]), count = new Map<string, number>();
-    this.grown = this.bones.flatMap(({ node, tip, key }, i) => {
+  // Whoever has the time can do one part of the body after the other.
+  *growCoat() {
+    const kinds = this.bones.map(({ node }) => node.name.split("-")[0]), count = new Map<string, number>(), grown: BeastHair[] = [];
+    for (const [i, { node, tip, key }] of this.bones.entries()) {
       const kind = kinds[i], tail = kind === "tail", index = tail ? count.get(kind) ?? 0 : 0;
       count.set(kind, index + 1);
-      return BeastHair.on(node.children[0], { key, kind, index, form: this.form, last: tail && kinds.lastIndexOf(kind) === i }, v(tip)) ?? [];
-    });
+      const hair = BeastHair.on(node.children[0], { key, kind, index, form: this.form, last: tail && kinds.lastIndexOf(kind) === i }, v(tip));
+      if (hair) grown.push(hair);
+      yield;
+    }
+    this.grown = grown;
   }
 
   // Strike a pose without any rules, wherever the figure stands now.
