@@ -24,6 +24,8 @@ const means: Record<string, V[]> = {
 export const folkUniforms = (species: string, row: number) => ({
   // A cherub has hardly a crease in his skin.
   folkAge: { value: species === "folk-monkey" ? .22 : 1 },
+  // The crocodile has just come out of the water.
+  folkWet: { value: species === "folk-crocodile" ? 1 : 0 },
   folkMean: { value: new Vector3(...means[species][row]) },
   humanPlate: enemyAtlas("./creatures/centipede.webp"), folkPlate: enemyAtlas(plates[species]), folkRow: { value: row }, hideRelief: hideUniforms().hideRelief,
 });
@@ -33,7 +35,7 @@ export const studyRow = (kind: string) => kind === "head" || kind === "jaw" ? 0 
 export const folkMaterial = /* glsl */`
 #if defined(BEASTFOLK) && defined(SOLID_SKIN)
 uniform sampler2D humanPlate, folkPlate, hideRelief;
-uniform float folkRow, folkAge;
+uniform float folkRow, folkAge, folkWet;
 uniform vec3 folkMean;
 vec4 folkView(float column,vec2 uv){
   uv=clamp(uv,vec2(.01),vec2(.99));
@@ -102,5 +104,10 @@ export const folkLighting = /* glsl */`
   lit+=sunlit*daylight.direct*gloss*mix(.045*open,mix(.12,.30,wet),horny)*openSkin;
   lit+=pigment*pow(1.-facingUs,4.)*.35*fillLight*shut;
   lit+=daylight.ambient*wet*.05*pow(1.-facingUs,2.)*openSkin;
+  if(folkWet>0.){
+    // Water stands on whatever faces the sky, and shines scale by scale.
+    float film=folkWet*smoothstep(.10,.80,normalWorld.y)*openSkin*(1.-.6*horny)*(.25+.75*smoothstep(.55,.95,pore));
+    lit+=film*(sunlit*daylight.direct*(.24*pow(max(0.,dot(bumped,halfway)),60.)+.012*pow(max(0.,dot(bumped,halfway)),8.))+daylight.ambient*(.015+.12*pow(1.-facingUs,3.)));
+  }
   litPigment=pigment*shut;
 `;

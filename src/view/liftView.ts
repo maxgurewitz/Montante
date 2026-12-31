@@ -33,6 +33,8 @@ export class LiftView {
   constructor(private readonly stage: Stage, private readonly views: readonly FighterView[], private readonly dialogue: FairyDialogue,
     private readonly me: () => Entity | undefined, private readonly choose: (gift: GiftId) => void) {
     this.own = new BossRewards(stage.ground.material, (cue, at, down) => stage.sound.machinery(cue, at, down), stage.ground.lampUniforms);
+    const { light } = this.own;
+    stage.scene.add(light, light.target);
     this.snowOver(this.own);
     this.cancelPress = bindRewardChoices(choicesUI, (button, action) => this.press(button, action));
   }
@@ -44,19 +46,13 @@ export class LiftView {
     this.snowOver(ghost);
     return ghost;
   }
-  // Its lamp changes the shaders of everything around it, so let them be
-  // built with the lift in the picture: first without the cabin, which hides
-  // down its shaft and takes the lamp with it, and then with it risen.
-  async rehearse(build: (part: 0 | 1) => Promise<unknown>) {
-    const { own: { root, cabin } } = this, shaft = cabin.parent!;
+  // Let the shaders be built with all of the lift in the picture.
+  async rehearse(build: () => Promise<unknown>) {
+    const { own: { root } } = this;
     this.stage.scene.add(root);
     const hide = reveal(root);
-    try {
-      cabin.removeFromParent();
-      await build(0);
-      shaft.add(cabin);
-      await build(1);
-    } finally { shaft.add(cabin); hide(); this.own.close(); }
+    try { await build(); }
+    finally { hide(); this.own.close(); }
   }
   // Whoever casts a shadow from it, for the shader compiler.
   get casters() { return this.own.keeper.bones.map(({ node }) => node); }
