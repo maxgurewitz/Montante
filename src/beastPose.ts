@@ -11,7 +11,7 @@ import { poseWolfArms, poseWolfTrunk, type WolfMoment } from "./wolfPose";
 import { folkStep, advanceFolk, armSwing, standFolk, swayFolk } from "./folkGait";
 import { hangUpright, solveLimb } from "./limbs";
 import { minotaurLip } from "./minotaur";
-import { flingArms, settleBody } from "./bodyWeight";
+import { flingArms, settleBody, trailOf } from "./bodyWeight";
 import { type Butt, poseButt } from "./ramButt";
 import { Rig } from "./rig";
 import { type Columns, missing } from "./rules/columns";
@@ -719,8 +719,8 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     if (!long) swayFolk(rig, m, phase, (1 - brace) * (1 - stride.lope[e]));
     // Its legs are far too short to run at anyone. It throws its whole length forward, close to the ground.
     const sprung = clamp((a - releaseAt) / (timing.end - releaseAt), 0, 1), skim = 4 * sprung * (1 - sprung), hop = long?.coils ? .20 : .09;
-    if (long) hip.position.y += hop * skim;
-    standFolk(rig, m, phase, brace, long && a >= releaseAt && a < .55 + .1 * Number(m.heavy) ? { landed: sprung >= 1, share: sprung, arc: skim, height: hop, side }
+    if (long && m.heavy) hip.position.y += hop * skim;
+    standFolk(rig, m, phase, brace, long && m.heavy && a >= releaseAt && a < .65 ? { landed: sprung >= 1, share: sprung, arc: skim, height: hop, side }
       : leaping && a >= releaseAt ? { landed: a >= recoverAt, share: takeoff, arc, height: spring, side } : undefined, long && !m.heavy && a >= .55 ? [crocPivot(long, 0), crocPivot(long, 1)] : undefined);
   }
   const hipInverse = hip.quaternion.clone().invert();
@@ -1187,7 +1187,8 @@ function poseTail(
         Math.cos(parentYaw - heading),
       ) *
         0.68 * Number(i > 0);
-    const targetYaw = (whips ? rig.root.rotation.y : anchorYaw) + yaw;
+    // The long one drags it round behind its hips, along the way that they went.
+    const targetYaw = (whips ? rig.root.rotation.y + trailOf(m, i + 1) : anchorYaw) + yaw;
     const omega = g ? 21-11.5*t : (goat ? 23 : croc ? whips ? 19+27*whips.quick : 13+19*Math.abs(tailWhip) : bull ? 16 : 19) * (1 - 0.42 * t);
     const damping=g ? 1.52-.17*t : whips ? 1.3 : 1.7;
     if (reset) {

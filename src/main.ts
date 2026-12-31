@@ -6,7 +6,7 @@ import { bossMusic, FordScore, fieldMusic } from "./ford";
 import { Hands } from "./hands";
 import { Controls } from "./input";
 import { killFlash } from "./killFlash";
-import { paintLoadingProgress } from "./loading";
+import { loadingProgress, paintLoadingProgress } from "./loading";
 import { Menus, type Mode } from "./menus";
 import { Party } from "./party";
 import { Pointer } from "./pointer";
@@ -37,7 +37,7 @@ import { Show } from "./view/show";
 import { Stage, type Country } from "./view/stage";
 import { openPack } from "./baked";
 import { fetchModels } from "./modelPack";
-import { prepareShaders, uploadLate } from "./view/warmup";
+import { openLooks, prepareLooks, prepareShaders, uploadLate } from "./view/warmup";
 import { seasonOf } from "./season";
 import { nextBoss } from "./bestiary";
 import { isBossWave } from "./waves";
@@ -141,7 +141,9 @@ function change(what: () => void) {
 }
 
 // ---- Starting
-function startRun(next: FixtureId | undefined) {
+async function startRun(next: FixtureId | undefined) {
+  if (menus.busy) return;
+  if (fixtureOf(next).hair && !await fetchLooks()) return;
   party.leave();
   party.close();
   // The title already shows the land of the run that is about to begin.
@@ -157,6 +159,29 @@ function startRun(next: FixtureId | undefined) {
   }
   ui("playing", mode !== "ready");
 }
+// The study of the new looks has models that nothing else needs. They come, and
+// are made ready, behind the same bar as the game itself.
+async function fetchLooks() {
+  if (looksReady) return true;
+  page.dataset.boot = "loading";
+  try {
+    await paintLoadingProgress(2, 0);
+    // The picture holds still, or it would wait for every shader that is built.
+    stage.renderer.setAnimationLoop(null);
+    await openLooks(done => loadingProgress(2 + 38 * done, 200));
+    await prepareLooks(stage, show, done => loadingProgress(40 + 60 * done, 200));
+    return looksReady = true;
+  } catch (error) {
+    console.error(error);
+    menus.say("The new looks could not load.");
+    return false;
+  } finally {
+    delete page.dataset.boot;
+    last = performance.now();
+    stage.renderer.setAnimationLoop(frame);
+  }
+}
+let looksReady = false;
 // Reloading the page brings the same scenario back.
 function nameInAddress(id: FixtureId | undefined) {
   const url = new URL(location.href), { searchParams: asks } = url;
@@ -540,8 +565,10 @@ async function prepare() {
     sound.score.follow("title");
   }
   stage.resize();
+  if (scene().hair) await openLooks(done => loadingProgress(54 + 4 * done));
   reset(false);
   await prepareShaders(stage, show);
+  if (scene().hair) await prepareLooks(stage, show, done => loadingProgress(99 - 12 * (1 - done)));
   // An invitation, a place in a room and an address that asks for certain land
   // all come before the run that was left here.
   const left = !coop() ? waiting : !seedOverride && !party.invited && party.again === "Continue" ? runStore.best("pair") : undefined;

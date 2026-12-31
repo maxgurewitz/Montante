@@ -1,5 +1,5 @@
 import { MathUtils, Quaternion, Vector2, Vector3 } from "three";
-import { acidReleased, attackOf, attackTravel, bestiary, creepTravel, crocAside, crocCoilsFrom, crocCreep, crocForm, windupShare, crocStrikes, greatbow, jackalMelee, monkeyThrow, timingOf, ramForm, strikeBeat, turnRate,
+import { acidReleased, attackOf, attackTravel, bestiary, creepTravel, crocAims, crocAside, crocCoilsFrom, crocCreep, crocForm, windupShare, crocStrikes, greatbow, jackalMelee, monkeyThrow, timingOf, ramForm, strikeBeat, turnRate,
   vultureSpit, type JackalMelee } from "../bestiary";
 import { meleePoints } from "../beastPose";
 import { wolfFolk } from "../beastfolk";
@@ -169,7 +169,7 @@ function aimMelee(e: Entity, dt: number) {
   const remaining = (species.contactAt - beat.phase) * species.attackTime * beat.span;
   const maxLead = bull ? 3.8 : form === 3 ? 3 : 2.25, lead = Math.min(remaining + .07, maxLead / Math.max(1, observed.length()));
   const dx = Position.x[prey] - Position.x[e] + lead * observed.x, dz = Position.z[prey] - Position.z[e] + lead * observed.y;
-  const yaw = heading(dx, dz) + (form === 1 ? Enemy.attackSide[e] * .32 : croc === crocStrikes.lash ? -Enemy.attackSide[e] * crocAside : 0), limit = (steering ? .85 : bull ? 4 : 8) * dt;
+  const yaw = heading(dx, dz) + (form === 1 ? Enemy.attackSide[e] * .32 : croc === crocStrikes.lash ? -Enemy.attackSide[e] * crocAside : 0), limit = (steering ? .85 : bull ? 4 : croc ? crocAims : 8) * dt;
   Facing.yaw[e] += clamp(turnTo(Facing.yaw[e], yaw), -limit, limit);
   if (steering) return;
   // Those drawn larger than the old animal strike from farther off.

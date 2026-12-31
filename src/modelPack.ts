@@ -1,12 +1,16 @@
-import { size, url } from "virtual:models";
+import { packs } from "virtual:models";
 
-// The finished models, which come in one file (see baked.ts). It starts on its
-// way before the rest of the game does. Without it, the game carves them itself.
-let coming: Promise<Uint8Array | undefined> | undefined;
-export function fetchModels(progress?: (done: number) => void) { return coming ??= url ? download(url, progress).catch(() => undefined) : Promise.resolve(undefined); }
+// The finished models (see baked.ts). Those of the game start on their way before
+// the rest of it does, and the new looks once somebody wants to see them. Without
+// a file, the game carves them itself.
+const coming: Partial<Record<keyof typeof packs, Promise<Uint8Array | undefined>>> = {};
+export function fetchModels(progress?: (done: number) => void, name: keyof typeof packs = "game") {
+  const pack = packs[name];
+  return coming[name] ??= pack ? download(pack.url, pack.size, progress).catch(() => undefined) : Promise.resolve(undefined);
+}
 
 const patience = 20_000;
-async function download(from: string, progress?: (done: number) => void) {
+async function download(from: string, size: number, progress?: (done: number) => void) {
   const stop = new AbortController();
   let done = 0, timer = setTimeout(() => stop.abort(), patience);
   try {

@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { BloodReceiver, IchorEvent } from "../blood";
-import { bestiary, greatbow, monkeyForm, vultureForm, vultureSpit } from "../bestiary";
+import { bestiary, crocForm, greatbow, monkeyForm, vultureForm, vultureSpit } from "../bestiary";
 import { forgetPose, poseBeast } from "../beastPose";
 import { Centipede } from "../centipede";
 import { Cyclops as Giant } from "../cyclops";
@@ -406,6 +406,7 @@ export class FieldView {
     if (!beast) return;
     const { fig } = beast, at = fig.root.position;
     if (heavy && fig.form === 0) sound.bullCall(at, fig.voiceHead, "Warning");
+    if (heavy && fig.form === crocForm) sound.crocRoar(at, fig.voiceHead, "Warning");
     if (choice === "spit" && fig.acidMouth) sound.vultureCall(at, fig.acidMouth, "Attack");
   }
   enemyStrikes(e: Entity, choice: AttackKind, heavy: boolean) {
@@ -414,6 +415,7 @@ export class FieldView {
     const { fig } = beast, at = fig.root.position;
     if (fig.archer) { sound.jackalCall(at, fig.voiceHead, choice === "stomp" ? "Stomp" : "Attack"); return; }
     if (fig.form === 0) sound.bullCall(at, fig.voiceHead, heavy ? "Charge" : "Attack");
+    else if (heavy && fig.form === crocForm) sound.crocRoar(at, fig.voiceHead, "Attack");
     else sound.beast(fig.form, true, at, heavy);
     beast.voiceIn = 3.2 + Math.random() * 3;
   }

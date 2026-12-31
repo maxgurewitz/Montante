@@ -159,6 +159,33 @@ test(species+" mouths its own cries, interrupts them on hits and leaves its last
   }
 });
 
+test("the large crocodile roars as it winds up for a heavy attack and as it strikes, louder than for a bite",async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts"), {crocForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  const at=new Object3D().position, head=new Object3D(), heard=[], stopped=[];
+  const sound=new GameSound(at,()=>0,()=>{});
+  sound.scene="game";
+  sound.context={state:"running",createAnalyser:()=>({getFloatTimeDomainData:a=>a.fill(.2)})};
+  sound.bank={};
+  sound.mixer={play(group,buffer,offset,duration,where,volume,rate,pan,placement){const voice=Object.assign(new EventTarget(),{connect(){},group,volume,rate,duration,placement});heard.push(voice);return voice;},stop(voice){stopped.push(voice);}};
+  sound.beast(crocForm,true,at,false);
+  const bite=heard.pop();
+  sound.crocRoar(at,head,"Warning");
+  const warning=heard.at(-1);
+  sound.crocRoar(at,head,"Attack");
+  assert.equal(heard.length,3);
+  assert.deepEqual(stopped,[warning],"the growl gives way to the roar");
+  for(const voice of heard){
+    assert.equal(voice.group,"threat");
+    assert.equal(voice.placement.follow,head);
+    assert.ok(voice.volume>1.3*bite.volume && voice.rate<.75);
+  }
+  // Whoever strikes it down in the middle silences it.
+  sound.endEnemyWindup(at);
+  assert.equal(stopped.length,2);
+});
+
 test("the Elder's spatial clacks vary, reuse their samples and respect the game mix",async t=>{
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(()=>server.close());
