@@ -32,7 +32,7 @@ try {
   await o.until("both fairies to say what happened", async () => {
     for (const p of o.pair) words.add(p.name + ": " + await note(p));
     const said = [...words].join("\n");
-    return /Their connection dropped/.test(said) && /We’ve lost the connection/.test(said);
+    return /They’ve gone quiet/.test(said) && /We’ve lost the connection/.test(said);
   }, 15);
   h = await host.state();
   assert.equal(h.mode, "playing");
@@ -47,7 +47,7 @@ try {
   assert.ok(Math.hypot(g.me.at[0] - absent.at[0], g.me.at[2] - absent.at[2]) < .05, "place after a dropped line");
   assert.deepEqual(g.me.owned, absent.owned);
   // The host hears of it one trip later, and the fairy lets the matter drop.
-  await o.until("the host to hear of it", async () => !/connection/.test(await note(host)), 1);
+  await o.until("the host to hear of it", async () => !/gone quiet/.test(await note(host)), 1);
   say("a dropped line resumes in place");
 
   await guest.reload();
@@ -93,11 +93,15 @@ try {
   const before = (await guest.state()).tick;
   await o.step(6);
   assert.ok((await guest.state()).tick > before, "the menu does not stop the fight");
-  await guest.page.click("#main-menu");
-  await o.until("the fairy to say that they left", async () => /They’ve left us/.test(await note(host)), 12);
-  assert.equal((await guest.state()).mode, "ready");
-  assert.equal(await guest.page.isVisible("#rejoin"), false);
-  say("leaving is final, and the partner plays on");
+  await guest.page.click("#main-menu"); await guest.step(1); await guest.page.click("#main-menu");
+  await o.step(4);
+  assert.equal((await guest.state()).waiting, true);
+  await o.until("the fairy to say that they are gone", async () => /gone quiet/.test(await note(host)), 12);
+  assert.equal(await guest.page.isVisible("#waiting-return"), true);
+  await o.step(24);
+  await guest.page.click("#waiting-return");
+  await o.until("the guest to be back once more", async () => !(await guest.state()).waiting && back(await o.room(guest)), 40);
+  say("whoever leaves a run can come back");
   for (const p of o.pair) assert.deepEqual(p.errors.filter(e => !/WebTransport|WebSocket|ERR_|QUIC/.test(e)), []);
   say(Math.round(host.time) + " s played");
 } catch (error) {

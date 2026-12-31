@@ -12,6 +12,7 @@ import { companionInput } from "./companion";
 import { finishCuts, sweepBlades } from "./contact";
 import { buryCyclops, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
 import { fx } from "./effects";
+import { gather, sayReady } from "./gathering";
 import { stepEnemies, woundEnemies } from "./enemies";
 import { everyFighter, isStanding, recallStance, rigOf } from "./fighter";
 import { sharingGifts, stepGifts, stepRefill } from "./gifts";
@@ -52,12 +53,14 @@ export function advance(inputs: readonly Input[]) {
   for (const seat of [0, 1] as const) for (const act of inputOf(seat).acts) {
     if (act.k === "join") join();
     else if (act.k === "begin") begin();
+    else if (act.k === "ready") sayReady(fighterAt(seat), act.on);
     else if (act.k === "again") askAgain(fighterAt(seat), act.seed);
     else attend(fighterAt(seat as Seat), act);
   }
   stepPresence();
   // The new run's first tick is the next one.
   if (startAgain()) return;
+  gather();
   if (!held()) {
     if (Run.stage.of(arena) === "playing") Run.played[arena]++;
     play(step);

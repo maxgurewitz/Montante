@@ -88,6 +88,8 @@ export const Run = component("Run", group({
   // pick it up. The land leaves that path open.
   landing: optional({ x: num(), z: num(), standX: num(), standZ: num(), yaw: num() }),
   stage: name("waiting", "playing", "falling"),
+  // Both are ready, and have been for this many seconds.
+  closing: num(),
   // Ticks of play so far. Of two copies of a run, the one that is further
   // along is the one to go on from.
   played: int(),
@@ -232,6 +234,10 @@ export const Fallen = component("Fallen", group({ at: num() }), fighters);
 // The player's line dropped. After a minute the fighter is gone until the next wave.
 export const Away = component("Away", group({ since: num() }), fighters);
 export const Gone = component("Gone", group({ since: num(), returning: flag() }), fighters);
+// Before a run for two: on the way to their place in the clearing, and ready to
+// set off (see gathering.ts).
+export const Entering = component("Entering", group({ since: num() }), fighters);
+export const Ready = component("Ready", group({}), fighters);
 // The run is lost, and their player has asked for another one, on this ground.
 export const AsksAgain = component("AsksAgain", group({ seed: int() }), fighters);
 

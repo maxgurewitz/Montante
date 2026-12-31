@@ -90,7 +90,7 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
   const { host } = new URL(rooms.url), server = linked ? `${host}&cert=${(await fetch(rooms.url + "/rooms.json").then(r => r.json())).hash}` : encodeURIComponent(rooms.url);
   const at = extra => `${site.url}?fixture=co-op&server=${server}&transport=${transport}${extra}`;
   const open = (name, seat, extra = "") => Game.open(browser, at(extra), { name, width, height, scale,
-    storage: save ? { "montante-room": JSON.stringify({ server: rooms.url, code, token: tokenFor(code, seat) }), "montante-room-run": JSON.stringify({ room: code, save: pairSave(save) }) } : {} });
+    storage: save ? { "montante-room": JSON.stringify({ server: rooms.url, code, token: tokenFor(code, seat), begun: true }), "montante-room-run": JSON.stringify({ room: code, save: pairSave(save) }) } : {} });
   const pair = await Promise.all([open("host", 0), open("guest", 1, "&seed=77")]);
   // Software rendering takes most of the time. Draw only what will be looked at.
   for (const g of pair) await g.draw(false);
@@ -129,19 +129,26 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
       await until("a code", async () => (await this.room(host)).code && await host.page.isVisible("#waiting-code"));
       const { code } = await this.room(host);
       await guest.page.click("#action"); await step(2);
+      await guest.page.click("#waiting-code-in"); await step(2);
       await guest.page.fill("#waiting-join input", code);
       await guest.page.click("#waiting-join button");
-      await until("both to be seated", async () => !await host.page.isDisabled("#waiting-begin") && !await guest.page.isDisabled("#waiting-begin"));
+      await this.meet();
       return code;
+    },
+    // Until each of them could say that they are ready.
+    async meet() {
+      await until("both to be there", async () => (await Promise.all(pair.map(g => g.page.isVisible("#waiting-ready")))).every(Boolean));
+      // A press just after a change that nobody asked for doesn't count.
+      await step(24);
     },
     // Come back to the saved room, as if the page had been closed for a while.
     async rejoin() {
-      for (const g of pair) { await g.page.click("#rejoin"); await step(2); }
+      for (const g of pair) { await g.page.click("#action"); await step(2); await g.page.click("#waiting-return"); await step(2); }
       await until("both to be back", async () => (await Promise.all(pair.map(g => this.room(g)))).every(r => r.entered), 40);
     },
     async begin() {
-      await pair[0].page.click("#waiting-begin");
-      await until("the run to begin", async () => (await Promise.all(pair.map(g => this.room(g)))).every(r => r.entered), 40);
+      for (const g of pair) { await g.page.click("#waiting-ready"); await step(24); }
+      await until("the run to begin", async () => (await Promise.all(pair.map(g => g.state()))).every(s => !s.waiting), 40);
     },
     async close() { await browser.close(); await site.close(); await rooms.close(); },
   };

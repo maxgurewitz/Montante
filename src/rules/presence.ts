@@ -70,6 +70,8 @@ export const isAttending = (f: Entity) => isHere(f) ? !Away.has(f) : Gone.has(f)
 export function stepPresence() {
   for (const f of everyFighter()) {
     if (!Away.has(f) || now - Away.since[f] < graceSeconds) continue;
+    // Before the run there is nothing to miss. The room says how long it waits.
+    if (Run.stage.of(arena) === "waiting" && Away.since[f] > -Infinity) continue;
     Away.remove(f);
     Downed.remove(f);
     Knocked.remove(f);

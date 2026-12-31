@@ -21,12 +21,12 @@ try {
     s = await game.state();
     assert.ok(s.waiting && !s.partner);
     await game.page.click("#waiting-companion"); await game.draw(false);
-    await game.step(20); await shoot(game, "room-arriving");
-    await game.step(200); await shoot(game, "room-ready");
-    s = await game.state();
+    await game.step(60); await shoot(game, "room-arriving");
+    // It walks in, the ring closes, and the run begins without another press.
+    for (let i = 0; (s = await game.state()).waiting; i++) { assert.ok(i < 60, "the companion never came over"); await game.step(10); }
     assert.ok(s.partnerVisible);
-    assert.ok(Math.hypot(s.partner.at[0] - s.me.at[0], s.partner.at[2] - s.me.at[2]) < 5, "the companion never came over");
-    await game.page.click("#waiting-begin");
+    assert.ok(Math.hypot(s.partner.at[0] - s.me.at[0], s.partner.at[2] - s.me.at[2]) < 4, "it stands beside the player");
+    assert.equal(await game.page.isVisible("#waiting-room"), false, "the choices make room for the gifts");
   }
   const began = Date.now();
   let was = s, shots = 0, boss = 0;

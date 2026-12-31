@@ -28,17 +28,21 @@ const materials = (mesh: T.Mesh | T.Sprite | T.Points) => Array.isArray(mesh.mat
 
 // The partner's lift comes up through solid ground as an apparition. It can
 // be watched but never clicked, and it neither lights nor opens the terrain.
+// The cloth and what lies on it are nearly solid. Otherwise the partner would
+// seem to bend down for nothing.
 export function haunt(stage: BossRewards) {
   const seen = new Set<T.Material>();
-  stage.root.traverse(part => {
+  const wash = (root: T.Object3D, name: string, pale: string, opacity: string) => root.traverse(part => {
     if (!(part instanceof T.Mesh)) return;
-    part.renderOrder += 3;
     for (const material of materials(part)) {
       if (seen.has(material)) continue;
       seen.add(material);
-      thin(material, material, "ghost", ".72", ".40");
+      thin(material, material, name, pale, opacity);
     }
   });
+  for (const part of stage.offering) wash(part, "ghost offering", ".22", ".86");
+  wash(stage.root, "ghost", ".72", ".40");
+  stage.root.traverse(part => { if (part instanceof T.Mesh) part.renderOrder += 3; });
 }
 
 // A fighter whose player has lost the connection thins to an apparition where
