@@ -9,14 +9,15 @@ import type { BeastMemory, BeastMoment, BeastRig } from "./beastPose";
 //
 //   swingTo     one number on a spring that remembers itself
 //   bendOf      how far the back bends into a turn
+//   trailOf     how far each part of a long body is still behind in a turn
 //   settleBody  the springs of a pelvis, ribs and skull
 //
 // It all lies in the `body` columns of Beast. The long crocodile fills them by
 // itself, in crocPose.ts.
 const { clamp, damp } = MathUtils, { sin, cos, exp, sqrt, hypot, atan2 } = Math;
 type Memory = Pick<BeastMemory, "stride" | "e">;
-export const bodyDials = 29;
-const bent = 27, faced = 28;
+export const bodyDials = 39;
+const bent = 27, faced = 28, trailing = 29;
 
 // The time since the last pose, or -1 where there is none to go on from.
 export const sinceLast = ({ time, last }: Pick<BeastMoment, "time" | "last">) => { const elapsed = time - last; return elapsed >= 0 && elapsed <= .2 ? elapsed : -1; };
@@ -36,6 +37,22 @@ export function bendOf(m: Memory, yaw: number, dt: number) {
   if (dt) body.at[k + bent] = damp(body.at[k + bent], clamp(.14 * atan2(sin(yaw - was), cos(yaw - was)) / dt, -.36, .36), 6, dt);
   return body.at[k + bent];
 }
+
+// A long body does not turn about its middle like a plank. The head goes first,
+// and whatever comes after it follows the part in front: the hips, and then the
+// tail, link by link. This moves all of them on by `dt`. Nought is the hips.
+export const trailLinks = 9;
+export function followRound({ stride: { body }, e }: Memory, yaw: number, dt: number, rates: readonly number[]) {
+  let to = 0;
+  const k = e * bodyDials + trailing, last = k + trailLinks, turned = dt < 0 ? 0 : atan2(sin(yaw - body.at[last]), cos(yaw - body.at[last]));
+  body.at[last] = yaw;
+  for (let i = 0; i < trailLinks; i++) {
+    // Each lies so far off the way the whole animal faces, which has just turned.
+    const from = dt < 0 ? 0 : body.at[k + i] - turned;
+    to = body.at[k + i] = dt < 0 ? 0 : to + (from - to) * exp(-rates[i] * dt);
+  }
+}
+export const trailOf = ({ stride: { body }, e }: Memory, i: number) => body.at[e * bodyDials + trailing + i];
 
 const off = new Quaternion(), axis = new Vector3(), spin = new Vector3(), wanted = [new Quaternion(), new Quaternion(), new Quaternion()], now = new Quaternion(), under = new Quaternion();
 // The same for a turn in space. It takes a row of four: where it points, and how it spins.

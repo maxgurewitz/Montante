@@ -12,9 +12,9 @@ import { MeshoptDecoder } from "meshoptimizer/decoder";
 // The rounding is the same either way, to the last bit. The rules measure these
 // shapes, so two players would drift apart over any difference.
 export function baked<T>(name: string, build: () => T): T {
-  const known = pack?.models[name];
-  if (known !== undefined) return thaw(known, pack!) as T;
-  if (pack) console.warn(`The model "${name}" is not in the pack.`);
+  const pack = packs.find(({ models }) => name in models);
+  if (pack) return thaw(pack.models[name], pack) as T;
+  if (packs.length) console.warn(`The model "${name}" is not in the pack.`);
   const model = build();
   freeze(model, column => column);
   recorder?.(name, model);
@@ -103,15 +103,16 @@ function attribute(from: BufferAttribute, name: string, keep: (column: Column) =
 //   the rest  the columns, packed with meshoptimizer's codec for vertices
 export interface PackedColumn { kind: keyof typeof kinds; size: number; count: number; from: number; bytes: number; stride: number; low: number[]; places: number[] }
 interface Pack { models: Record<string, Kept>; columns: PackedColumn[]; bytes: Uint8Array }
-let pack: Pack | undefined;
+// The last one that was opened comes first.
+let packs: Pack[] = [];
 
 export async function openPack(file: Uint8Array) {
   await MeshoptDecoder.ready;
   const start = 4 + new DataView(file.buffer, file.byteOffset).getUint32(0, true);
   const list = JSON.parse(new TextDecoder().decode(file.subarray(4, start))) as Omit<Pack, "bytes">;
-  pack = { ...list, bytes: file.subarray(start) };
+  packs = [{ ...list, bytes: file.subarray(start) }, ...packs];
 }
-export function closePack() { pack = undefined; }
+export function closePack() { packs = []; }
 
 function unpack({ kind, size, count, from, bytes, stride, low, places }: PackedColumn, source: Uint8Array) {
   const rows = new Uint8Array(count * stride), values = new kinds[kind](count * size);
