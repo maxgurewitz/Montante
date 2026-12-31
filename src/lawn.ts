@@ -167,6 +167,7 @@ class LawnTile {
       const px = x * span + u, pz = z * span + v;
       // Wet feet drown it. The bank of a pond is bare.
       if (land.cover.pondDepth && land.cover.pondDepth(px, pz) > -.85) continue;
+      if (land.cover.stone?.(px, pz)) continue;
       land.cover.sample(px, pz, field);
       land.samplePatches(px, pz, field, stand);
       const usual = turfCover(field, stand);
@@ -235,6 +236,9 @@ export class LawnGrid {
     this.allYear = allYear;
     for (const [name, tile] of this.tiles) this.retire(name, tile);
   }
+
+  // Lay out every tile again, once something else has come to stand here.
+  relay() { for (const [name, tile] of this.tiles) this.retire(name, tile); }
 
   // What was stripped of its flowers has new ones in a new spring.
   renew() {

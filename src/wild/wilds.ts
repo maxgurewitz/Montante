@@ -10,7 +10,7 @@ import { Batch } from "./batch";
 import { Creatures } from "./creatures";
 import { cutLasts, makeLooks, paintRock, rimMaterial, sharedUniforms } from "./looks";
 import { acornModel, bladesModel, capModel, fernModel, padModel, rootsModel, stoneModel } from "./models";
-import { cellSpan, placesIn, sorts, stoneTop, width, type Land, type Sort } from "./places";
+import { cellSpan, inStone, placesIn, sorts, stoneTop, tuft, width, type Land, type Places, type Sort } from "./places";
 import { rimModel } from "./rim";
 import { heightOver } from "./sweep";
 
@@ -23,6 +23,8 @@ const living = { blades: true, ferns: true, pads: true } as const;
 const isLiving = (sort: Sort): sort is keyof typeof living => sort in living;
 const still = ["spot", "kind"] as const, moving = [...still, "track", "cut"] as const, step = 4 * moving.length;
 type Cell = { i: number; j: number; seen: boolean; parts: Record<Sort, Float32Array> };
+// How far from its root a plant has to stay clear of a stone.
+const roomOf = (sort: Sort, size: number, kind: number) => sort === "pads" ? .9 * size : sort === "blades" ? kind < tuft ? .12 : .04 : sort === "ferns" ? .08 : 0;
 export type Foot = Readonly<Spot>;
 
 export class Wilds {
@@ -106,6 +108,7 @@ export class Wilds {
   // Another land lies here now.
   settle() {
     this.cells.clear();
+    this.laid.clear();
     for (const sort of sorts) this.stale.add(sort);
     this.animals.leave();
     const { ponds } = this.stage;
@@ -115,15 +118,39 @@ export class Wilds {
   show(on: boolean) {
     this.root.visible = this.casts.visible = this.mirror.visible = on;
     if (!on) this.animals.leave();
+    const { ground: { cover }, lawn, meadow } = this.stage, stone = on ? this.stoneAt : undefined;
+    if (cover.stone === stone) return;
+    cover.stone = stone;
+    lawn?.grid.relay();
+    meadow?.grid.relay();
   }
 
+  // What stands where follows from the seed, but takes a moment to work out.
+  private readonly laid = new Map<string, Places>();
+  private lay(i: number, j: number) {
+    const key = i + "," + j;
+    let places = this.laid.get(key);
+    if (!places) {
+      if (this.laid.size > 900) this.laid.clear();
+      this.laid.set(key, places = placesIn(this.land, i, j));
+    }
+    return places;
+  }
+  // Also asked by both grasses, which leave the stones free.
+  private readonly stoneAt = (x: number, z: number, margin = .09) => {
+    const far = 1.2;
+    for (let j = floor((z - far) / cellSpan); j <= floor((z + far) / cellSpan); j++) for (let i = floor((x - far) / cellSpan); i <= floor((x + far) / cellSpan); i++)
+      if (inStone(this.lay(i, j).stones, x, z, margin)) return true;
+    return false;
+  };
   private grow(i: number, j: number) {
-    const places = placesIn(this.land, i, j), parts = {} as Cell["parts"];
+    const places = this.lay(i, j), parts = {} as Cell["parts"];
     for (const sort of sorts) {
-      const list = places[sort];
+      // Nothing grows out of a stone.
+      const all = places[sort], list = sort === "stones" || sort === "roots" ? all : all.filter((_, n) => { const k = n - n % width; return !this.stoneAt(all[k], all[k + 1], roomOf(sort, all[k + 2], all[k + 4])); });
       if (!isLiving(sort)) { parts[sort] = Float32Array.from(list); continue; }
-      const all = parts[sort] = new Float32Array(list.length / width * step);
-      for (let k = 0; k < list.length / width; k++) all.set(list.slice(k * width, (k + 1) * width), k * step);
+      const filled = parts[sort] = new Float32Array(list.length / width * step);
+      for (let k = 0; k < list.length / width; k++) filled.set(list.slice(k * width, (k + 1) * width), k * step);
     }
     const cell: Cell = { i, j, seen: false, parts };
     this.cells.set(i + "," + j, cell);

@@ -114,6 +114,7 @@ class MeadowTile {
       if(old===null)continue;
       const px=old?.x ?? sx, pz=old?.z ?? sz;
       if(old && site.cover.pondDepth && site.cover.pondDepth(px,pz)>-.2)continue;
+      if(site.cover.stone?.(px,pz))continue;
       const density=densityAt(px,pz);
       if(!old && chance>=density)continue;
       const height=old?.height ?? stalkHeight(density,stand.x,growth);
@@ -157,6 +158,9 @@ export class MeadowGrid {
     this.flowers=flowers;
     for(const tile of this.slots)if(tile)tile.x=Infinity;
   }
+
+  // Lay out every tile again, once something else has come to stand here.
+  relay(){for(const tile of this.slots)if(tile)tile.x=Infinity;}
 
   reseed(seed:number,area:Clearing){
     this.seed=seed;

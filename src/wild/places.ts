@@ -52,11 +52,13 @@ export function placesIn(land: Land, i: number, j: number): Places {
   const group = (x: number, z: number, size: number, moss: number) => {
     const lie = (x: number, z: number, radius: number, height: number) => {
       const narrow = between(.62, .95);
-      put("stones", x, z, radius, rand() * tau, height, narrow, moss);
+      const turn = rand() * tau, c = Math.cos(turn), s = Math.sin(turn);
+      put("stones", x, z, radius, turn, height, narrow, moss);
       if (moss < 0) return;
       for (let k = Math.round(17 * radius + 3); k > 0; k--) {
-        const a = rand() * tau, r = radius * between(.86, 1.22);
-        put("blades", x + r * Math.cos(a), z + r * Math.sin(a), between(.24, .46), rand() * tau, tuft);
+        // Close around its foot.
+        const a = rand() * tau, r = radius * between(1.06, 1.24) + .05, u = r * Math.cos(a), v = r * narrow * Math.sin(a);
+        put("blades", x + u * c + v * s, z - u * s + v * c, between(.24, .46), rand() * tau, tuft);
       }
     };
     lie(x, z, size, Math.min(.36, between(.36, .50) * size + .03));
@@ -144,6 +146,18 @@ export function placesIn(land: Land, i: number, j: number): Places {
     }
   }
   return places;
+}
+
+// Is there a stone here, or one so close that a plant would grow through it?
+export function inStone(stones: ArrayLike<number>, x: number, z: number, margin = .05) {
+  for (let k = 0; k < stones.length; k += width) {
+    const dx = x - stones[k], dz = z - stones[k + 1], radius = stones[k + 2] + margin;
+    if (dx * dx + dz * dz > radius * radius) continue;
+    const c = Math.cos(stones[k + 3]), s = Math.sin(stones[k + 3]);
+    const u = (dx * c - dz * s) / radius, v = (dx * s + dz * c) / (stones[k + 2] * stones[k + 6] + margin);
+    if (u * u + v * v < 1) return true;
+  }
+  return false;
 }
 
 // How high the stones here lift a sole. They are round and low, so that nobody

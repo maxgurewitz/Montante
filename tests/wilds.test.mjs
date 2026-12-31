@@ -3,13 +3,15 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Vector3, BoxGeometry } from "three";
 
-let server, places, Animals, luck, Batch, PondLayout, heightOver;
+let server, places, Animals, luck, Batch, PondLayout, heightOver, SoilField, soilSampler, LawnGrid;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   places = await server.ssrLoadModule("/src/wild/places.ts");
   ({ Animals, luck } = await server.ssrLoadModule("/src/wild/animals.ts"));
   ({ Batch } = await server.ssrLoadModule("/src/wild/batch.ts"));
   ({ PondLayout } = await server.ssrLoadModule("/src/pondField.ts"));
+  ({ SoilField, soilSampler } = await server.ssrLoadModule("/src/soil.ts"));
+  ({ LawnGrid } = await server.ssrLoadModule("/src/lawn.ts"));
   ({ heightOver } = await server.ssrLoadModule("/src/wild/sweep.ts"));
 });
 after(async () => { await server?.close(); });
@@ -57,6 +59,23 @@ test("stones stay low enough to step over", () => {
   const [x, z,,, height] = all.stones[0], flat = all.stones[0];
   assert.ok(places.stoneTop(flat, x, z) > .9 * height);
   assert.equal(places.stoneTop(flat, x + 3, z), 0);
+});
+
+test("no grass grows through a stone, and its own tufts stand close around it", () => {
+  const { all } = everything(41), dry = all.stones.filter(stone => stone[7] > 0), stone = dry[0];
+  assert.ok(places.inStone(stone, stone[0], stone[1]));
+  assert.ok(!places.inStone(stone, stone[0] + stone[2] + .1, stone[1]));
+  const [x, z, radius] = stone, close = all.blades.filter(blade => Math.hypot(blade[0] - x, blade[1] - z) < 1.3 * radius + .05);
+  assert.ok(close.filter(blade => !places.inStone(stone, blade[0], blade[1], .04)).length > 5);
+  const lawn = seed => {
+    const cover = new SoilField(180), grid = new LawnGrid(180, { cover, samplePatches: soilSampler(cover).samplePatches });
+    cover.stone = seed;
+    grid.stream(10, 3);
+    return [...grid.tiles.values()].flatMap(({ plant, count }) => Array.from({ length: count }, (_, k) => [plant.getX(k), plant.getY(k)]));
+  };
+  const near = ([px, pz]) => Math.hypot(px - 10, pz - 3) < 3, open = lawn(), left = lawn((px, pz) => near([px, pz]));
+  assert.ok(open.some(near));
+  assert.deepEqual(left, open.filter(place => !near(place)));
 });
 
 test("a batch draws what it is given and grows when it has to", () => {
