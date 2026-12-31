@@ -167,7 +167,7 @@ function wound(who: Entity, i: number) {
   react(joint, blow.point, blow.travel, force, source, head >= 0 && Health.left[who] <= damage && head === Mind.attackHead[chimera]);
   if (first) {
     Mind.left[chimera] = Math.max(0, Mind.left[chimera] - damage);
-    noteWound(Tactics, chimera);
+    if (source !== "bite") noteWound(Tactics, chimera);
   }
   let fallen: number | undefined;
   if (head >= 0) {
@@ -234,7 +234,8 @@ function react(struck: Joint, at: Vector3, travel: Vector3, strength: number, so
   const region: HitRegion = leg ? leg.rear ? "hindleg" : "foreleg" : part === Serpent ? "serpent" : face >= 0 ? "muzzle" : "barrel";
   const attacking = Mind.state.of(chimera) === "wind" || Mind.state.of(chimera) === "rush";
   const escaping = leaping ? Bounding.kind.of(chimera) === "turnaround" : stalking && needsTurnaround(Tactics, chimera);
-  const recoilOnly = (source === "sword" || source === "bite") && (attacking || escaping) && !disablingHead;
+  // A hound never staggers it.
+  const recoilOnly = (source === "bite" || (source === "sword" && (attacking || escaping))) && !disablingHead;
   const airborne = inPounce() || (leaping && timer >= boundTakeoff(Bounding, chimera) && timer < boundTouchdown(Bounding, chimera));
   // Blend a stagger out of the captured pose. During a continuing attack
   // layer the local deflection directly onto the moving skeleton.
