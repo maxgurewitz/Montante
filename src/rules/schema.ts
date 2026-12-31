@@ -329,6 +329,8 @@ export const Wounded = component("Wounded", group({ ...cutFields, damage: num(),
 export const beastStride = {
   step: num(), weight: num(), speed: num(), lope: num(), side: num(), forward: num(1), paws: fixed(optional({ at: vec3(), yaw: num() }), 4), hands: fixed(optional({ at: vec3() }), 2), posedAt: num(NaN),
   tail: fixed(group({ yaw: num(), pitch: num(), yawSpeed: num(), pitchSpeed: num() }), 8),
+  // The springs that a heavy body hangs on. See bodyWeight.ts.
+  body: fixed(group({ at: num(), speed: num() }), 29),
 };
 export const Beast = component("Beast", group(beastStride), enemies);
 

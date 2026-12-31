@@ -196,6 +196,8 @@ export const crocStrikes = {
 } as const;
 export type CrocHeavy = "slam" | "coil";
 export const crocCoilsFrom = 4;
+// It bites past its prey on the side that its jaws and its tail both come across.
+export const crocAside = .08;
 const crocAttack = { ...crocStrikes.lash, open: .39, range: 7.6, windup: .42 };
 // The wolf rakes with its claws from here, and pounces from as far as the old one.
 export const wolfClawsFrom = 3.1;

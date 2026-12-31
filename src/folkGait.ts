@@ -103,9 +103,10 @@ export function armSwing({ look }: BeastRig, { stride, e }: BeastMoment, phase: 
 export interface Leap { landed: boolean; share: number; arc: number; height: number; side: number }
 const aims = [new Vector3(), new Vector3()], land = new Vector3(), pole = new Vector3(), right = new Vector3(1, 0, 0), heels = [0, 0], toes = [0, 0];
 const turnOf = (angle: number) => Math.atan2(sin(angle), cos(angle));
-// Turning about on the spot: how far, and how much of its weight is on it by now.
-export interface Pivot { angle: number; share: number }
-export function standFolk(rig: BeastRig, m: BeastMoment, phase: number, brace: number, leap?: Leap, pivot?: Pivot) {
+// Where a foot goes while the hips turn on the spot: how far round, how high, and
+// how far it has left the place where it stood.
+export interface Pivot { angle: number; lift: number; share: number }
+export function standFolk(rig: BeastRig, m: BeastMoment, phase: number, brace: number, leap?: Leap, pivot?: readonly Pivot[]) {
   const { stride, e } = m, { paws } = stride, { hip, root, look } = rig, way = ways[look], leg = legOf(look), stands = standing(look, m);
   const step = strideOf(look, m), moving = going(look, m), w = stride.weight[e], flat = groundY + .223;
   root.updateMatrixWorld();
@@ -137,10 +138,9 @@ export function standFolk(rig: BeastRig, m: BeastMoment, phase: number, brace: n
       continue;
     }
     if (pivot) {
-      // It turns on the spot after its tail, in quick low steps.
-      const { angle, share } = pivot, x = sign * way.apart * 1.25;
-      land.set(x * cos(angle), flat + .16 * leg * sin(3.2 * angle + i * PI / 2) ** 2 * min(1, 2.5 * Math.abs(angle)), -x * sin(angle));
-      aim.lerp(land, share);
+      const { angle, share, lift } = pivot[i], x = sign * way.apart * 1.35;
+      land.set(x * cos(angle), flat, -x * sin(angle));
+      aim.lerp(land, share).y += .20 * leg * lift;
       root.localToWorld(air.copy(aim).setY(0)); paws.on[k + 2] = 1;
       continue;
     }
@@ -175,7 +175,7 @@ export function standFolk(rig: BeastRig, m: BeastMoment, phase: number, brace: n
     pole.x += (i ? 1 : -1) * .16;
     solveLimb(thigh, shin, foot.position, aim, pole);
     foot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert().multiply(inverse);
-    foot.rotateY(pivot ? .9 * pivot.angle : toes[i]);
+    foot.rotateY(pivot ? pivot[i].angle : toes[i]);
     foot.rotateX(heels[i]);
   }
 }
