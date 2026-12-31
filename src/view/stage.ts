@@ -59,6 +59,8 @@ export class Stage {
   readonly sound: GameSound;
   ponds?: InstanceType<PondModule["Ponds"]>;
   meadow?: Meadow;
+  // The heads that are on trial in a fixture.
+  newHeads = false;
   lawn?: Lawn;
   readonly snow: Snow;
   readonly season = new SeasonTurn();

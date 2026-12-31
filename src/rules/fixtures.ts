@@ -25,6 +25,8 @@ export interface Fixture {
   handling?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
+  // For cutting the long grass, with its new heads or the old ones.
+  mowing?: true;
   // There it is only for the music, of the seasons or of the bosses.
   music?: "seasons" | "bosses";
   // The fighter's new face is looked at from near by.
@@ -40,6 +42,7 @@ export const fixtures = [
   { id: "pistol-handling", label: "Pistol handling · new moves", wave: 3, gifts: ["wheellock"], picks: true, handling: true },
   { id: "face", label: "New face for the fighter", wave: 1, repeats: true, face: true, stand: besideOak },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
+  { id: "cut-grass", label: "Cut grass heads", wave: 2, repeats: true, seasons: true, mowing: true, ponds: true },
   { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },
   { id: "boss-music", label: "Music of the bosses", wave: 5, seasons: true, music: "bosses", picks: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },
