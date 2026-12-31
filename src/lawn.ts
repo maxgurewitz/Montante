@@ -399,7 +399,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     attribute vec4 blood; // speckled, soaked, time of the last drop, ichor
     varying vec3 light, ink;
     varying vec4 gore;    // place on the blade, centre and size of its splash, soaked height
-    varying vec3 petal;   // place on a flower, and whether it is one
+    varying vec3 petal;   // place on a flower, whether it is one, and from 1 to 2 how far closed
     void main() {
       vec2 root=plant.xy;
       // A flower sits at the tip of its blade.
@@ -446,6 +446,10 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       float above=p.y;
       if(head) {
         float open=bloom.a*yearLook.x*(snowCover>0. ? 1.-winterPart(season,vec2(0.,.3),vec2(1.7,3.4)) : 1.)*(1.-min(1.,track.w))*step(position.z,2.5+9.*step(.80,bloom.a));
+        // Most of them close for the night, each in its own time.
+        float shut=smoothstep(.5*own,.5*own+.5,nightFall());
+        open*=1.-.30*shut;
+        petal.z+=shut;
         vec3 n=normalize(tangent+.55*eye), u=normalize(cross(n,vec3(.31,.12,.94))), v=cross(n,u);
         p+=(u*position.x+v*position.y)*open*(.047+.024*own)*coverage+vec3(0.,.014,0.);
       } else p+=across*position.x*(.0125+.006*own)*(.62+.45*site.x)*(site.w>0. ? yearLook.x : 1.)*coverage;
@@ -478,11 +482,12 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       vec2 scatter=vec2(.12+.22*daylight.diffusion,.30);
       vec2 visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),(1.-.6*fold)*vec2(toward,sky));
       visibility*=mix(.62,1.,h);
-      vec3 irradiance=visibility.y*daylight.ambient+visibility.x*daylight.direct*sun*diffuse
-        +open*(fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
+      vec3 heaven=visibility.y*daylight.ambient+visibility.x*daylight.direct*sun*diffuse;
+      vec3 lamps=open*(fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
         +haloIrradiance(fairy.halo,fairy.bend,p.xz-fairy.halo.xy,p.y)
         +beaconIrradiance(fairy.beacon,fairy.course,p.xz-fairy.beacon.xy,p.y));
-      light=tone*irradiance;
+      vec3 irradiance=heaven+lamps;
+      light=head ? moonlit(tone)*heaven+tone*lamps : tone*irradiance;
       // A drop catches some blades of a clump and misses others. More of
       // them are hit, and over more of their length, as the blood builds up.
       float luck=fract(own*17.31), dried=max(0.,time-blood.z);
@@ -510,7 +515,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
         float r=length(petal.xy);
         if(r>.70+.30*cos(5.*atan(petal.y,petal.x)))discard;
         tone*=.74+.42*r;
-        tone=mix(vec3(1.25,.95,.28)*max(light.r,max(light.g,light.b)),tone,smoothstep(.20,.34,r));
+        tone=mix(vec3(1.25,.95,.28)*max(light.r,max(light.g,light.b)),tone,max(smoothstep(.20,.34,r),.85*(petal.z-1.)));
       }
       float splash=gore.z>.01 ? 1.-smoothstep(gore.z*.7,gore.z,abs(gore.x-gore.y)) : 0.;
       float soaked=gore.w>.01 ? 1.-smoothstep(gore.w-.12,gore.w+.04,gore.x) : 0.;

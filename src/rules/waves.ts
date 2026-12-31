@@ -7,9 +7,9 @@ import { centipedeEntryDistance, centipedeFallen, centipedeLives, dismissCentipe
 import { chimeraEntryDistance, chimeraLives, dismissChimera, raiseChimera } from "./chimera";
 import { bringCyclops, cyclopsEntryDistance, cyclopsFalling, cyclopsLives, dismissCyclops, raiseCyclops } from "./cyclops";
 import { fx } from "./effects";
-import { spawnEnemy, spawnPistolRanks } from "./enemies";
+import { spawnEnemy, spawnHorned, spawnPistolRanks } from "./enemies";
 import { bossEntrance } from "./entrance";
-import { type FixtureId, fixtureOf, type Foe, isBoss } from "./fixtures";
+import { type FixtureId, fixtureOf, type Foe, hornsYaw, isBoss } from "./fixtures";
 import { everyFighter, healthOf, isStanding, liftOf, mateOf, maxHealth } from "./fighter";
 import { beginReward, sharingGifts, startRefill } from "./gifts";
 import { dismissGrizzly, grizzlyEntryDistance, grizzlyLives, raiseGrizzly } from "./grizzly";
@@ -86,6 +86,10 @@ export function nextWave(staged = false, lead = 0) {
     if (!staged) spawnPistolRanks();
     return;
   }
+  if (scene.horns && !picked) {
+    Wave.size[arena] = spawnHorned();
+    return;
+  }
   const drilling = first && scene.drill !== undefined;
   Wave.queued[arena] = drilling ? 1 : scene.picks ? Study.foeCount[arena] : packSize(Wave.number[arena]);
   Wave.spawnDelay[arena] = .4;
@@ -94,7 +98,15 @@ export function nextWave(staged = false, lead = 0) {
     Wave.queued[arena] = 0;
     const strength = bossStrength(Wave.number[arena], !!scene.campaign);
     const next = picked ?? (first && (scene.id === "centipede" || scene.id === "grizzly") ? scene.id : nextBoss(BossStory.last.of(arena)));
-    if (next === "grizzly") {
+    if (scene.horns) {
+      // Near by, in front of the sun.
+      const { x, z } = Position.at(living.fighters.first), away = next === "cyclops" ? 13 : 6, yaw = hornsYaw + Math.PI;
+      entry.set(x - away * Math.sin(hornsYaw), 0, z - away * Math.cos(hornsYaw));
+      if (next === "grizzly") raiseGrizzly(entry, yaw, strength);
+      else if (next === "cyclops") raiseCyclops(entry, yaw - Math.PI, strength);
+      else if (next === "centipede") raiseCentipede(entry, yaw - Math.PI, undefined, strength);
+      else raiseChimera(entry, yaw, undefined, strength);
+    } else if (next === "grizzly") {
       const yaw = bossEntrance(entry, 6.4, grizzlyEntryDistance);
       raiseGrizzly(entry, yaw, strength, walkIn);
     } else if (scene.id === "cyclops" && first) {

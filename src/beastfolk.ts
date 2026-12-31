@@ -4,6 +4,7 @@ import { abs, bump, Clay, clamp01, cloudy, cos, edgeOf, egg, exp, max, min, PI, 
 import { sculptCrocodile } from "./crocodile";
 import type { EnemyPart } from "./enemySurface";
 import { layStudy } from "./folkStudy";
+import { growAlong, growHorn } from "./hornSurface";
 import type { Splat } from "./splats";
 
 // The animals drawn anew: a hyena, a wolf, a ram and a macaque that are nearly
@@ -277,10 +278,12 @@ function horns() {
       const [a, b, c] = points[best], j = min(26, best + 1), k = max(0, best - 1), tx = points[j][0] - points[k][0], ty = points[j][1] - points[k][1], tz = points[j][2] - points[k][2];
       return best / 26 + ((x - a) * tx + (y - b) * ty + (z - c) * tz) / (tx * tx + ty * ty + tz * tz) * (j - k) / 26; };
     const clay = new Clay().add(strand(points, radii), 0, false).raise((x, y, z) => { const t = nearest(x, y, z); return .0052 * (1 - t) * cos(t * 175); });
-    splats.push(...skinClay(clay, { from: [side < 0 ? -.40 : 0, .1, -.2], to: [side < 0 ? 0 : .40, .62, .3], grain: .0125, rough: .3, paint: (p, _n, _s, out) => {
+    const horn = skinClay(clay, { from: [side < 0 ? -.40 : 0, .1, -.2], to: [side < 0 ? 0 : .40, .62, .3], grain: .0125, rough: .3, paint: (p, _n, _s, out) => {
       const t = nearest(p.x, p.y, p.z);
       out.set(shadeOf(0x6e5f4a)); ink(out, 0x2c221a, .45 - .45 * cos(t * 175)); ink(out, 0xa89878, .5 * t); ink(out, 0x241a14, .7 * step(t, .93, 1)); ink(out, 0x4a2a20, .55 * (1 - step(t, .05, .14)));
-    } }));
+    } });
+    growHorn(horn, "horn", s => step(nearest(...s.p), .30, 1), s => { const i = Math.round(clamp01(nearest(...s.p)) * 26), a = points[max(0, i - 1)], b = points[min(26, i + 1)]; return new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]); });
+    splats.push(...horn);
   }
   return splats;
 }
@@ -335,25 +338,28 @@ export function teethOf(h: Pick<Head, "clay" | "mouth" | "gap" | "teeth">, lower
   }
   const whole = arch.at(-1)![4], hunter = lower ? teeth.below : teeth.upper, spot = (run: number) => { const k = max(1, arch.findIndex(p => p[4] >= run)), p = arch[k - 1], q = arch[k], t = (run - p[4]) / max(1e-6, q[4] - p[4]); return [0, 1, 2, 3].map(n => mix(p[n], q[n], t)); };
   if (hunter) {
-    const gums = new Clay(), line = (x: number, z: number) => mouth(x, z) - sign * (gap(x, z) * .5 + .004), low = { a: [9, 9, 9], b: [-9, -9, -9] };
+    const gums = new Clay(), fangs: V3[][] = [], line = (x: number, z: number) => mouth(x, z) - sign * (gap(x, z) * .5 + .004), low = { a: [9, 9, 9], b: [-9, -9, -9] };
     const ridge = Array.from({ length: 17 }, (_, i): V3 => { const [x, z, dx, dz] = spot(i / 16 * whole * .84); return [x - dx * .002, line(x, z) + sign * .001, z - dz * .002]; });
     gums.add(strand(ridge, ridge.map(() => .0082)), 0);
     for (const [u, long_, w] of hunter) {
       const [x, z, dx, dz] = spot(u * whole), y = line(x, z), fang = long_ > .04, uneven = .92 + .16 * abs(sin(u * 37 + sign));
       const base: V3 = [x, y + sign * w * .45, z], mid: V3 = [x + dx * .003, y + sign * long_ * .42, z + dz * .003], end: V3 = [x - dx * (fang ? .005 : .001), y + sign * long_ * uneven, z - dz * (fang ? .005 : .001)];
+      fangs.push([base, end]);
       row.add(strand([base, mid, end], [w * .90, w * .80, fang ? .0024 : w * .42]), .001);
       gums.add(egg([x, y + sign * .003, z], [w * 1.12, .009, w * 1.12]), .008);
     }
     for (const p of ridge) for (const k of [0, 1, 2]) for (const v of k ? [p[k]] : [p[k], -p[k]]) { low.a[k] = min(low.a[k], v - .075); low.b[k] = max(low.b[k], v + .075); }
     const from_ = low.a as unknown as V3, to_ = low.b as unknown as V3;
+    const bites = skinClay(row, { from: from_, to: to_, grain: .0034, rough: .20, shade: .5, paint: (p, _n, _s, out) => {
+        const h = sign * (p.y - line(p.x, p.z)); out.set(shadeOf(ivory)); ink(out, teeth.stain ?? 0x6b4a26, .85 * (1 - step(h, .008, .024)) + .25 * step(cloudy(p.x * 90, p.y * 30, p.z * 90), .5, .9));
+      } });
+    growTeeth(bites, fangs);
     return [
       ...skinClay(gums, { from: from_, to: to_, grain: .0046, rough: .5, shade: .8, paint: (p, _n, _s, out) => { out.set(shadeOf(0x6b3735)); ink(out, 0x2a1414, .5 * step(cloudy(p.x * 60, p.y * 60, p.z * 60), .5, .8)); } }),
-      ...skinClay(row, { from: from_, to: to_, grain: .0034, rough: .20, shade: .5, paint: (p, _n, _s, out) => {
-        const h = sign * (p.y - line(p.x, p.z)); out.set(shadeOf(ivory)); ink(out, teeth.stain ?? 0x6b4a26, .85 * (1 - step(h, .008, .024)) + .25 * step(cloudy(p.x * 90, p.y * 30, p.z * 90), .5, .9));
-      } }),
+      ...bites,
     ];
   }
-  const many = Math.floor(whole / (wide * 1.92));
+  const many = Math.floor(whole / (wide * 1.92)), lines: V3[][] = [];
   for (let i = -many; i <= many; i++) {
     const run = (abs(i) + (lower ? .5 : 0)) / many * whole;
     if (run > whole || lower && i === many) continue;
@@ -364,14 +370,25 @@ export function teethOf(h: Pick<Head, "clay" | "mouth" | "gap" | "teeth">, lower
     // A person's teeth are blunt and flat; a fang is neither.
     if (fang) row.add(rod(ax, bx, w * .92, .0014), .001, false);
     else { const tall = abs(bx[1] - ax[1]) * .5 + w * .35, cy = (ax[1] + bx[1]) / 2, lean = .05 * sin(i * 7.7); row.add(within((px, py, pz) => { const X = px - x, Y = py - cy, Z = pz - z, along = X * -dz + Z * dx - lean * Y, out = X * dx + Z * dz, taper = 1 - .16 * clamp01(-sign * Y / tall * .5 + .5); return (Math.pow(Math.pow(abs(along) / (w * taper), 3.2) + Math.pow(abs(out) / (w * .72), 2.4) + Math.pow(abs(Y) / tall, 4), 1 / 3) - 1) * w * .72; }, [x, cy, z, tall + w]), .0006, false); }
-    roots.push([x, y, z]);
+    roots.push([x, y, z]); lines.push([ax, bx]);
     for (const [k, v] of [x, y, z].entries()) { box.a[k] = min(box.a[k], v - .075); box.b[k] = max(box.b[k], v + .075); }
   }
   if (!roots.length) return [];
-  return skinClay(row, { from: box.a as unknown as V3, to: box.b as unknown as V3, grain: .0036, rough: .22, shade: .55, paint: (p, _n, _s, out) => {
+  const bites = skinClay(row, { from: box.a as unknown as V3, to: box.b as unknown as V3, grain: .0036, rough: .22, shade: .55, paint: (p, _n, _s, out) => {
     let near = roots[0]; for (const r of roots) if ((r[0] - p.x) ** 2 + (r[2] - p.z) ** 2 < (near[0] - p.x) ** 2 + (near[2] - p.z) ** 2) near = r;
     out.set(shadeOf(ivory)); ink(out, 0x6b4a26, .85 * (1 - step(sign * (p.y - near[1]), -.002, .016)));
   } });
+  growTeeth(bites, lines);
+  return bites;
+}
+// Each belongs to the tooth that it is nearest to.
+export function growTeeth(splats: readonly Splat[], teeth: readonly V3[][], kind: "tooth" | "claw" = "tooth") {
+  const rows = teeth.map((): Splat[] => []), off = ([a, b]: V3[], [x, y, z]: readonly number[]) => {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], t = clamp01(((x - a[0]) * d[0] + (y - a[1]) * d[1] + (z - a[2]) * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2));
+    return Math.hypot(x - a[0] - d[0] * t, y - a[1] - d[1] * t, z - a[2] - d[2] * t);
+  };
+  for (const s of splats) { let best = 0, least = 9; for (const [i, line] of teeth.entries()) { const d = off(line, s.p); if (d < least) { least = d; best = i; } } rows[best].push(s); }
+  for (const [i, row] of rows.entries()) growAlong(row, kind, teeth[i]);
 }
 export function mouthParts(h: Head, lower: boolean, lip: number, tongue: number): Splat[] {
   const { clay, mouth, gap, back, throat, tint } = h;
@@ -573,7 +590,7 @@ const curved = (m: Muscle): number[][] => {
   return [...out, [...m[m.length - 1]]];
 };
 function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot", side: number): Splat[] {
-  const b = folkBuild[form], t = trunks[form], s = folkSkin[form], m = t.meat, ape = form === apeFolk, croc = form === crocForm, wolf = form === wolfFolk || croc, ram = form === ramFolk, clay = new Clay(), nails = new Clay(), add = (l: Parameters<Clay["add"]>[0], k = .03) => clay.add(l, k, false);
+  const b = folkBuild[form], t = trunks[form], s = folkSkin[form], m = t.meat, ape = form === apeFolk, croc = form === crocForm, wolf = form === wolfFolk || croc, ram = form === ramFolk, clay = new Clay(), nails = new Clay(), tips: V3[][] = [], add = (l: Parameters<Clay["add"]>[0], k = .03) => clay.add(l, k, false);
   const bulk = part === "shin" && croc ? .92 : part === "thigh" ? haunch[form] ?? fullness[form] ?? 0 : fullness[form] ?? 0, fleshed = bulk > 0, cut = form === ramFolk ? part === "thigh" ? .062 : .022 : ape ? .060 : .030;
   const flesh = (which: "arm" | "forearm" | "thigh" | "shin", L: number, end = 1) => {
     // A haunch is full at the hip and lean at the knee, and a hyena's arm is heavy
@@ -618,10 +635,12 @@ function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot",
       clay.add(strand(points, [thick * 1.15, thick * 1.18, thick * 1.02, thick * .98, thick * .74]), .010, false);
       for (const j of [1, 2, 3]) clay.add(egg([points[j][0], points[j][1], points[j][2] - .002 * k], [thick * 1.22, thick * 1.2, thick * 1.2]), .008, false);
       const claw = wolf ? .042 : form === hyenaFolk ? .034 : .010, [ex, ey, ez] = points[4];
+      if (claw > .02) tips.push([[ex, ey + .004, ez - .003], [ex + side * fan * claw * .8, ey - claw * 1.05, ez + claw * .5]]);
       nails.add(claw > .02 ? strand([[ex, ey + .004, ez - .003], [ex + side * fan * claw * .5, ey - claw * .62, ez + .004], [ex + side * fan * claw * .8, ey - claw * 1.05, ez + claw * .5]], [.0066 * k, .0050 * k, .0008]) : egg([ex, ey, ez - thick * .55], [thick * .60, thick * .85, thick * .25]), .001, false);
     }
     const thumb: V3[] = [[X(-.026), y0 + .012 * k, z0 + .004], [X(-.058), y0 - .026 * k, z0 + .004], [X(-.074), y0 - .062 * k, z0 + .010], [X(-.076), y0 - .092 * k, z0 + .022]];
     clay.add(strand(thumb, [.019 * k, .0145 * k, .0115 * k, .0085 * k]), .014, false);
+    if (wolf || form === hyenaFolk) tips.push([thumb[3], [thumb[3][0], thumb[3][1] - .034, thumb[3][2] + .014]]);
     nails.add(wolf || form === hyenaFolk ? rod(thumb[3], [thumb[3][0], thumb[3][1] - .034, thumb[3][2] + .014], .006 * k, .0008) : egg([thumb[3][0], thumb[3][1], thumb[3][2] - .006 * k], [.0065 * k, .009 * k, .0025 * k]), .001, false);
     from = [-.20, -L - .26, -.20]; to = [.20, .08, .20];
     grain = ram || ape ? .0068 : .0078;
@@ -656,6 +675,8 @@ function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot",
     if (ram) {
       // Bone, a tuft over it, and two dark hooves.
       add(rod([0, -.05, .004], [0, sole + .10, -.035], .036, .034), .03);
+      // A hoof is thick, and hardly lets any light through at the rim.
+      for (const x of [-1, 1]) tips.push([[x * .029, sole + .24, -.06], [x * .029, sole, -.075]]);
       for (const x of [-1, 1]) nails.add((px, py, pz) => { const h = clamp01((py - sole) / .10), cx = x * .029, cz = -.075 + .035 * h; return max(Math.hypot((px - cx) / .85, (pz - cz) / 1.75) * .9 - (.034 - .008 * h), sole - py, py - sole - .10); }, .003, false);
     } else {
       const paw = wolf ? 1.16 : ape ? .86 : 1.04, lift = wolf ? .105 : 0, y = sole + .030, ankle = sole + .085 + lift;
@@ -667,6 +688,7 @@ function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot",
         const x = side * (i - 2) * -.0225 * paw, big = i === 0 && !wolf ? 1.35 : 1, l = (wolf ? .060 : .052 - .005 * i) * paw, z = -(.168 - .010 * abs(i - 1)) * paw;
         clay.add(strand([[x, y + .006, z], [x * 1.08, y + .010, z - l * .55], [x * 1.12, sole + .012 * big, z - l]], [.0135 * paw * big, .0125 * paw * big, .0105 * paw * big]), .009, false);
         const claw = wolf ? .034 : form === hyenaFolk ? .016 : .006;
+        if (claw > .01) tips.push([[x * 1.12, sole + .016, z - l - .004], [x * 1.16, sole + .004, z - l - claw - .006]]);
         nails.add(claw > .01 ? rod([x * 1.12, sole + .016, z - l - .004], [x * 1.16, sole + .004, z - l - claw - .006], .0065 * paw, .001) : egg([x * 1.12, sole + .021 * big, z - l - .001], [.0075 * big, .004, .008 * big]), .001, false);
       }
     }
@@ -687,13 +709,14 @@ function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot",
     if (croc) { const g = 44, cell = max(abs(cos(PI * g * p.x)), abs(cos(PI * g * p.y)), abs(cos(PI * g * p.z)) * .8); ink(out, 0x2f3a30, .32 * step(cell, .84, 1)); ink(out, 0xb0ad88, .35 * step(-p.x * side, .01, .05)); }
     if (part === "forearm") humanHand(out, form, p, -p.y - b.fore);
   };
-  const splats = skinClay(clay, { from, to, grain, paint: tint }), horn = skinClay(nails, { from, to, grain: ram && part === "foot" ? .009 : .0036, rough: .3, shade: .4, paint: (p, _n, _s, out) => { out.set(shadeOf(nail)); ink(out, 0x8c7858, .30 * step(cloudy(p.x * 60, p.y * 20, p.z * 60), .5, .8)); } });
+  const splats = skinClay(clay, { from, to, grain, paint: tint }), claws = skinClay(nails, { from, to, grain: ram && part === "foot" ? .009 : .0036, rough: .3, shade: .4, paint: (p, _n, _s, out) => { out.set(shadeOf(nail)); ink(out, 0x8c7858, .30 * step(cloudy(p.x * 60, p.y * 20, p.z * 60), .5, .8)); } });
+  if (tips.length) growTeeth(claws, tips, "claw");
   // The skin over a joint goes along with both sides of it.
   if (part === "forearm" || part === "shin") bindTo(splats, -.10, .05);
   if (part === "arm") bindTo(splats, -.08, .07);
   if (part === "thigh") bindTo(splats, -.10, .06);
   if (part === "foot") bindTo(splats, -.09, .03);
-  return [...splats, ...horn];
+  return [...splats, ...claws];
 }
 // Skin near a joint takes a share of the turn, more of it the nearer it is.
 export function bindTo(splats: Splat[], free: number, fixed: number, about: V3 | number = 1) {

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { sweptHorn } from "./hornSurface";
 import type { Splat } from "./splats";
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -19,7 +20,7 @@ export function keepLionCheek([x,y,z]:Splat["p"]) {
 class JawSurface {
   constructor(private readonly samples:Splat[]) {}
 
-  sheet(shape:Surface,cols:number,rows:number,pigment:Pigment,rough:number){
+  sheet(shape:Surface,cols:number,rows:number,pigment:Pigment,rough:number,tooth?:(t:number)=>number){
     for(let j=0;j<rows;j++) for(let i=0;i<cols;i++){
       const u=(i+.5)/cols,t=(j+.5)/rows,p=shape(u,t);
       const across=shape(u+.49/cols,t).sub(shape(u-.49/cols,t));
@@ -29,7 +30,7 @@ class JawSurface {
       const x=across.normalize(),z=x.clone().cross(down).normalize();
       const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,z.clone().cross(x),z));
       this.samples.push({p:p.toArray(),s:[.84*w,.85*h,Math.max(.0007,.13*Math.min(w,h))],
-        q,c:typeof pigment==="number"?pigment:pigment(u,t),rough,skin:"mouth"});
+        q,c:typeof pigment==="number"?pigment:pigment(u,t),rough,skin:"mouth",...tooth && {horn:sweptHorn("tooth",q,tooth(t))}});
     }
   }
 
@@ -61,11 +62,11 @@ class JawSurface {
       return center.add(v(width*lateral*Math.cos(a),0,depth*fore*Math.sin(a)));
     };
     const enamel=flat?0xb8ad97:0xc4b79d;
-    this.sheet((u,t)=>profile(u,end*t),canine?22:10,canine?15:6,enamel,canine?.16:.28);
+    this.sheet((u,t)=>profile(u,end*t),canine?22:10,canine?15:6,enamel,canine?.16:.28,t=>t);
     if(flat || worn){
       // Close the polished wear facet on the incisors and the older canine.
       const mid=profile(.0,end).lerp(profile(.5,end),.5);
-      this.sheet((u,t)=>mid.clone().lerp(profile(u,end),t),flat?10:14,3,0xc5baa4,.27);
+      this.sheet((u,t)=>mid.clone().lerp(profile(u,end),t),flat?10:14,3,0xc5baa4,.27,()=>.8);
     }
   }
 }

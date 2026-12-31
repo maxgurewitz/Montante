@@ -1,5 +1,5 @@
 import type { Color, Vector3 } from "three";
-import { bindTo, eyeballs, folkOrbit, folkSkin, mouthParts, shadeTo as ink, skinTone, socketEyes } from "./beastfolk";
+import { bindTo, eyeballs, folkOrbit, folkSkin, growTeeth, mouthParts, shadeTo as ink, skinTone, socketEyes } from "./beastfolk";
 import { crocForm } from "./bestiary";
 import { abs, bump, Clay, clamp01, cloudy, cos, edgeOf, egg, max, min, PI, rod, sin, skinClay, step, strand, type V3 } from "./carve";
 import type { Splat } from "./splats";
@@ -183,13 +183,17 @@ const crocHead = {
   },
 };
 function crocTeeth(lower: boolean): Splat[] {
-  const row = new Clay(), sign = lower ? 1 : -1, { mouth, gap } = crocHead;
+  const row = new Clay(), sign = lower ? 1 : -1, { mouth, gap } = crocHead, lines: V3[][] = [];
   for (const side of [-1, 1]) for (let i = 0; i < 19; i++) {
     const z = -.185 - (i + (lower ? .5 : 0)) * .0282, y = mouth(0, z), out = edgeOf(crocClay, [0, y, z], [side, 0, 0]).x, x = out - side * .0065, r = y - sign * (gap(0, z) * .5 + .003);
     const long = .024 + .010 * abs(sin(i * 2.4)) + (i > 15 ? .010 : 0);
-    row.add(rod([x, r - sign * .006, z], [x + side * .009, r + sign * long, z + .003 * cos(i * 5)], .0050, .0009), .001, false);
+    const line: V3[] = [[x, r - sign * .006, z], [x + side * .009, r + sign * long, z + .003 * cos(i * 5)]];
+    lines.push(line);
+    row.add(rod(line[0], line[1], .0050, .0009), .001, false);
   }
-  return skinClay(row, { from: [-.08, .02, -.76], to: [.08, .16, -.15], grain: .0036, rough: .22, shade: .4, paint: (p, _n, _s, out) => { out.set(0xd9cca0); ink(out, 0x6d5230, .8 * (1 - step(sign * (p.y - mouth(0, p.z)), -.006, .008))); } });
+  const teeth = skinClay(row, { from: [-.08, .02, -.76], to: [.08, .16, -.15], grain: .0036, rough: .22, shade: .4, paint: (p, _n, _s, out) => { out.set(0xd9cca0); ink(out, 0x6d5230, .8 * (1 - step(sign * (p.y - mouth(0, p.z)), -.006, .008))); } });
+  growTeeth(teeth, lines);
+  return teeth;
 }
 
 let eyed = false;

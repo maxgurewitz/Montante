@@ -2,9 +2,10 @@ import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
+import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
-import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, Study, Wave } from "./rules/schema";
@@ -50,6 +51,10 @@ export class StudyTools {
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly handling = input("handling-new");
   private readonly tempers = input("tempers-new");
+  private readonly newHorns = input("horns-new");
+  private readonly closer = input("horns-close");
+  private readonly still = input("horns-still");
+  private readonly sun = input("horns-hour");
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -105,6 +110,10 @@ export class StudyTools {
       return node;
     };
     this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
+    for (const box of [this.newHorns, this.closer]) box.onchange = () => { box.blur(); this.lookAtHorns(); };
+    this.still.onchange = () => { this.still.blur(); this.tell(); };
+    this.sun.oninput = () => { this.time.value = String(Math.round(this.sun.valueAsNumber * 60)); this.applyTime(); };
+    this.sun.onpointerup = () => this.sun.blur();
     this.tempers.onchange = () => { this.tempers.blur(); this.tell(); };
     this.handling.onchange = () => { this.handling.blur(); this.tell(); };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
@@ -122,10 +131,11 @@ export class StudyTools {
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
     const { foe, count, point } = this, asks = new URL(location.href);
-    el("fight-many").hidden = isBoss(foe.value as Foe);
+    el("fight-many").hidden = !!this.scene.horns || isBoss(foe.value as Foe);
+    for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
     el("fight-handling").hidden = !this.scene.handling;
     el("fight-tempers").hidden = !this.scene.wits;
-    foe.options[0].textContent = this.scene.wits ? "Wolves and hyenas" : "A mix of enemies";
+    foe.options[0].textContent = this.scene.horns ? "One of each" : this.scene.wits ? "Wolves and hyenas" : "A mix of enemies";
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
@@ -205,12 +215,12 @@ export class StudyTools {
   get picked() { return this.studied ? this.season.value as SeasonName : undefined; }
   // The light of a wave, moved to the hour that the address asks for.
   // The slider of the winter study keeps it still.
-  hour(wave: number, progress?: number) { return (this.studied ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
+  hour(wave: number, progress?: number) { return (this.studied || this.scene.horns ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
 
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
-      handling: !!this.scene.handling && this.handling.checked, wits: !!this.scene.wits && this.tempers.checked,
+      handling: !!this.scene.handling && this.handling.checked, wits: !!this.scene.wits && this.tempers.checked, still: this.still.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
@@ -230,7 +240,7 @@ export class StudyTools {
     this.scene = fixtureOf(fixture);
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     const { scene } = this;
-    const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : start;
+    const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : scene.horns ? hornsHour : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);
     this.time.value = String(Math.round(dayNight.hour * 60) % 1440);
@@ -240,7 +250,14 @@ export class StudyTools {
     this.season.value = begins;
     this.applySnow();
     this.stage.syncLighting();
+    this.sun.value = String(dayNight.hour);
+    this.lookAtHorns();
     this.cameraman.range = devFixtures && this.pistol;
+  }
+  private lookAtHorns() {
+    const { horns } = this.scene;
+    hornShine.value = horns && this.newHorns.checked ? 1 : 0;
+    this.cameraman.close = horns && this.closer.checked ? hornsYaw : undefined;
   }
   private applySeason() { this.stage.setSeason(this.picked!); }
   // The year goes round in its order, out from where the fighter stands.

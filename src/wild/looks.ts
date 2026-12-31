@@ -198,7 +198,7 @@ void main(){
   }
   tone=mix(tone,mix(vec3(.200,.148,.082),vec3(.335,.262,.155),lone),.93*cold);
   if(type==2.)tone=mix(reed ? mix(vec3(.046,.025,.014),vec3(.098,.056,.030),own) : vec3(.095,.060,.026),vec3(.225,.160,.092),.72*cold);
-  if(petal){tone=mix(vec3(.150,.085,.46),vec3(.235,.165,.60),own);if(u<.1)tone=vec3(.70,.42,.03);else if(type>3.5)tone*=1.25;}
+  if(petal){tone=mix(vec3(.150,.085,.46),vec3(.235,.165,.60),own);if(u<.1)tone=vec3(.70,.42,.03);else if(type>3.5)tone*=1.25;tone=moonlit(tone);}
   // Rime at the foot, where it stands in the ice, and on every tip.
   if(cold>0.){
     float foot=kind.z*(1.-smoothstep(.0,.075,p.y-SOIL));
@@ -301,7 +301,7 @@ void main(){
     q=q*.125/size;
     q.y=q.y*1.05;
     if(flower<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-    q*=flower;
+    q*=flower*(1.-.3*nightFall());
   }
   q.xz=mat2(c,-s,s,c)*q.xz;
   float edge=shape.x*(1.-shape.y);
@@ -312,7 +312,7 @@ void main(){
   if(shape.y>.5){
     n=normalize(vec3(q.x,.55,q.z)+vec3(.001,0.,0.));
     tone=mix(mix(vec3(.80,.78,.72),vec3(.82,.50,.60),step(.62,own)),vec3(.86,.62,.10),shape.z*(1.-smoothstep(.2,.7,shape.x)));
-    tone*=.72+.42*shape.x;
+    tone=moonlit(tone*(.72+.42*shape.x));
     glow=.35;
   }else{
     tone=mix(vec3(.040,.105,.026),vec3(.078,.150,.036),fract(own*7.3));
@@ -351,6 +351,7 @@ void main(){
   // Leaves let some of the light through.
   float diffuse=max(0.,facing)*.86+glow*(.35+pow(max(0.,dot(-eye,daylight.direction)),2.))+.05;
   lit=low*(daylight.ambient*(.72+.36*n.y)+daylight.direct*sun*diffuse+lampsAt(p,n));
+  if(tone.g>tone.r)tone=mix(tone,dot(tone,vec3(.10,.50,.40))*vec3(.80,1.10,1.),.5*nightFall());
   light=tone*lit;
   glint=vec3(0.);
 #ifdef PADS

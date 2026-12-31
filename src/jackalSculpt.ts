@@ -1,6 +1,7 @@
 import * as T from "three";
 import { orbitalSculpt } from "./chimeraEyes";
 import type { EnemyPart, Sculpt, TubeRing } from "./enemySurface";
+import { growAlong } from "./hornSurface";
 import { jackalCoatFlow } from "./jackalCoat";
 
 type V = [number,number,number];
@@ -174,7 +175,9 @@ function teeth(s:Sculpt,lower:boolean) {
     const w = canine ? .019 : .012;
     const rings:TubeRing[]=[[x,y,z,w,w*1.11],[x*.99,y+sign*h*.46,z+.002,w*.72,w*.77],
       [x*.956,y+sign*h,z+h*.24,canine ? .003 : .006,.003]];
+    const first=s.splats.length;
     s.loft(rings,(_,t)=>new T.Color(0x5a3929).lerp(new T.Color(0xac8c68),smooth(t,0,.94)),canine?10:6,canine?6:3);
+    growAlong(s.splats.slice(first),"tooth",rings);
   }
 }
 
