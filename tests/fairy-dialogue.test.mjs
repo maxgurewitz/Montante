@@ -261,3 +261,10 @@ test("everything the page tells a player about their partner is a line she can s
   const {readFile}=await import("node:fs/promises"), page=await readFile(new URL("../index.html",import.meta.url),"utf8");
   assert.doesNotMatch(page,/coop-notice/);
 });
+
+test("the fairy never speaks of anything outside her world",async()=>{
+  const {fairyScript}=await server.ssrLoadModule("/src/fairyScript.ts");
+  const outside=/\b(connect\w*|disconnect\w*|network|internet|server|online|offline|lag\w*|browser|page|reload|tab|game|player|partner|wave|level|save|menu|settings)s?\b/i;
+  assert.ok(fairyScript.size>40);
+  for(const text of fairyScript.keys())assert.doesNotMatch(text,outside);
+});

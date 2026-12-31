@@ -126,6 +126,8 @@ The rest of the loading screen builds the shaders and draws everything once. `sr
 
 ### Writing fairy dialogue
 
+The fairy lives in the world of the game and never speaks of anything outside it. If a line drops, she has lost contact with your companion. She knows no connection, server, player, page or wave. Only her lessons about the controls name a key or a stick.
+
 Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line("…")` and pass it to the fairy. The dev server and both production builds automatically bake the text into a compact MP3 bank. Repeated words keep their invented syllables, while punctuation and delivery shape pauses, stress, and pitch. Item descriptions and control-specific tutorial lines use the same workflow.
 
 She says everything the player needs to know during a fight. Never put a message on the screen in any other way. For something that stays true for a while, such as a partner on the ground, add a line to `reminders` and have `Guide.company` return it while it holds. She says it at once, ahead of any lesson, and again about every twelve seconds until it is over.
