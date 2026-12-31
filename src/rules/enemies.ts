@@ -1,5 +1,6 @@
 import { Frustum, MathUtils, Matrix4, Sphere, type Triangle, Vector2, Vector3 } from "three";
 import { bestiary, heirOf, hitsBySize, jackalForm, monkeyForm, ramForm, waveSpawnSlot } from "../bestiary";
+import { hyenaFolk, wolfFolk } from "../beastfolk";
 import type { BeastRig } from "../beastPose";
 import type { Blow } from "../sever";
 import { enemyDamageScale, enemyPaceBonus } from "../waves";
@@ -19,8 +20,9 @@ import { chooseTargets, grantAttackSlots, moveEnemies, sizeUp, slideBack, steer,
 import { nearest } from "./hunt";
 import { cameraOf, viewOf } from "./input";
 import { giveLuck, roll } from "./luck";
-import { Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
-  SpawnBag, Spit, Study, Sword, Velocity, Wave, Wounded, type AttackKind } from "./schema";
+import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
+  SpawnBag, Spit, Study, Sword, Temper, Velocity, Wave, Wounded, type AttackKind } from "./schema";
+import { stepTempers, witness } from "./temper";
 import type { ShotCues, ShotKind } from "./shots";
 import { now } from "./time";
 import { fixture } from "./waves";
@@ -46,6 +48,8 @@ export interface Struck {
 // Who has come, who left, who is loading an attack or reeling: all of that is
 // in the rows, and a sound that lasts follows them. These are the moments.
 export interface EnemyCues extends ShotCues, AcidCues {
+  // It does something that is no attack.
+  enemyActs(e: Entity, act: ActKind): void;
   // An attack begins to load, and is let go. A shot is let go by `enemyLooses`.
   enemyWarns(e: Entity, choice: AttackKind, heavy: boolean): void;
   enemyStrikes(e: Entity, choice: AttackKind, heavy: boolean): void;
@@ -70,6 +74,7 @@ export function stepEnemies(dt: number) {
   // The ranks that a pistol is tried on hold still until they are shaken.
   if (now >= Wave.ranksHoldUntil[arena]) {
     chooseTargets(dt);
+    stepTempers(dt);
     sizeUp(dt);
     grantAttackSlots();
     steer(dt);
@@ -84,6 +89,7 @@ export function stepEnemies(dt: number) {
 // moved by `dx` and `dz` already. `grasp` bends the body once it has its pose.
 export function leadEnemy(e: Entity, dx: number, dz: number, dt: number, grasp?: (body: BeastRig) => void) {
   dropAttack(e);
+  Acting.remove(e);
   Reeling.remove(e);
   Velocity.at(e).set(dx / dt, 0, dz / dt);
   stepFeet(e, dx, dz, Math.hypot(dx, dz), dt);
@@ -97,14 +103,19 @@ const frusta = [new Frustum(), new Frustum()], projection = new Matrix4();
 const bounds = new Sphere();
 const sizeOf = (e: Entity) => bestiary[Enemy.form[e]].size;
 
+// One wolf for every two hyenas.
+const packForm = () => {
+  const forms = living.enemies.list().map(e => Enemy.form[e]), wolves = forms.filter(form => form === wolfFolk).length;
+  return wolves * 2 <= forms.length - wolves ? wolfFolk : hyenaFolk;
+};
 export function spawnEnemy(): boolean {
   const scene = fixture(), dice = () => roll(arena), drill = Wave.number[arena] === scene.wave ? scene.drill : undefined;
   const foe = scene.picks ? Study.foe.of(arena) : undefined, only = foe && !isBoss(foe) ? formOf(foe) : drill;
   const { forms } = SpawnBag, first = arena * forms.room, bag = [...forms.form.subarray(first, first + forms.count[arena])];
   const keepBag = () => { forms.count[arena] = 0; for (const form of bag) push(forms, arena, { form }); };
-  const slot = only === undefined ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
+  const slot = only === undefined && !scene.wits ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
     living.enemies.list().map(e => Enemy.form[e]), dice) : -1;
-  const form = only ?? bag[slot], { size } = bestiary[form];
+  const form = only ?? (scene.wits ? packForm() : undefined) ?? bag[slot], { size } = bestiary[form];
   keepBag();
   bounds.radius = 3.6 * size;
   // Come for any fighter who can still fight, from outside every view.
@@ -124,7 +135,7 @@ export function spawnEnemy(): boolean {
       if (views.some(view => view.intersectsSphere(bounds))) continue;
       if (living.enemies.list().some(e => Math.hypot(Position.x[e] - x, Position.z[e] - z) < .5 * (size + sizeOf(e)))) continue;
       if (!addEnemy(form, x, z, prey)) return false;
-      if (only === undefined) {
+      if (slot >= 0) {
         bag.splice(slot, 1);
         keepBag();
       }
@@ -156,6 +167,7 @@ export function addEnemy(form: number, x: number, z: number, toward?: Vector3): 
     pace: species.pace + enemyPaceBonus(wave, eased),
   });
   Beast.add(e);
+  Temper.add(e, { round: Enemy.attackSide[e] });
   if (form === jackalForm) Archer.add(e);
   return e;
 }
@@ -198,6 +210,7 @@ function wound(e: Entity, i: number) {
     Run.kills[arena]++;
     drawBlood(by);
     fx.enemyKilled(e, serial(e), by, blow, told);
+    witness(Position.x[e], Position.z[e], e);
     destroy(e);
     return;
   }
@@ -230,6 +243,7 @@ function stagger(e: Entity, direction: Vector2, response: number, lateral: numbe
     interruptedSpit: spitting ? Attacking.cycle[e] : undefined, spitYaw: spitting ? spitYawOf(e) : 0,
   });
   dropAttack(e);
+  Acting.remove(e);
   Enemy.pursuit[e] = 0;
   Enemy.timer[e] = duration + .18;
 }

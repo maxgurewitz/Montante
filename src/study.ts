@@ -49,6 +49,7 @@ export class StudyTools {
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly handling = input("handling-new");
+  private readonly tempers = input("tempers-new");
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -104,6 +105,7 @@ export class StudyTools {
       return node;
     };
     this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
+    this.tempers.onchange = () => { this.tempers.blur(); this.tell(); };
     this.handling.onchange = () => { this.handling.blur(); this.tell(); };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
@@ -122,6 +124,8 @@ export class StudyTools {
     const { foe, count, point } = this, asks = new URL(location.href);
     el("fight-many").hidden = isBoss(foe.value as Foe);
     el("fight-handling").hidden = !this.scene.handling;
+    el("fight-tempers").hidden = !this.scene.wits;
+    foe.options[0].textContent = this.scene.wits ? "Wolves and hyenas" : "A mix of enemies";
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
@@ -206,7 +210,7 @@ export class StudyTools {
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
-      handling: !!this.scene.handling && this.handling.checked,
+      handling: !!this.scene.handling && this.handling.checked, wits: !!this.scene.wits && this.tempers.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
