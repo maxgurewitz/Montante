@@ -127,12 +127,12 @@ export const folkCoats: Record<number, Coat> = {
   // shoulders and a cream front.
   [apeFolk]: {
     dyes: tawny,
-    hairs: { head: 11500, jaw: 1300, spine: 9500, hip: 3000, tail: 2300, arm: 2600, forearm: 1700, thigh: 2300, shin: 1300 },
+    hairs: { head: 10700, jaw: 1300, spine: 9200, hip: 3000, tail: 820, arm: 2600, forearm: 1700, thigh: 2300, shin: 1300 },
     grow({ kind, index, last }, p, n) {
       const out = .35 * sign(p.x), soft = { lift: .55, droop: .35, wide: 1.15, clump: .5 };
       // Short fur that lies close all along the tail: dark above, pale below, and longer at the tip.
       // None grows where one link ends inside the next.
-      if (kind === "tail") return abs(n.z) > .5 && !(last && n.z > 0) ? undefined : { many: 1 - .09 * index, lie: [.12 * out, -.05, 1], long: last ? .075 : .058 - .003 * index, lift: .28, droop: .2, wide: 1.1, clump: .3,
+      if (kind === "tail") return abs(n.z) > .5 && !(last && n.z > 0) ? undefined : { many: 1 - .09 * index, lie: [.12 * out, -.05, 1], long: last ? .075 : .058 - .003 * index, lift: .26, droop: .2, wide: 1.9, clump: .25,
         dye: n.y > .15 ? index > 4 ? [0x2c221b, 0x40332a, 0x57483a] : [0x4c3a2b, 0x67503b, 0x82684c] : n.y < -.45 ? [0x9c8a70, 0xb3a288, 0xc9baa0] : [0x6b5641, 0x857058, 0x9d876b] };
       if (kind === "head") {
         const k = headSize(apeFolk), x = p.x / k, y = p.y / k, z = p.z / k, ax = abs(x);
