@@ -100,3 +100,22 @@ export function solveLimb(
       ),
     );
 }
+
+// A forearm only folds at the elbow. Solved from the shoulder, it spins about its
+// own length as it comes to point straight up.
+const foldedFrom=new Vector3(), foldedTo=new Vector3();
+export function foldOnly(lower:Joint,end:Vector3) {
+  foldedFrom.copy(end).normalize();
+  lower.quaternion.setFromUnitVectors(foldedFrom,foldedTo.copy(foldedFrom).applyQuaternion(lower.quaternion));
+}
+// The same for an arm on ribs that lean far over, where straight ahead is
+// straight up to the shoulder. It is turned as it hangs from an upright body.
+const upperTo=new Vector3(), lowerTo=new Vector3(), upperFrom=new Vector3(), leaning=new Quaternion();
+export function hangUpright(upper:Joint,lower:Joint,end:Vector3,frame:Quaternion) {
+  upperFrom.copy(lower.position).normalize();
+  lowerTo.copy(end).normalize().applyQuaternion(lower.quaternion).applyQuaternion(upper.quaternion);
+  upperTo.copy(upperFrom).applyQuaternion(upper.quaternion).applyQuaternion(frame);
+  upper.quaternion.setFromUnitVectors(upperFrom,upperTo).premultiply(leaning.copy(frame).invert());
+  foldedFrom.copy(end).normalize();
+  lower.quaternion.setFromUnitVectors(foldedFrom,lowerTo.applyQuaternion(leaning.copy(upper.quaternion).invert()));
+}
