@@ -158,7 +158,7 @@ export const bestiary = [
   },
   {
     species: "folk-monkey", like: 5, liveLimit: 3, tailSegments: 7, size: .70, sizeClass: "small", damage: 9, frequency: 0,
-    mass: .46, releaseAt: .35, contactAt: .59, recoverAt: .69, pace: 2.95, stride: .72, hip: .86, pitch: -.22, attackTime: .95, lunge: 2.55,
+    mass: .46, releaseAt: .35, contactAt: .59, recoverAt: .69, pace: 2.95, stride: .63, hip: .75, pitch: -.22, attackTime: .95, lunge: 2.55,
   },
 ] as const;
 
