@@ -15,3 +15,9 @@ declare module "virtual:cyclops-speech" {
   // How far his mouth opens is a digit for every fifteenth of a second.
   export const cues: Readonly<Record<string, readonly [offset: number, duration: number, mouth: string]>>;
 }
+
+// The finished models, if a build has made them. See baked.ts.
+declare module "virtual:models" {
+  export const url: string | undefined;
+  export const size: number;
+}

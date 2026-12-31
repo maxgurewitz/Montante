@@ -26,7 +26,6 @@ import { bladeLength } from "./greatsword";
 import { wearCoat } from "./coatLayer";
 import { HairDynamics } from "./hair";
 import { RoarMouth } from "./heatHaze";
-import { buildSwordPoint } from "./heroSurface";
 import { elbowBind } from "./humanFit";
 import { jackalOrbit, jackalSculpted } from "./jackalSculpt";
 import type { RidingCape } from "./ridingCape";
@@ -41,7 +40,7 @@ import { group, table } from "./rules/columns";
 import { archerBow, beastStride } from "./rules/schema";
 import { type Blow, section } from "./sever";
 import { poseSize, readPose, writePose } from "./skeleton";
-import { cloud } from "./splats";
+import { bakedPoint } from "./giftModels";
 import { fitSwordPoint, HeroRig, poseSwordsman } from "./swordsmanPose";
 import { vultureAnkle, vultureToeJoint } from "./turkeyVulture";
 import { type FallMotion, WeightedRagdoll } from "./weightedRagdoll";
@@ -304,7 +303,7 @@ export class Figure {
   setSwordPoint(enabled: boolean) {
     const weapon = this.weapon!.node, base = weapon.children[0] as THREE.Mesh, rig = this.hero!;
     if (enabled && !this.pointCaster) {
-      const point = cloud(buildSwordPoint());
+      const point = bakedPoint();
       (point.material as THREE.Material).dispose();
       point.material = base.material;
       point.name = "Grafted point";

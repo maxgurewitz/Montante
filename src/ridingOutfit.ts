@@ -7,7 +7,7 @@ import { coarser, lineAt, Surface, torso } from "./heroSurface";
 import { FurSpring } from "./fur";
 import { humanFit } from "./humanFit";
 import { gauntlet, panedSleeve } from "./panedSleeve";
-import { cloudPair, type Splat } from "./splats";
+import { bakedPair, type Splat } from "./splats";
 
 const { lerp, smoothstep } = T.MathUtils;
 const tau = Math.PI * 2;
@@ -227,9 +227,9 @@ const shapes=new Map<string,T.Mesh>(), distantShare=.58;
 function cut(name:string,samples:()=>Splat[]|undefined) {
   let shape=shapes.get(name);
   if(!shape){
-    const items=samples();
-    if(!items)return;
-    shapes.set(name,shape=cloudPair(items,coarser(distantShare,()=>samples()!)));
+    shape=bakedPair("outfit/"+name,samples,()=>coarser(distantShare,()=>samples()!));
+    if(!shape)return;
+    shapes.set(name,shape);
   }
   const mesh=shape.clone(), source=shape.material as T.ShaderMaterial, material=source.clone();
   Object.assign(material.defines,{RIDING_OUTFIT:1,BAKED_FIGHTER:1});

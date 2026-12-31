@@ -2,14 +2,12 @@ import * as T from "three";
 import { CinderBombs } from "../cinderBombs";
 import { featherCloak } from "../featherCloak";
 import type { Figure } from "../figures";
-import { galeGlove } from "../heroSurface";
 import { giftIds, type GiftId } from "../keeperVisit";
 import { bleach, type Livery } from "../livery";
-import { sleeveArmband } from "../panedSleeve";
 import type { RewardSlot } from "../bossRewards";
 import { BeltFitting, CloakFitting, CollarFitting, PairedFitting, PistolFitting, type RewardFitting } from "../rewardFitting";
 import { moccasin } from "../rewardModels";
-import { cloud } from "../splats";
+import { bakedArmband, bakedGlove } from "../giftModels";
 import { amethystSeat, swordAmethyst } from "../swordAmethyst";
 import { Wheellock } from "../wheellock";
 import { HoundView } from "./houndView";
@@ -47,7 +45,7 @@ export class Kit {
   private armbandPair() {
     if (this.armbands) return this.armbands;
     this.armbands = [-1, 1].map(side => {
-      const band = cloud(sleeveArmband(side));
+      const band = bakedArmband(side, true);
       band.name = "Berserker armband";
       return this.hang(band, side < 0 ? "arm-left" : "arm-right");
     });
@@ -56,7 +54,7 @@ export class Kit {
   }
   private glovePair() {
     return this.gloves ??= [-1, 1].map(side => {
-      const glove = cloud(galeGlove(side)), name = side < 0 ? "forearm-left" : "forearm-right";
+      const glove = bakedGlove(side), name = side < 0 ? "forearm-left" : "forearm-right";
       const skin = (this.joint(name).children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>).material;
       const material = glove.material as T.ShaderMaterial;
       material.defines.FOREARM_SKIN = 1;

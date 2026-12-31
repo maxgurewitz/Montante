@@ -105,11 +105,8 @@ export class ImpactPrograms {
   }
 
   // Draw each variant once now that all of them are linked, a few at a time.
-  *rehearse(...cast: readonly T.Object3D[]) {
-    const all = [...this.unseen.splice(0),...cast], few = 24;
-    for (let i = 0; i < all.length; i += few) {
-      this.resolve.rehearseCast(all.slice(i,i+few),this.scene,this.camera);
-      yield Math.min(1,(i+few)/all.length);
-    }
+  async rehearse(cast: readonly T.Object3D[], progress: (done: number) => void) {
+    for await (const few of this.resolve.pace.share([...this.unseen.splice(0),...cast],progress))
+      this.resolve.rehearseCast(few,this.scene,this.camera);
   }
 }

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { Surface } from "./heroSurface";
-import { cloud } from "./splats";
+import { bakedCloud } from "./splats";
 
 const walnut={m:0,rough:.46,continuous:true}, steel={m:.78,rough:.29,continuous:true};
 const brass={m:.68,rough:.37}, leather={m:0,rough:.78};
@@ -53,9 +53,8 @@ function pistolSurface(){
   return s.items;
 }
 
-let samples:ReturnType<typeof pistolSurface>|undefined;
 export function wheellockModel(){
-  return cloud(samples??=pistolSurface());
+  return bakedCloud("gift/pistol",pistolSurface);
 }
 
 export function pistolOnCloth(){
@@ -72,5 +71,5 @@ export function beltHook(){
   s.sheet((u,t)=>v(-.207+(.021+.004*Math.cos(tau*u))*Math.cos(tau*t),
     .013+(.021+.004*Math.cos(tau*u))*Math.sin(tau*t),-.185+.004*Math.sin(tau*u)),7,22,bronze,brass);
   s.stud(v(-.226,.074,-.135),.006,bright,steel);
-  return cloud(s.items);
+  return bakedCloud("gift/belt-hook",()=>s.items);
 }

@@ -2,7 +2,7 @@
 // upgrades can continue after the first frame and don't block the menu.
 export function loadingProgress(percent: number, duration = 400) {
   const bar = document.getElementById("boot-progress")!;
-  bar.setAttribute("aria-valuenow", String(percent));
+  bar.setAttribute("aria-valuenow", String(Math.round(percent)));
   bar.style.setProperty("--fill-time", duration + "ms");
   bar.style.setProperty("--fill", String(percent / 100));
 }

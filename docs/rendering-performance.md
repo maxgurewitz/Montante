@@ -85,6 +85,8 @@ async function prepareShaders() {
 
 See `src/view/warmup.ts`, `src/rehearsal.ts` and `src/impactPrograms.ts`.
 
+The rehearsal must not hold the page still, or the browser says that it has stopped responding. So `src/pace.ts` draws a few objects at a time and waits for the card with a fence instead of reading a pixel back. With drawing in software, the longest freeze while loading went from 10.3 seconds to 0.35.
+
 ### Every body was built from scratch
 
 A death made new cut skin, wound faces, broken bones, organs, blood and a skeleton. The broken bones alone took about 40% of the time, since each was modelled again splat by splat.

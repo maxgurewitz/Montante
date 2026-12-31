@@ -24,6 +24,14 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      # Every model, finished and in one file. Both builds take it along. It is
+      # made again only if a source has changed.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/montante/models-*.bin
+          key: models-${{ hashFiles('src/**', 'tools/bake_models.mjs', 'tools/model_pa*.mjs', 'pnpm-lock.yaml') }}
+      - name: Bake the models
+        run: pnpm bake
       # The last recordings that encyclopedia.yml made. Both builds take them along.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

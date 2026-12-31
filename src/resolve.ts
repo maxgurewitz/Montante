@@ -3,12 +3,14 @@ import * as THREE from "three";
 import { HeatHaze, pulseRefraction } from "./heatHaze";
 import type { AirWake } from "./airWake";
 import type { Atmosphere } from "./atmosphere";
-import { reveal, understudy } from "./rehearsal";
+import { Pace } from "./pace";
+import { castOf, reveal, understudy } from "./rehearsal";
 
 // Resolve the lit splats in linear color. Neighboring samples contribute across
 // a brush-width, with depth rejection to preserve the shape of a moving limb.
 export class SplatResolve {
   readonly heat = new HeatHaze();
+  readonly pace: Pace;
   private readonly size = new THREE.Vector2();
   private readonly target: THREE.WebGLRenderTarget;
   private readonly screen = new THREE.Scene();
@@ -18,6 +20,7 @@ export class SplatResolve {
   // The flash of a kill spreads from this fighter.
   constructor(private readonly renderer: THREE.WebGLRenderer, public fighter: THREE.Object3D,
     private readonly atmosphere: Atmosphere) {
+    this.pace = new Pace(renderer.getContext() as WebGL2RenderingContext);
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type: renderer.extensions.has("EXT_color_buffer_float")
         ? THREE.HalfFloatType
@@ -113,22 +116,39 @@ export class SplatResolve {
     this.screen.add(triangle);
   }
 
-  prepare(objects: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera) {
-    // The offscreen color space participates in Three's program cache key.
-    const previous = this.renderer.getRenderTarget();
-    this.renderer.setRenderTarget(this.target);
-    try { return this.renderer.compileAsync(objects,camera,scene); }
-    finally { this.renderer.setRenderTarget(previous); }
+  // Have the shaders of all these objects built, a few objects at a time. The
+  // promise is kept once the card has linked them.
+  async prepare(objects: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera) {
+    const linked: Promise<unknown>[] = [], alike = new Set<string>();
+    const cast = (castOf(objects).cast as THREE.Mesh[]).filter(object => {
+      const { material, geometry, receiveShadow } = object, { instanceColor = null, isInstancedMesh } = object as Partial<THREE.InstancedMesh>;
+      const look = [[material].flat().map(m => m?.uuid), receiveShadow, isInstancedMesh, !!instanceColor, Object.keys(geometry.attributes)].join();
+      return !alike.has(look) && alike.add(look);
+    });
+    const few = 6;
+    for (let i = 0; i < cast.length; i += few) {
+      // Three wants one object, and looks at everything below it.
+      const part = new THREE.Object3D(), some = cast.slice(i, i + few);
+      part.traverse = look => some.forEach(look);
+      // The offscreen color space participates in Three's program cache key.
+      this.onTarget(() => { linked.push(this.renderer.compileAsync(part, camera, scene)); });
+      await this.pace.breathe();
+    }
+    await Promise.all(linked);
   }
 
   // Draw everything in the scene once, shown or not, into the picture's own
   // kind of target. It is still a single pixel before the first frame.
-  rehearse(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
-    const hide = reveal(scene);
-    try { this.onTarget(() => this.renderer.render(scene, camera)); }
-    finally { hide(); }
+  async rehearse(scene: THREE.Scene, camera: THREE.PerspectiveCamera, progress?: (done: number) => void) {
+    const hide = reveal(scene), { cast, only, all } = castOf(scene);
+    try {
+      for await (const few of this.pace.share(cast, progress)) {
+        only(few);
+        this.onTarget(() => this.renderer.render(scene, camera));
+      }
+    } finally { all(); hide(); }
     this.atmosphere.rehearse(this.renderer, camera, this.target.depthTexture!);
-    this.settle();
+    await this.pace.drawn();
   }
   // The same for what is not in the scene yet, under the scene's lights.
   rehearseCast(cast: readonly THREE.Object3D[], scene: THREE.Scene, camera: THREE.Camera) {
@@ -138,7 +158,6 @@ export class SplatResolve {
       hide();
       staging.remove(...cast);
     }
-    this.settle();
   }
   // Wakes go straight onto the screen.
   rehearseWake(wake: Pick<AirWake, "scene">, camera: THREE.Camera) {
@@ -154,12 +173,6 @@ export class SplatResolve {
     const previous = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.target);
     try { draw(); } finally { this.renderer.setRenderTarget(previous); }
-  }
-  // The browser draws in its own time. Reading a pixel back waits for it, so
-  // that the work is over before the loading screen goes.
-  private settle() {
-    const gl = this.renderer.getContext();
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   }
 
   render(

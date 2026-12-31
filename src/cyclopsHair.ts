@@ -1,4 +1,5 @@
 import * as T from "three";
+import { baked } from "./baked";
 import { bindOf, cyclopsFlesh, cyclopsLimbs, navelAt, rise as smooth, type Follow } from "./cyclopsBody";
 import { cloudShader, cloudUniforms } from "./cloudLight";
 import { looseFlesh } from "./cyclopsSurface";
@@ -191,25 +192,27 @@ const fullHair = 7;
 const shapes = new Map<string, T.InstancedBufferGeometry>();
 function shape(part: string, tailLink: number) {
   let geometry = shapes.get(part);
-  if (geometry) return geometry;
+  if (!geometry) shapes.set(part, geometry = baked("cyclops/hair/" + part, () => grow(part, tailLink)));
+  return geometry;
+}
+function grow(part: string, tailLink: number) {
   seed = 9127 + part.length * 131;
   const hairs = part === "tuft" ? tuft(tailLink) : part.endsWith("Lid") ? lashes(part === "upperLid") : hairsOn(part);
   // In no order, so that the first few are spread as evenly as all of them.
   for (let i = hairs.length - 1; i > 0; i--) { const j = Math.floor(chance() * (i + 1)); [hairs[i], hairs[j]] = [hairs[j], hairs[i]]; }
-  geometry = new T.InstancedBufferGeometry();
+  const geometry = new T.InstancedBufferGeometry();
   const strip: number[] = [], index: number[] = [];
   for (let i = 0; i <= segments; i++) strip.push(-1, i / segments, 0, 1, i / segments, 0);
   for (let i = 0; i < segments * 2; i += 2) index.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
   geometry.setAttribute("position", new T.Float32BufferAttribute(strip, 3));
   geometry.setIndex(index);
-  const add = (name: string, size: number, of: (h: Hair) => number[]) => geometry!.setAttribute(name, new T.InstancedBufferAttribute(Float32Array.from(hairs.flatMap(of)), size));
+  const add = (name: string, size: number, of: (h: Hair) => number[]) => geometry.setAttribute(name, new T.InstancedBufferAttribute(Float32Array.from(hairs.flatMap(of)), size));
   add("root", 4, h => [...h.root.toArray(), h.long]);
   add("lie", 4, h => [...h.lie.toArray(), h.seed ?? chance()]);
   add("outward", 3, h => h.out.toArray());
   add("habit", 4, h => [h.lift, h.droop, h.wide, h.follow?.slot ?? 0]);
   add("rest", 4, h => [...h.at.toArray(), h.follow?.weight ?? 0]);
   geometry.instanceCount = geometry.userData.hairs = hairs.length;
-  shapes.set(part, geometry);
   return geometry;
 }
 

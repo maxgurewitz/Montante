@@ -1,4 +1,5 @@
 import { type BufferGeometry, Color, type IUniform, type Mesh, Quaternion, type ShaderMaterial, Vector3 } from "three";
+import { baked } from "./baked";
 import { BeastHair, geometryOf, type Hair } from "./beastHair";
 import { woundCapacity } from "./enemyWounds";
 import { mostPads } from "./grizzlyFlesh";
@@ -18,7 +19,12 @@ const guard = [0x7a6148, 0x977b5c, 0xb09473].map(hex => new Color(hex));
 const hairs = new Map<BufferGeometry, ReturnType<typeof geometryOf>>();
 function grow(name: string, skin: BufferGeometry) {
   if (hairs.has(skin)) return hairs.get(skin);
-  let seed = 7001 + 131 * hairs.size;
+  const order = hairs.size, geometry = baked(`grizzly/hair/${order}/${name}`, () => plant(name, skin, order));
+  hairs.set(skin, geometry);
+  return geometry;
+}
+function plant(name: string, skin: BufferGeometry, order: number) {
+  let seed = 7001 + 131 * order;
   const chance = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ seed >>> 15, seed | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const [center, radii, turn, finish, tint] = ["center", "radii", "rotation", "finish", "pigment"].map(key => skin.getAttribute(key));
   const all: Hair[] = [], q = new Quaternion(), share = name === "head" ? many.head : /upper|lower|paw/.test(name) ? many.limb : many.trunk;
@@ -41,9 +47,7 @@ function grow(name: string, skin: BufferGeometry) {
         grown: { many: 1, lie: [0, 0, 1], long: length, lift: 0, droop: wool ? .2 : .5, wide: wool ? 1.0 : 1.2, clump: wool ? .3 : .75 } });
     }
   }
-  const geometry = geometryOf(all, false, chance);
-  hairs.set(skin, geometry);
-  return geometry;
+  return geometryOf(all, false, chance);
 }
 
 const slashes = ["cutCenters", "cutAxes", "cutWidths"] as const;

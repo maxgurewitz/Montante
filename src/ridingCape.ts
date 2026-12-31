@@ -7,7 +7,7 @@ import type { Figure } from "./figures";
 import { coarser, Surface } from "./heroSurface";
 import { enemyAtlas } from "./enemyAtlases";
 import { moonCrest, sunCrest } from "./capeCrests";
-import { cloudPair, type Splat } from "./splats";
+import { bakedPair, type Splat } from "./splats";
 
 // A cavalryman's cape for one shoulder, after docs/reference/riding-cape-*.png.
 // Black velvet over crimson satin hangs from the left shoulder, from beside the
@@ -161,7 +161,7 @@ const crest = (kind: Crest) => (): Splat[] => {
 const cuts = new Map<string, T.Mesh>();
 function cut(name: string, samples: () => Splat[]) {
   let shape = cuts.get(name);
-  if (!shape) cuts.set(name, shape = cloudPair(samples(), coarser(.6, samples)));
+  if (!shape) cuts.set(name, shape = bakedPair("cape/" + name, samples, () => coarser(.6, samples))!);
   const mesh = shape.clone(), source = shape.material as T.ShaderMaterial, material = source.clone();
   Object.assign(material.defines, { RIDING_OUTFIT: 1, BAKED_FIGHTER: 1 });
   material.uniforms = { ...source.uniforms, ridingAtlas: enemyAtlas("./tailor-materials.webp") };

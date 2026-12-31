@@ -5,7 +5,8 @@ import type { Blow } from "./sever";
 import { CanopyMotion, FallingLeaves, numberLeaves } from "./treeCanopy";
 import { breakTrunk, endGrain, poseFallenTree, stumpSection, WoodChips, type Fracture, type Gouge } from "./treeBreak";
 import { dressTree } from "./treeSurface";
-import { cloud, splatGeometry, type Splat } from "./splats";
+import { baked } from "./baked";
+import { pickSplats, splatGeometry, splatMesh, type Splat } from "./splats";
 import { Oak, seeded, slideOffTrunks, treeSpacing, trunkFlight, trunkImpact, trunkRings, trunkStem } from "./trunk";
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -13,6 +14,13 @@ const up=v(0,1,0), tau=Math.PI*2;
 const polar=(a:number,r:number,y:number)=>v(Math.cos(a)*r,y,Math.sin(a)*r);
 
 export function growTree(seed:number, viewer:T.Vector3) {
+  const shape=baked("oak/"+seed,()=>treeShape(seed)), {material}=splatMesh(shape.geometry);
+  dressTree(material);
+  material.defines.TREE_SIGHTLINE=1;
+  material.uniforms.treeViewer={value:viewer};
+  return {...shape,material};
+}
+function treeShape(seed:number) {
   const rand=seeded(seed), between=(lo:number,hi:number)=>lo+(hi-lo)*rand();
   const wood:Splat[]=[], leaves:Splat[]=[], shadow:Splat[]=[];
   const bark=new T.Color(0x726358), silver=new T.Color(0x8a8071), moss=new T.Color(0x6d7057);
@@ -154,19 +162,15 @@ export function growTree(seed:number, viewer:T.Vector3) {
   }
   const snag=spine.getPointAt(.22);
   limb([snag,snag.clone().add(v(-.29,.12,.14)),snag.clone().add(v(-.54,.36,.18))],.114,.035);
-  const mesh=cloud([...wood,...numberLeaves(leaves,rand)]);
+  const geometry=splatGeometry([...wood,...numberLeaves(leaves,rand)]);
   const surface=new Float32Array(4*(wood.length+leaves.length));
   wood.forEach((patch,i)=>{ const uv=barkUV.get(patch); if(uv) surface.set(uv,4*i); });
   for(let i=wood.length;i<wood.length+leaves.length;i++) surface[4*i+3]=-1;
-  mesh.geometry.setAttribute("treeSurface",new T.InstancedBufferAttribute(surface,4));
+  geometry.setAttribute("treeSurface",new T.InstancedBufferAttribute(surface,4));
   const order=new Float32Array(wood.length+leaves.length);
   for(let i=0;i<leaves.length;i++)order[wood.length+i]=i+1;
-  mesh.geometry.setAttribute("leafOrder",new T.InstancedBufferAttribute(order,1));
-  const mat=mesh.material as T.ShaderMaterial;
-  dressTree(mat);
-  mat.defines.TREE_SIGHTLINE=1;
-  mat.uniforms.treeViewer={value:viewer};
-  return {geometry:mesh.geometry,material:mat,shadow:splatGeometry(shadow), shadowSamples:shadow, rings:trunkRings(spine), leafStart:wood.length, leafCount:leaves.length};
+  geometry.setAttribute("leafOrder",new T.InstancedBufferAttribute(order,1));
+  return {geometry,shadow:splatGeometry(shadow), rings:trunkRings(spine), leafStart:wood.length, leafCount:leaves.length};
 }
 
 export const struckTreeDefines = { TREE_FLEX:1, TREE_SHED:1, TREE_GOUGES:1, CUT_SECTION:1 };
@@ -342,14 +346,14 @@ export class TreeField {
     upper.uniforms.brazierCenters=scarred.uniforms.brazierCenters;
     const plane=new T.Vector4(...cut.plane.normal.toArray(),cut.plane.constant);
     upper.uniforms.cutPlane={value:plane};scarred.uniforms.cutPlane={value:plane.clone().negate()};
-    const d=(p:Splat)=>cut.plane.normal.x*p.p[0]+cut.plane.normal.y*p.p[1]+cut.plane.normal.z*p.p[2]+cut.plane.constant;
+    const d=(p:T.Vector3)=>cut.plane.distanceToPoint(p);
     // The low trunk loses its overhead canopy. The moving crown retains its local bake.
     delete scarred.defines.TREE_TRANSFER;
     scarred.needsUpdate=true;
     const stump=stumpSection(model.geometry,cut.plane);
     mesh.geometry=stump;
-    const lowerShadow=splatGeometry(model.shadowSamples.filter(p=>d(p)<0));
-    const upperShadow=splatGeometry(model.shadowSamples.filter(p=>d(p)>=0));
+    const lowerShadow=pickSplats(model.shadow,p=>d(p)<0);
+    const upperShadow=pickSplats(model.shadow,p=>d(p)>=0);
     slot.shadow=lowerShadow;
     const crown=new T.Mesh(model.geometry,upper);
     crown.name="Fallen crown"; crown.matrixAutoUpdate=false; this.scene.add(crown);

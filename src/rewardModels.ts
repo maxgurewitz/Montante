@@ -3,20 +3,27 @@ import { scannedFace } from "./scannedFace";
 import { CoatPanel, KeeperCloth } from "./keeperCloth";
 import { KeeperArm } from "./keeperArm";
 import { enemyAtlas } from "./enemyAtlases";
-import { cloud, type Splat } from "./splats";
+import { bakedCloud, type Splat } from "./splats";
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const up=v(0,1,0), tau=Math.PI*2;
 type Shape=(a:number,t:number)=>T.Vector3;
 type Dye=(a:number,t:number)=>number;
+type Sheet=[shape:Shape,cols:number,rows:number,color:number|Dye,metal?:number,tile?:number,chart?:(p:T.Vector3,t:number,u:number)=>[number,number,number]];
 
 // All the samples of a rigid part share a draw call, including its seams,
 // rivets and individual hairs. The thin axis of each surface follows its normal.
 class Sculpture {
-  constructor(private tile=-1,private readonly samples:Splat[]=[],private readonly clothSize?:[number,number]){}
+  private readonly samples:Splat[]=[];
+  // What there is to be done, if nobody has baked it.
+  private readonly work:(()=>void)[]=[];
+  constructor(private tile=-1,private readonly clothSize?:[number,number]){}
+  add(samples:readonly Splat[]){this.work.push(()=>{for(const sample of samples)this.samples.push(sample);});}
   oval(p:T.Vector3, r:T.Vector3, c:number, m=0, q?:T.Quaternion){
-    this.samples.push({p:p.toArray(),s:r.toArray(),c,m,q,rough:m>.4?.32:.8});
+    const splat=this.splat(p,r,c,m,q);
+    this.work.push(()=>this.samples.push(splat));
   }
+  private splat=(p:T.Vector3, r:T.Vector3, c:number, m=0, q?:T.Quaternion):Splat=>({p:p.toArray(),s:r.toArray(),c,m,q,rough:m>.4?.32:.8});
   stroke(a:T.Vector3,b:T.Vector3,w:number,c:number,depth=w,metal=0){
     const d=b.clone().sub(a);
     if(d.lengthSq()<1e-10)return;
@@ -26,7 +33,8 @@ class Sculpture {
   line(points:T.Vector3[],w:number,c:number,metal=0){
     for(let i=1;i<points.length;i++)this.stroke(points[i-1],points[i],w,c,w,metal);
   }
-  sheet(shape:Shape,cols:number,rows:number,color:number|Dye,metal=0,tile=this.tile,chart?:(p:T.Vector3,t:number,u:number)=>[number,number,number]){
+  sheet(...how:Sheet){this.work.push(()=>this.weave(...how));}
+  private weave(...[shape,cols,rows,color,metal=0,tile=this.tile,chart]:Sheet){
     for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
       const a=(i+.5)/cols,t=(j+.5)/rows,p=shape(a,t);
       const du=shape(a+.48/cols,t).sub(shape(a-.48/cols,t));
@@ -36,8 +44,8 @@ class Sculpture {
       du.normalize();n.normalize();
       const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(du,n.clone().cross(du),n));
       const thickness=(this.clothSize ? .065 : .14)*Math.min(w,h);
-      this.oval(p,v(.86*w,.86*h,Math.max(.001,thickness)),typeof color==="number"?color:color(a,t),metal,q);
-      const sample=this.samples[this.samples.length-1];
+      const sample=this.splat(p,v(.86*w,.86*h,Math.max(.001,thickness)),typeof color==="number"?color:color(a,t),metal,q);
+      this.samples.push(sample);
       const uv=sample.rewardChart=chart?chart(p,t,a):[a,t,tile===6?(Math.sin(tau*a)>.18?0:5):tile];
       if(this.clothSize){
         const du=chart?chart(p,t,a+1/cols)[0]-uv[0]:1/cols;
@@ -46,8 +54,12 @@ class Sculpture {
       }
     }
   }
-  mesh(){
-    const mesh=cloud(this.samples);
+  finish(){
+    for(const step of this.work.splice(0))step();
+    return this.samples;
+  }
+  mesh(name:string){
+    const mesh=bakedCloud("keeper/"+name,()=>this.finish());
     if(mesh.geometry.hasAttribute("rewardChart")){
       const mat=mesh.material as T.ShaderMaterial;
       mat.defines.REWARD_SURFACE=1;mat.uniforms.rewardAtlas=enemyAtlas("./keeper-materials.webp");
@@ -97,7 +109,7 @@ export function moccasin(side:number){
   s.sheet((u,t)=>quill.getPoint(t).add(v(side*.002,(2*u-1)*.009*Math.sin(Math.PI*t)**.78,.002*(u-.5))),
     5,14,(u,t)=>t>.86?0xd2c6ac:Math.sin(19*t+u)>.55?0x958774:0x67635b,0,4);
   s.line(quill.getPoints(8),.0012,0xc9b691);
-  const mesh=s.mesh();mesh.name="Feathered moccasin";return mesh;
+  const mesh=s.mesh("moccasin"+side);mesh.name="Feathered moccasin";return mesh;
 }
 
 
@@ -106,7 +118,7 @@ const wool=0x413a3c, lapel=0x534448, fob=0xa18b59, ivory=0xd9cdb7;
 const gaussian=(x:number)=>Math.exp(-x*x);
 function keeperCoat(){
   const panels:CoatPanel[]=[];
-  const s=new Sculpture(textile.wool,[],[1.65,.625]);
+  const s=new Sculpture(textile.wool,[1.65,.625]);
   // Half breadth, front depth and back depth, from the coat waist to the neck.
   const cut=curve([[.208,.161,.161],[.236,.204,.204],[.25,.205,.248],[.28,.194,.28],
     [.325,.177,.296],[.344,.151,.261],[.288,.124,.205],[.098,.095,.093]]);
@@ -126,13 +138,13 @@ function keeperCoat(){
       return p.add(v(Math.sin(a)*(.075*t+pleat),-t*(.22+.190*u)+.048*t*t,
         Math.cos(a)*(.081*t+pleat)-.131*t*t));
     };
-    const skirt=new Sculpture(textile.wool,[],[.68,.37]);
+    const skirt=new Sculpture(textile.wool,[.68,.37]);
     skirt.sheet(tail,32,22,wool);
     skirt.sheet((u,t)=>tail(.008+.045*u,t).add(v(-side*.003,0,.004)),4,18,0x593139,0,textile.velvet,
       (_p,t,u)=>[.008+.045*u,t,textile.velvet]);
     skirt.sheet((u,t)=>tail(u,.974+.026*t).add(v(side*.002,0,-.002)),32,2,0x625456,0,-1,
       (_p,t,u)=>[u,.974+.026*t,-1]);
-    const panel=skirt.mesh();panel.name=(side<0?"Left":"Right")+" coat tail";
+    const panel=skirt.mesh("tail"+side);panel.name=(side<0?"Left":"Right")+" coat tail";
     panels.push(new CoatPanel(panel,tail,false));
     s.line(Array.from({length:18},(_,i)=>body(side*(Math.PI-.49-.19*i/17),.13+.71*i/17,.004)),.0026,0x595153);
   }
@@ -147,7 +159,7 @@ function keeperCoat(){
     p.z-=.034*rear*t;
     return p;
   };
-  const capelet=new Sculpture(textile.wool,[],[1.68,.38]);
+  const capelet=new Sculpture(textile.wool,[1.68,.38]);
   capelet.sheet(cape,64,23,0x51484d);
   const binding=(u:number,t:number)=>{
     const p=cape(u,t), a=.61+u*(tau-1.22);
@@ -157,7 +169,7 @@ function keeperCoat(){
   for(const edge of [0,.992]){
     capelet.sheet((u,t)=>binding(edge+.008*u,t),3,23,0x5b4850,0,-1,(_p,t,u)=>[edge+.008*u,t,-1]);
   }
-  const mantle=capelet.mesh();mantle.name="Inverness capelet";
+  const mantle=capelet.mesh("capelet");mantle.name="Inverness capelet";
   panels.push(new CoatPanel(mantle,cape,true));
   const vest=(u:number,h:number)=>body((u-.5)*(.98+.26*h),.05+.83*h,.005)
     .add(v(0,-.048*(1-Math.abs(2*u-1))*(1-h)**3,0));
@@ -180,11 +192,16 @@ function keeperCoat(){
   for(let i=0;i<4;i++)s.oval(body(.02,.11+i*.132,.018),v(.008,.009,.006),fob,.46);
   s.line(Array.from({length:22},(_,i)=>body(.03+.53*i/21,.40-.135*Math.sin(Math.PI*i/21),.021)),.0039,fob,.68);
   s.sheet((u,h)=>{const a=tau*u;return body(a,1,.005).add(v(0,h*.060,0));},32,5,ivory,0,textile.linen);
-  const trunk=s.mesh();
+  const trunk=s.mesh("coat");
   trunk.add(...panels.map(p=>p.mesh));
   return {trunk,cloth:new KeeperCloth(panels)};
 }
 function keeperHead(){
+  const head=bakedCloud("keeper/head",headSurface);head.rotation.y=Math.PI;
+  head.scale.set(1.86,2.04,1.66);head.position.set(0,-.225,-.057);
+  const socket=new T.Group();socket.add(head);return socket;
+}
+function headSurface(){
   const scan=scannedFace();
   // The scan faces -Z. Fit the hair and spectacle frames in that same space
   // before turning the entire assembly toward the canvas.
@@ -230,7 +247,8 @@ function keeperHead(){
     sample.c=(Math.round(.80*r+.20*luma+3+8*flush-12*underEye-crease)<<16)
       |(Math.round(.86*g+.14*luma+3-13*underEye-crease)<<8)|Math.round(.89*b+.11*luma+3-9*underEye-crease);
   }
-  const s=new Sculpture(-1,scan);
+  const s=new Sculpture();
+  s.add(scan);
   // The swordsman's scan ends underneath his hair. Close that cut at the
   // crown with the pigmentation sampled around its actual border.
   const crown=scan.filter(p=>p.p[1]>.268);
@@ -314,9 +332,7 @@ function keeperHead(){
   }
   s.line([face(-.023,.150).add(v(0,0,-.018)),face(0,.157).add(v(0,0,-.017)),
     face(.023,.150).add(v(0,0,-.018))],.0027,fob,.58);
-  const head=s.mesh();head.rotation.y=Math.PI;
-  head.scale.set(1.86,2.04,1.66);head.position.set(0,-.225,-.057);
-  const socket=new T.Group();socket.add(head);return socket;
+  return s.finish();
 }
 type Limb={upper:T.Mesh;lower:T.Mesh;end:T.Mesh;upperLength:number;lowerLength:number};
 function poseLimb(limb:Limb,base:T.Vector3,goal:T.Vector3,pole:T.Vector3){
@@ -331,7 +347,7 @@ function poseLimb(limb:Limb,base:T.Vector3,goal:T.Vector3,pole:T.Vector3){
   }
 }
 function trouser(length:number,r0:number,r1:number){
-  const s=new Sculpture(textile.stripe,[],[tau*(r0+r1)/2,length]);
+  const s=new Sculpture(textile.stripe,[tau*(r0+r1)/2,length]);
   const surface=(u:number,t:number)=>{
     const a=tau*u;
     const drape=.005*Math.cos(a*5+t*2)+.004*Math.sin(24*t+a*1.6)*Math.sin(Math.PI*t);
@@ -341,11 +357,11 @@ function trouser(length:number,r0:number,r1:number){
   };
   s.sheet(surface,24,19,0x50474c);
   s.line(Array.from({length:14},(_,i)=>surface(.25,i/13)),.0026,0x716669);
-  return s.mesh();
+  return s.mesh("trouser"+length);
 }
 function tailoredSleeve(lengths:readonly [number,number,number],support:boolean){
   const [a,b,c]=lengths, length=a+b+c;
-  const s=new Sculpture(textile.wool,[],[support ? .36 : .40,length]);
+  const s=new Sculpture(textile.wool,[support ? .36 : .40,length]);
   const shape=(u:number,t:number)=>{
     const angle=tau*u,y=-.035+(length+.038)*t;
     const taper=T.MathUtils.lerp(support ? .077 : .089,.037,t**.72);
@@ -363,7 +379,7 @@ function tailoredSleeve(lengths:readonly [number,number,number],support:boolean)
     10,10,0x554745);
   s.sheet((u,t)=>shape(u,.951+.049*t).multiply(v(1.045,1,1.045)),25,5,ivory,0,textile.linen);
   for(let i=0;i<3;i++)s.oval(shape(.17,.86+.029*i),v(.005,.006,.004),fob,.52);
-  return s.mesh();
+  return s.mesh("sleeve"+lengths+support);
 }
 
 function keeperHand(side:number){
@@ -386,13 +402,13 @@ function keeperHand(side:number){
     s.oval(finger(.955).add(v(0,.0035,0)),v(.0045,.0022,.009),0x6a5544);
     if(!thumb)s.line([v(x*.30,.012,.001),v(x*.63,.022,.044),v(x,.014,.074)],.0023,vein);
   }
-  return s.mesh();
+  return s.mesh("hand"+side);
 }
 function keeperBoot(){
   const s=new Sculpture(textile.calf);
   s.sheet((u,t)=>{const a=tau*u,z=-.062+.224*t,w=.065*Math.sin(Math.PI*t)**.47;
     return v(w*Math.cos(a),.026+Math.sin(a)*(Math.sin(a)>0?.075*(1-.54*t):.019),z);},22,19,0x4c3b32);
-  return s.mesh();
+  return s.mesh("boot");
 }
 // Measured along +Z from the center of the car. Leave room for the rear
 // boot and coat hem in the folded pose while keeping the roller within reach.

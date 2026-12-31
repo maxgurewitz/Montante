@@ -1,7 +1,7 @@
 import * as T from "three";
 import { cloakSurface } from "./heroSurface";
 import { fittedCapePoint } from "./fittedAnatomy";
-import { cloud, type Splat } from "./splats";
+import { bakedCloud, type Splat } from "./splats";
 
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 const mix = T.MathUtils.lerp;
@@ -9,6 +9,11 @@ const mix = T.MathUtils.lerp;
 // Rows of coverts overlap long flight feathers. Every vane has two cambered
 // faces, a curved quill, and breaks in its trailing edge.
 export function featherCloak(folded: boolean) {
+  const mesh=bakedCloud(folded ? "gift/cloak-folded" : "gift/cloak",()=>plumage(folded));
+  mesh.name="Layered raven plumage";
+  return mesh;
+}
+function plumage(folded: boolean) {
   const samples:Splat[]=[];
   const point=(u:number,t:number,loft:number)=>{
     if (!folded) {
@@ -79,9 +84,7 @@ export function featherCloak(folded: boolean) {
     const p=binding(.50+side*.048,.48);if(folded)p.y+=.008;else p.z+=.008;
     samples.push({p:p.toArray(),s:folded?[.022,.004,.018]:[.022,.018,.005],c:0x937650,m:.65,rough:.48});
   }
-  const mesh=cloud(samples);
-  mesh.name="Layered raven plumage";
-  return mesh;
+  return samples;
 }
 
 export function foldedFeatherCloak() {

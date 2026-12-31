@@ -82,6 +82,8 @@ export class Stage {
       failure.name = "WebGLStartupError";
       throw failure;
     }
+    // Asking after errors makes the page wait for each shader in turn.
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     const { scene, camera } = this;
     this.syncLights = addWorldLighting(scene);
     this.ground = createGround(scene, seed, fairyLight.value.position, this.liftOpening, this.clothClearing);

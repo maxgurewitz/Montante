@@ -5,8 +5,9 @@ import { orbitalSculpt } from "./chimeraEyes";
 import { bindSculpt, sculptSamples, type SculptLayout } from "./creatureSculpt";
 import study from "./creatures/centipede.json";
 import { enemyAtlas } from "./enemyAtlases";
-import { cloud, splatGeometry } from "./splats";
+import { bakedCloud, splatGeometry } from "./splats";
 import { skinOf } from "./skeleton";
+import { baked } from "./baked";
 import { prepareSkinCells } from "./skinCells";
 
 type Point = [number,number,number];
@@ -398,15 +399,17 @@ function template(name:CentipedePart,side:number) {
   const key=side<0 ? name+"-left" : name;
   let mesh=templates.get(key);
   if(mesh)return mesh;
-  const sculpt = new Carving();
-  shapes[name](sculpt);
-  // Reflect sample frames, not the mesh transform. The camera-facing
-  // Gaussian quads have a fixed winding on either side of the body.
-  if(side<0)for(const {p,q} of sculpt.splats) {
-    p[0]*=-1;
-    if(q)q.set(q.x,-q.y,-q.z,q.w);
-  }
-  mesh=cloud(sculpt.splats,false,true);
+  mesh=bakedCloud("centipede/"+key,()=>{
+    const sculpt = new Carving();
+    shapes[name](sculpt);
+    // Reflect sample frames, not the mesh transform. The camera-facing
+    // Gaussian quads have a fixed winding on either side of the body.
+    if(side<0)for(const {p,q} of sculpt.splats) {
+      p[0]*=-1;
+      if(q)q.set(q.x,-q.y,-q.z,q.w);
+    }
+    return sculpt.splats;
+  },false,true);
   mesh.name="centipede-"+name;
   const material=mesh.material as T.ShaderMaterial;
   if(name==="skull" || name==="broodSkull" || name==="jaw") {
@@ -427,9 +430,11 @@ function template(name:CentipedePart,side:number) {
 let collar:T.BufferGeometry|undefined;
 function collarGeometry() {
   if(!collar) {
-    const sculpt=new Carving();
-    trunk(sculpt,true);
-    collar=splatGeometry(sculpt.splats);
+    collar=baked("centipede/collar",()=>{
+      const sculpt=new Carving();
+      trunk(sculpt,true);
+      return splatGeometry(sculpt.splats);
+    });
     prepareSkinCells(collar);
   }
   return collar;

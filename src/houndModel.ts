@@ -1,4 +1,5 @@
 import * as T from "three";
+import { baked } from "./baked";
 import type { Bliss } from "./petting";
 import { ChimeraEyes } from "./chimeraEyes";
 import { footings, houndSize, type Foot, type HoundFeet } from "./houndFeet";
@@ -116,7 +117,7 @@ export class HoundModel {
     this.root.add(this.rig);
     this.rig.scale.setScalar(houndSize);
     const body = new T.Group();
-    this.mesh = splatMesh(skin ??= sculptHound(), true);
+    this.mesh = splatMesh(skin ??= baked("hound", sculptHound), true);
     this.mesh.name = "Hound skin";
     this.mesh.material.defines.HOUND_SKIN = 1;
     this.mesh.material.uniforms.houndPose = { value: this.pose4 };
