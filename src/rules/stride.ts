@@ -8,7 +8,7 @@ import { Held, arena, BombCast, DizzyWalk, Facing, fighters, Footwork, Gait, Gif
   living, Position, Rage, Redirecting, Runner, seatOf, Staggered, Study, Swinging, Sword, TripSteps, TurnPlant, Wheeling, Whirling } from "./schema";
 import { now } from "./time";
 import type { Entity } from "./ecs";
-import { bombPose, pistolAfterPose, pistolAiming, pistolPose, releaseBombCast } from "./arsenal";
+import { bombPose, pistolAfterPose, graspPistol, pistolAiming, pistolPose, releaseBombCast } from "./arsenal";
 import { finishWounds } from "./enemies";
 import { fx } from "./effects";
 import { wood } from "./wood";
@@ -369,6 +369,7 @@ const hopping = (f: Entity) => Swinging.has(f) && Swinging.rebound[f] === 1 && !
 export function poseFighters(dt: number) {
   for (const f of living.upright) {
     const rig = rigOf(f), rate = rateOf(f), hopped = hopping(f);
+    graspPistol(f, dt);
     const doing: Doing = { impact: impactOf(f), bombCast: bombPose(f, dt * rate, rate), pistol: pistolPose(f, inputOf(seatOf(f)).sight) };
     if (doing.pistol && Stepping.aiming[f]) face(f, doing.pistol.aim, 1 - Math.exp(-dt * 18));
     Gait.wheelGuard[f] = Number(Study.wheel[arena] === 1 && !Swinging.has(f) && !Leaping.has(f) && !Whirling.has(f) && !BombCast.has(f) &&

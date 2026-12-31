@@ -225,7 +225,8 @@ export interface RunPose {
   galeEntry?: WhirlwindEntry;
   // "reach" is how far the arm with the pistol is out. The body and the sword
   // hand follow it by "lead", and leave it to that arm alone once "free".
-  pistol?: {grip:Vector3;draw:number;reach:number;kick:number;free:number;lead:number;aim:number;seat:number;sightPitch:number;sightHeight:number};
+  // The sword is let down by "lower" while the other hand waits at the belt.
+  pistol?: {grip:Vector3;draw:number;reach:number;kick:number;free:number;lead:number;lower:number;aim:number;seat:number;sightPitch:number;sightHeight:number};
   bombCast?: { draw:number; reach:number; aim:number };
   glide?: number;
   landingReach?: number;

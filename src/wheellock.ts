@@ -10,11 +10,15 @@ export const pistolStats={holdSeconds:2, holdTolerance:15*Math.PI/180,
   turnRate:Math.PI, turnSlack:9*Math.PI/180, aimSpeed:.25, recoverySeconds:1,
   // A swing waits out the recoil. From then on the sword hand is free, and the
   // other one hurries the pistol home.
-  recoilSeconds:.2, hurry:1.8, handover:.28, range:16, speed:84, damage:2, hitWidthScale:2} as const;
+  recoilSeconds:.2,
+  // The hand finds the grip once the charge has gone on for this long, and the
+  // lock is made ready this long before the draw.
+  graspAfter:.2, graspSeconds:.26, releaseSeconds:.2, cockBefore:.22, hurry:1.8, handover:.28, range:16, speed:84, damage:2, hitWidthScale:2} as const;
 type Block=(from:T.Vector3,to:T.Vector3,radius:number)=>number;
 const ease=T.MathUtils.smootherstep;
 const seatedAt=.76;
 const drawnDepth=1.4;
+const {cockBefore}=pistolStats;
 
 // A single camera-facing ribbon, brightest along the bore. Its soft edges
 // spread slightly and fade before the end of the unobstructed shot.
@@ -92,7 +96,7 @@ export interface Wearer {
 export class Holster{
   readonly mount=new T.Group();
   readonly socket=new T.Group();
-  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,free:0,lead:0,aim:0,seat:0,sightPitch:-.07,sightHeight:muzzle.z*drawnDepth+.035};
+  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,free:0,lead:0,lower:0,cock:0,aim:0,seat:0,sightPitch:-.07,sightHeight:muzzle.z*drawnDepth+.035};
   private readonly turn=new T.Quaternion();
   private readonly barrelRotation=new T.Quaternion();
   private readonly palm=new T.Vector3();
@@ -125,8 +129,22 @@ export class Holster{
     this.gun.quaternion.identity();
     this.gun.scale.setScalar(1);
   }
-  poseAt(now:number,draw:PistolDraw){
+  // `grasp` is how far the hand has come to the grip before the draw begins.
+  poseAt(now:number,draw:PistolDraw|undefined,grasp=0){
     this.hang();
+    const held=ease(grasp,0,1);
+    this.pose.lower=this.pose.cock=0;
+    if(!draw || !draw.fired && now<draw.drawAt){
+      const {pose}=this, left=draw ? draw.drawAt-now : Infinity;
+      pose.aim=this.body.root.rotation.y;
+      pose.kick=pose.seat=pose.free=pose.reach=pose.lead=0;
+      pose.draw=held;
+      pose.lower=held;
+      // The thumb pulls the lock down onto the wheel, and the gun gives a little.
+      pose.cock=held*ease(cockBefore+.05-left,0,.05)*ease(left,.02,cockBefore);
+      this.socket.localToWorld(pose.grip.set(0,.030*pose.cock,-.012*pose.cock));
+      return pose;
+    }
     const {pose}=this;
     this.socket.getWorldPosition(pose.grip);
     if(draw.fired){
@@ -141,13 +159,14 @@ export class Holster{
       pose.lead=(1-ease(stowAge(Math.min(now,hurriedAt),at,hurriedAt),.14,.56))*(1-pose.free);
       pose.seat=ease(age,.21,.53)*(1-ease(age,.57,seatedAt));
       this.socket.localToWorld(pose.grip.set(0,.115*pose.seat,.085*pose.seat));
-      pose.draw=1-ease(age,.80,pistolStats.recoverySeconds);
+      pose.draw=Math.max(held,1-ease(age,.80,pistolStats.recoverySeconds));
       return pose;
     }
     const t=now-draw.drawAt;
     pose.aim=draw.yaw;
     pose.kick=pose.seat=pose.free=0;
-    pose.draw=ease(t,0,.15);
+    pose.draw=Math.max(held,ease(t,0,.15));
+    pose.lower=held;
     pose.reach=pose.lead=ease(t,.14,.39);
     return pose;
   }
@@ -205,12 +224,16 @@ export class Wheellock{
     this.gun.visible=this.hook.visible=this.sight.visible=this.effects.root.visible=false;
   }
   // Called once the hero has the pose of this moment.
-  show(now:number,draw:PistolDraw|undefined,block:Block){
+  show(now:number,draw:PistolDraw|undefined,block:Block,grasp=0){
     this.sight.visible=false;
     if(!this.gun.visible)return;
-    if(!draw || now<draw.drawAt)this.holster.rest();
-    else{
-      const {sightPitch}=this.holster.poseAt(now,draw);
+    if(!draw || now<draw.drawAt){
+      this.holster.rest();
+      const {cock}=this.holster.poseAt(now,draw,grasp);
+      this.gun.position.set(0,.030*cock,-.012*cock);
+      this.gun.rotation.x=-.10*cock;
+    }else{
+      const {sightPitch}=this.holster.poseAt(now,draw,grasp);
       if(this.holster.carry(now,draw) && !draw.released){
         const {muzzle:from,direction,span}=this.holster.bore(draw.yaw,block);
         this.sight.position.copy(from);

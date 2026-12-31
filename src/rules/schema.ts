@@ -161,6 +161,8 @@ const backwardPose = { phase: num(), weight: num(), settle: num(), lead: tiny() 
 export const Gait = component("Gait", group({
   phase: num(), lean: num(), bank: num(), travelAngle: num(), carry: num(), brace: num(), strideScale: num(1),
   air: num(), glide: num(), landingReach: num(), airKick: num(), skid: num(), spin: num(), armAim: num(), rage: num(),
+  // How far the left hand has come to the pistol on the belt.
+  grasp: num(),
   special: maybeName("slam", "backSlam"), wheelGuard: flag(), limited: flag(),
   plant: optional({ foot: tiny(), weight: num(), load: num(), entrySpeed: num(), distance: num(), x: num(), z: num() }),
   launchPose: optional({ weight: num(), crouch: num(), overhead: num(), pushFoot: which(), contactWeight: maybe(),

@@ -17,8 +17,8 @@ import { turnTo } from "./footing";
 import { sharingGifts } from "./gifts";
 import { shove, strike } from "./hits";
 import { roll } from "./luck";
-import { cyclops, arena, Bomb, BombBelt, BombCast, bombs, chimera, Drawing, Enemy, Facing, flying, grizzly, living, PartOf, Position, Round, rounds,
-  seatOf, SlamWave, Study, Sword, Velocity } from "./schema";
+import { cyclops, arena, Bomb, BombBelt, BombCast, bombs, chimera, Drawing, Enemy, Facing, flying, Gait, GiftWalk, grizzly, Knocked, Leaping, living, PartOf, Position,
+  Round, rounds, seatOf, SlamWave, Study, Swinging, Sword, Velocity, Whirling } from "./schema";
 import { now } from "./time";
 import { wood } from "./wood";
 import { supportPalm } from "../swordsmanPose";
@@ -32,6 +32,8 @@ export interface ArsenalCues {
   // `time` is when it landed, somewhere within the last tick.
   bombBurst(who: Entity, slot: number, at: Vector3, blast: Blast, time: number): void;
   // `span` is how far the ball can fly from the muzzle before it meets a tree.
+  // The lock is made ready on the belt, just before the draw.
+  cocked(who: Entity, at: Vector3): void;
   shot(who: Entity, muzzle: Vector3, direction: Vector3, span: number): void;
 }
 
@@ -193,16 +195,27 @@ export function pistolLift(f: Entity, fired: boolean) {
   else pistolCancel(f);
 }
 
+// The left hand waits at the belt for the last part of the charge. It leaves
+// the sword only when no stroke needs it, and goes back when the charge is lost.
+export function graspPistol(f: Entity, dt: number) {
+  const { holdSeconds, graspAfter, graspSeconds, releaseSeconds, cockBefore } = pistolStats, before = Gait.grasp[f];
+  const busy = Swinging.has(f) || Leaping.has(f) || Knocked.has(f) || Whirling.has(f) || BombCast.has(f) || GiftWalk.has(f);
+  // With the thumb still down after a shot, the hand stays where it is.
+  const left = Drawing.has(f) ? Drawing.drawAt[f] - now : Infinity;
+  const wanted = Drawing.has(f) && !busy && (Drawing.fired.on[f] ? Drawing.again[f] === 1 && Drawing.fired.hurriedAt[f] === Infinity : left < holdSeconds - graspAfter);
+  const next = Gait.grasp[f] = clamp(before + (wanted ? dt / graspSeconds : -dt / releaseSeconds), 0, 1);
+  if (Drawing.has(f) && !Drawing.fired.on[f] && left <= cockBefore && left + dt > cockBefore && next > .5) fx.cocked(f, holsterOf(f).socket.getWorldPosition(contact));
+}
 export function pistolPose(f: Entity, sight?: number) {
-  if (!Drawing.has(f) || now < Drawing.drawAt[f]) return;
+  if (!Drawing.has(f) || now < Drawing.drawAt[f]) return Gait.grasp[f] > 0 ? holsterOf(f).poseAt(now, Drawing.has(f) ? drawOf(f) : undefined, Gait.grasp[f]) : undefined;
   if (pistolStowed(f)) { pistolCancel(f); return; }
   // Camera follow and strafing can change the screen bearing without a new
   // sample. Keep the preview on the same bearing as the release.
   if (sight !== undefined && !Drawing.released[f]) Drawing.yaw[f] = sight;
-  return holsterOf(f).poseAt(now, drawOf(f));
+  return holsterOf(f).poseAt(now, drawOf(f), Gait.grasp[f]);
 }
 export function pistolAfterPose(f: Entity) {
-  if (!Drawing.has(f)) return;
+  if (!Drawing.has(f) || now < Drawing.drawAt[f]) return;
   const holster = holsterOf(f);
   if (!holster.carry(now, drawOf(f)) || !Drawing.released[f]) return;
   const { muzzle, from, direction, limit, offset, span } = holster.bore(Drawing.yaw[f], wood.projectileContact);

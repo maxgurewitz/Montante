@@ -668,3 +668,70 @@ test("the lift is heard however many samples of the thumb came with it",async()=
   for(let i=0;i<20;i++)hands.lift(true);
   assert.deepEqual([1,2,3].map(()=>hands.read(controls).acts.length),[12,8,0]);
 });
+
+test("the small ones and what they throw leave the pistol in his hand, and anyone bigger takes it",async()=>{
+  const {bestiary}=await rules.load("/src/bestiary.ts");
+  const forms={monkey:"small",wolf:"small",hyena:"small",crocodile:"medium",bull:"large"};
+  for(const [species,size] of Object.entries(forms)){
+    const g=afterShot(), form=bestiary.findIndex(b=>b.species===species), by=rules.addEnemy(form,0,-5);
+    assert.equal(bestiary[form].sizeClass,size);
+    const hit=how=>{
+      rules.clearHits();
+      rules.strikeHero(g.f,by,1,v(0,0,-1),0,how);
+      rules.hurtFighters();
+      rules.clearHits();
+    };
+    const health=rules.healthOf(g.f);
+    hit({strength:.64});
+    assert.ok(rules.healthOf(g.f)<health);
+    assert.equal(g.holding(),size==="small",species);
+    if(size!=="small")continue;
+    assert.ok(rules.pistolAiming(g.f));
+    // It still fires.
+    g.tick(g.lift);
+    g.fire();
+  }
+});
+
+// What the left hand does while a press is held, tick by tick.
+function charge(g,seconds,before=()=>[]){
+  const seen=[], clicks=[];
+  rules.listen(name=>{if(name==="cocked")clicks.push(rules.now);});
+  const from=rules.now;
+  try{
+    g.tick({k:"press"},g.aim,...before(0));
+    for(let i=1;i<seconds*60;i++){g.tick(g.aim);seen.push({at:rules.now-from,grasp:rules.Gait.grasp[g.f],swing:g.swinging()});}
+  }finally{rules.listen();}
+  return {seen,clicks:clicks.map(at=>at-from)};
+}
+function rested(){
+  const g=afterShot();
+  g.tick({k:"lift",fired:false});
+  g.wait(.5);
+  assert.equal(rules.Gait.grasp[g.f],0);
+  return g;
+}
+
+test("the hand goes to the pistol once the swing is over, and the lock clicks once before the draw",()=>{
+  const g=rested(), {seen,clicks}=charge(g,1.98,()=>[{k:"strike",heading:0}]);
+  assert.ok(seen.some(s=>s.swing) && seen.every(s=>!s.swing || s.grasp===0));
+  assert.ok(seen.findLast(s=>s.at<1.75).grasp===1);
+  assert.equal(clicks.length,1);
+  assert.ok(clicks[0]>1.7 && clicks[0]<1.85);
+  // It is let go: the hand goes back to the sword.
+  g.tick({k:"lift",fired:true});
+  g.wait(.3);
+  assert.ok(!g.holding() && rules.Gait.grasp[g.f]===0);
+});
+
+test("a click never moves the hand, and a sudden turn sends it back",()=>{
+  const g=rested();
+  g.tick({k:"press"},g.aim);
+  g.tick(g.lift);
+  for(let i=0;i<30;i++){g.tick();assert.equal(rules.Gait.grasp[g.f],0);}
+  charge(g,1.5);
+  assert.equal(rules.Gait.grasp[g.f],1);
+  g.tick({k:"hold",x:0,y:1,heading:Math.PI});
+  g.wait(.15);
+  assert.ok(rules.Gait.grasp[g.f]<.5);
+});
