@@ -41,7 +41,7 @@ try {
   // Back and Escape are one step, and whoever stays keeps looking.
   await press(guest, "back");
   assert.equal(await sheet(guest), "choose");
-  await at(host, "finding");
+  await at(host, "partner-left");
   assert.equal(await heading(host), "Your partner has left");
   await host.page.keyboard.press("Escape"); await o.step(4);
   assert.equal(await sheet(host), "choose");
@@ -57,7 +57,7 @@ try {
   await guest.page.fill("#waiting-join input", "bbbbb");
   await guest.page.click("#waiting-join button");
   await o.until("the refusal", async () => /No game has that code/.test(await guest.page.textContent("#waiting-note")));
-  assert.equal(await sheet(guest), "code", "they can try another one");
+  assert.equal(await sheet(guest), "wrong-code", "they can try another one");
   await press(host, "invite");
   await at(host, "inviting");
   const { code } = await o.room(host);
@@ -75,7 +75,8 @@ try {
   await o.meet();
   await o.begin();
   assert.deepEqual((await Promise.all(o.pair.map(g => o.room(g)))).map(r => r.seat), [0, 1]);
-  assert.equal(await shown(host, "#waiting-room"), false);
+  // The choices go once the room has confirmed it, a few ticks after the ring has closed on the screen.
+  await o.until("the choices to go", async () => !(await Promise.all(o.pair.map(g => shown(g, "#waiting-room")))).some(Boolean), 1);
   console.log("they set out together");
 
   // Both take a gift, each from their own keeper, and the first wave comes.
@@ -105,12 +106,12 @@ try {
   await guest.page.evaluate(() => localStorage.removeItem("montante-room-kept"));
   await guest.page.goto(o.at("&join=" + code)); await guest.ready(); await o.step(2);
   await press(guest, "accept");
-  await at(guest, "over");
+  await at(guest, "taken");
   assert.equal(await heading(guest), "This place is taken");
   assert.deepEqual([await shown(guest, "#waiting-invite"), await shown(guest, "#waiting-choose")], [true, true]);
   await guest.page.goto(o.at("&join=BBBBB")); await guest.ready(); await o.step(2);
   await press(guest, "accept");
-  await at(guest, "over");
+  await at(guest, "invite-over");
   assert.equal(await heading(guest), "This invite has run out");
   await press(guest, "choose");
   assert.equal(await sheet(guest), "choose");

@@ -21,6 +21,7 @@ function press(text: string, act: () => void) {
   return button;
 }
 
+// It shows the entry that it is told to, and says which one the player turns to.
 export class Encyclopedia {
   readonly dialog = make("dialog", "game-dialog");
   private readonly list = make("nav");
@@ -41,7 +42,7 @@ export class Encyclopedia {
   private track?: Track;
   private frame = 0;
 
-  constructor() {
+  constructor(private readonly turn: (entry: string) => void) {
     const { dialog, list, article, video, screen, hands, missing, schemes, name, about, how } = this;
     dialog.id = "encyclopedia";
     const title = make("h2", "", "Encyclopedia");
@@ -54,12 +55,12 @@ export class Encyclopedia {
     list.append(kinds);
     for (const kind of Object.keys(kindNames) as EntryKind[]) {
       const group = make("section"), kindTab = press(kindNames[kind], () => {
-        if (this.entry.kind !== kind) this.show(shown.find(entry => entry.kind === kind)!);
+        if (this.entry.kind !== kind) turn(shown.find(entry => entry.kind === kind)!.id);
       });
       this.groups.set(kind, { tab: kindTab, section: group });
       kinds.append(kindTab);
       for (const entry of shown) if (entry.kind === kind) {
-        const tab = press(entry.name, () => this.show(entry));
+        const tab = press(entry.name, () => turn(entry.id));
         this.tabs.set(entry.id, tab);
         group.append(tab);
       }
@@ -87,11 +88,16 @@ export class Encyclopedia {
     game.append(dialog);
   }
 
-  open(id?: string | null) {
-    this.dialog.showModal();
-    this.choose(game.dataset.controls === "touch" ? "touch" : "desktop");
-    this.show(shown.find(e => e.id === id) ?? this.entry);
-    this.tabs.get(this.entry.id)!.focus();
+  // Without a name it goes on where the player last stopped reading.
+  open(id: string | undefined) {
+    const entry = shown.find(e => e.id === id) ?? this.entry, opens = !this.dialog.open;
+    if (opens) {
+      this.dialog.showModal();
+      this.choose(game.dataset.controls === "touch" ? "touch" : "desktop");
+    }
+    if (opens || entry !== this.entry) this.show(entry);
+    if (opens) this.tabs.get(entry.id)!.focus();
+    if (entry.id !== id) this.turn(entry.id);
   }
 
   private show(entry: Entry) {
@@ -102,7 +108,6 @@ export class Encyclopedia {
       section.hidden = kind !== entry.kind;
     }
     this.tabs.get(entry.id)!.scrollIntoView({ block: "nearest", inline: "nearest" });
-    address(entry.id);
     this.name.textContent = entry.name;
     this.about.textContent = entry.about;
     this.how.textContent = howTo(entry, this.scheme);
@@ -151,13 +156,5 @@ export class Encyclopedia {
     this.video.pause();
     this.video.removeAttribute("src");
     this.video.load();
-    address();
   }
-}
-
-// An open entry has an address of its own.
-function address(entry?: string) {
-  const url = new URL(location.href);
-  if (entry) url.searchParams.set("entry", entry); else url.searchParams.delete("entry");
-  history.replaceState(history.state, "", url);
 }

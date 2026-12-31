@@ -7,8 +7,9 @@ import { Hands } from "./hands";
 import { Controls } from "./input";
 import { killFlash } from "./killFlash";
 import { loadingProgress, paintLoadingProgress } from "./loading";
-import { Menus, type Mode } from "./menus";
-import { Party } from "./party";
+import { Menus } from "./menus";
+import { WaitingRoom } from "./coopView";
+import { host, Party, reach } from "./party";
 import { Pointer } from "./pointer";
 import { gameplayRecorder } from "./recording";
 import { liftDescending } from "./keeperVisit";
@@ -25,9 +26,14 @@ import { isHere, liftOf } from "./rules/fighter";
 import { arena, BossStory, Clock, Companion, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
 import { setTime, step, ticksPerSecond } from "./rules/time";
 import { bossFalling } from "./rules/waves";
-import { type RunKind, runStore, type Waiting } from "./runStore";
+import { type RunKind, runStore } from "./runStore";
 import { LocalSession, type Session, type SharedSession } from "./session";
 import { devFixtures, query, StudyTools } from "./study";
+import { Desk } from "./ux/desk";
+import { modeOf, type Mode } from "./ux/look";
+import { kindOf, type Deed, type Ux } from "./ux/machine";
+import { shelfFor } from "./ux/shelf";
+import { tabWords } from "./ux/words";
 import { Cameraman, type Subject } from "./view/cameraman";
 import { Dawn, Farewell } from "./view/farewell";
 import type { Moment } from "./view/fighterView";
@@ -53,13 +59,21 @@ const page = el("game"), canvas = el("field") as HTMLCanvasElement;
 const seedOverride = query.get("seed");
 // The run waiting to resume, which the title already shows: as it was left, or
 // at least its landscape.
-const waiting: Waiting | undefined = seedOverride || query.get("fixture") || query.get("boss") ? undefined : runStore.best("solo");
+const waiting = seedOverride || query.get("fixture") || query.get("boss") ? undefined : runStore.best("solo");
 let saved: Checkpoint | undefined = waiting?.state ? undefined : waiting?.save;
 let seed = waiting?.seed ?? nextWorldSeed(seedOverride);
 const requested = devFixtures && knownFixture(query.get("fixture") === "winter" ? "seasons" : query.get("fixture")) || (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture: FixtureId | undefined = requested;
-const scene = () => fixtureOf(fixture), coop = () => fixture === "co-op", kind = (): RunKind => coop() ? "pair" : "solo";
+const scene = () => fixtureOf(fixture), coop = () => fixture === "co-op";
 const playsScore = () => !devFixtures || !!scene().campaign;
+
+// ---- Around the game
+// What the player presses, and what the page, the run and the room have to
+// say, goes to the desk. A state machine (src/ux) decides what follows, and
+// comes back here with what is to be done and what the page should show.
+const desk: Desk = new Desk({
+  pick: devFixtures, begins: requested && (scene().offer || coop()) ? requested : undefined, pinned: !!seedOverride, ...reach,
+}, { scene: requested, invite: query.get("join")?.toUpperCase(), entry: query.get("entry") ?? undefined }, shelfFor(host?.url), { does, shows });
 let mode: Mode = "ready";
 
 const stage = new Stage(canvas, seed), { sound } = stage;
@@ -73,7 +87,7 @@ let dawn: Dawn | undefined;
 
 const cameraman = new Cameraman(stage);
 const hands = new Hands(cameraman, () => show.me);
-const controls = new Controls(() => mode === "playing" && !dawn, toggle, launch,
+const controls = new Controls(() => mode === "playing" && !dawn, () => desk.tell({ k: "back" }), () => desk.tell({ k: "go" }),
   hands.strike, hands.refineAim, hands.leap, hands.trace, hands.press, hands.lift);
 const hud = new Hud(stage), guide = new Guide(sound);
 const show: Show = new Show(stage, guide, hud, hands, controls, { checkpoint, lost });
@@ -84,22 +98,17 @@ const pointer = new Pointer(canvas, controls, hands, cameraman, {
   at: () => show.mine.at,
   resized: resize,
 });
-const party = new Party(show, show, {
-  seed: () => seed, enlist: bringCompanion, resume: goOn, clear, gather, leave: toTitle, arrive, tick: playUnseen,
-  ready: on => hands.push({ k: "ready", on }),
-  chime: () => sound.arrival(),
-});
-const menus = new Menus({ launch, toggle, leave: leaveRun, start: startRun }, sound);
+const party = new Party(show, show, desk, { seed: () => seed, arrive, fall: lost, tick: playUnseen });
+const menus = new Menus(now => desk.tell(now), sound), waitingRoom = new WaitingRoom(now => desk.tell(now));
 const recorder = gameplayRecorder(canvas, sound, () => hud.summary);
-menus.scenario = fixture;
 
 // Online, opening the menu does not stop the fight.
 const live = () => mode === "playing" || (party.online && mode === "paused");
 // The clearing is the waiting room until both are ready to set off.
-const gathering = () => coop() && !dawn && mode === "playing" && Run.stage.of(arena) === "waiting";
+const gathering = () => desk.ux.place.at === "clearing";
 // The player's own fighter, or the partner while they are out of the game.
 function subject(): Subject {
-  const { mine, mate, lifts: lift, field } = show, me = show.me!, common = { lift, field, covered: party.covers };
+  const { mine, mate, lifts: lift, field } = show, me = show.me!, common = { lift, field, covered: waitingRoom.covers };
   if (!isHere(me) && mate) return { me: mate.f, at: mate.view.at, ...common };
   return { me, at: mine.at, partner: mate && isHere(mate.f) ? { at: mate.view.at } : undefined, ...common };
 }
@@ -129,9 +138,10 @@ function clearScenes() {
   dawn = farewell = undefined;
   page.removeAttribute("data-returning");
 }
-function reset(newGround = mode !== "ready") {
+function reset(newGround: boolean) {
   clearScenes();
   if (newGround) seed = nextWorldSeed(seedOverride, seed);
+  laid = fixture;
   study.reset(fixture);
   stage.plant(country());
   lay();
@@ -144,62 +154,52 @@ function change(what: () => void) {
   show.shown();
 }
 
-// ---- Starting
-function startRun(next: FixtureId | undefined) {
-  if (menus.busy) return;
-  party.stepOut();
-  // The title already shows the land of the run that is about to begin.
-  const newGround = mode !== "ready" || !!saved, stale = newGround || next !== fixture;
-  fixture = menus.scenario = next;
-  if (devFixtures) nameInAddress(next);
-  if (!next) forget();
-  if (stale) reset(newGround);
-  // Two fighters gather in the clearing first.
-  if (!coop()) {
-    change(begin);
-    if (!scene().campaign && !scene().offer && !scene().music) show.announce();
+// ---- What the state machine asks for
+function does(deed: Deed) {
+  fixture = desk.ux.scene as FixtureId | undefined;
+  switch (deed.k) {
+    case "lay": laysAnew(deed.land === "new"); break;
+    case "begin":
+      anew = mode !== "ready";
+      change(begin);
+      if (!scene().campaign && !scene().offer && !scene().music) show.announce();
+      break;
+    case "night": startDawn(); break;
+    case "enlist":
+      laysAnew(false);
+      change(() => enlist(true));
+      break;
+    case "stand": reopen(deed.kind); break;
+    case "resume": resumeRun(runStore.best(deed.kind)!.save!); break;
+    case "ready": hands.push({ k: "ready", on: deed.on }); break;
+    case "rouse": party.rouse(); break;
+    case "call": party.call(deed); break;
+    case "hang up": party.hangUp(deed.leave); break;
+    case "drop copy": party.dropCopy(); break;
+    case "again": party.playAgain(); break;
+    case "share": void party.share(deed.code); break;
+    case "chime": sound.arrival(); break;
+    case "sound":
+      if (deed.to === "on" && sound.awaitingPlayback) sound.unlock();
+      else if (sound.enabled !== (deed.to === "on")) sound.toggle();
+      break;
+    case "reload": location.reload(); break;
   }
-  ui("playing", mode !== "ready");
 }
-// Reloading the page brings the same scenario back.
-function nameInAddress(id: FixtureId | undefined) {
-  const url = new URL(location.href), { searchParams: asks } = url;
-  asks.delete("boss");
-  asks.delete("entry");
-  if (id) asks.set("fixture", id); else asks.delete("fixture");
-  if (id !== "co-op") asks.delete("join");
-  history.replaceState(history.state, "", url);
-}
-// ---- The clearing before a run for two
-// Whoever was there with the player has gone, and the land stays.
-function clear() {
-  if (session.game !== home || show.mate) reset(false);
-}
-function bringCompanion() {
-  clear();
-  forget();
-  change(() => enlist(true));
-}
-// This player is out of their run. They stand in another clearing, and choose
-// who fights beside them.
-function gather() {
-  reset();
-  ui("playing");
-}
-// Go on with the run that was left with the companion.
-function goOn() {
-  const run = runStore.best("pair");
-  if (run && !pickUp(run, "paused") && run.save) resumeRun(run.save);
+// The clearing where nobody else has been yet is already as it should be.
+let laid: FixtureId | undefined;
+function laysAnew(newGround: boolean) {
+  const empty = session.game === home && !show.mate && !farewell && !dawn && Run.stage.of(arena) === "waiting";
+  if (newGround || laid !== fixture || !gathering() || !empty) reset(newGround);
 }
 // Nobody looks at the page, but the room should go on hearing from it.
 function playUnseen(seconds: number) {
   for (let left = seconds; left > 0; left -= .1) session.frame(Math.min(.1, left));
   session.game.enter();
-  party.frame(gathering());
+  party.report();
 }
 function resumeRun(save: Checkpoint) {
   // A solo run's land and hour are already on the screen behind the menu.
-  saved = undefined;
   if (save.partner) {
     seed = save.seed;
     reset(false);
@@ -214,15 +214,10 @@ function resumeRun(save: Checkpoint) {
     dayNight.setHour(study.hour(save.wave, 1));
     stage.syncLighting();
   }
-  ui("playing");
-}
-function forget() {
-  if (!coop()) saved = undefined;
-  runStore.forget(kind());
 }
 // Go back into a run exactly as it was left, but stopped, so that nobody is
 // hit before they have found themselves on the screen.
-function reopen(state: Uint8Array) {
+function pickUp(state: Uint8Array) {
   home.load(state).enter();
   setInputs([]);
   setTime(Clock.tick[arena] - 1);
@@ -244,58 +239,27 @@ function reopen(state: Uint8Array) {
 }
 // Show the run that waits. If that fails, this copy of it must not get in the
 // way again. The checkpoint is still there.
-function pickUp({ state, save }: Waiting, next: "menu" | "paused") {
-  if (!state) return false;
+let stands: RunKind | undefined;
+function reopen(kind: RunKind) {
   try {
-    reopen(state);
-    ui(next);
-    redraw = true;
-    frame(last = performance.now());
-    return true;
-  } catch (error) {
-    console.error(error);
-    runStore.spoil(kind());
-    if (!coop()) saved = save;
-    seed = save?.seed ?? nextWorldSeed(seedOverride, seed);
-    reset(false);
-    return false;
-  }
+    pickUp(runStore.best(kind)!.state!);
+    stands = kind;
+  } catch (error) { spoiled(kind, error); }
 }
-
-function launch() {
-  if (menus.busy) return;
-  if (mode === "dead" && party.online) party.playAgain();
-  else if (mode === "dead" && scene().campaign && farewell) startDawn();
-  else if (mode === "ready" && fixture && requested === fixture && (scene().offer || coop())) startRun(fixture);
-  else if (mode === "ready" && !fixture && saved) resumeRun(saved);
-  else if (mode === "ready" || mode === "dead") menus.askForNew();
-  else if (mode === "paused" || mode === "menu") ui("playing");
-}
-// Escape and the pause button. It is one step back, wherever the player is.
-function toggle() {
-  if (menus.busy) return;
-  if (party.waiting) party.back();
-  else if (mode === "playing") ui("paused");
-  else if (mode === "paused") { if (!menus.back()) launch(); }
-  else if (mode === "dead" && coop()) leaveRun();
-}
-// Out of the run: to the title, or for a run for two to the clearing.
-function leaveRun() {
-  if (mode !== "paused" && mode !== "dead") return;
-  if (coop()) { party.stepOut(); gather(); }
-  else if (mode === "paused") ui("menu");
-  else toTitle();
-}
-function toTitle() {
-  reset(!gathering());
-  ui("ready");
+function spoiled(kind: RunKind, error: unknown) {
+  console.error(error);
+  runStore.spoil(kind);
+  const save = runStore.best(kind)?.save;
+  if (kind === "solo") saved = save;
+  seed = save?.seed ?? nextWorldSeed(seedOverride, seed);
+  desk.tell({ k: "spoiled", kind });
 }
 
 // ---- What the rules say about the run
 function checkpoint(at: Checkpoint["stage"]) {
   // A run for two in two places is saved as the room decided it, by the party.
   if (party.online) return;
-  runStore.save(kind(), takeCheckpoint(at));
+  runStore.save(kindOf(fixture), takeCheckpoint(at));
   // Keep the whole game with it, as soon as this frame is over.
   keptAt = -Infinity;
 }
@@ -310,12 +274,11 @@ function keep() {
   session.game.enter();
   if (Run.stage.of(arena) !== "playing" || Clock.tick[arena] === keptAt) return;
   keptAt = Clock.tick[arena];
-  runStore.keep(kind(), session.game.bytes, { seed: Run.seed[arena], played: Run.played[arena] });
+  runStore.keep(kindOf(fixture), session.game.bytes, { seed: Run.seed[arena], played: Run.played[arena] });
 }
 function lost() {
-  if (scene().campaign && !party.online) forget();
   if (show.me && isHere(show.me)) farewell = new Farewell(stage, show, session);
-  ui(farewell ? "dying" : "dead");
+  desk.tell({ k: "fell", seen: !!farewell });
 }
 function startDawn() {
   const companion = Companion.has(fighterAt(1));
@@ -339,16 +302,16 @@ function startDawn() {
       begin();
       if (companion) bringPartner(true);
     });
+    desk.tell({ k: "woke" });
   });
   page.setAttribute("data-returning", "");
-  ui("playing");
 }
 
 // ---- A room's game
 function arrive(next: SharedSession, moved: boolean) {
   const falling = Run.stage.of(arena) === "falling", elsewhere = Run.seed[arena] !== seed || mode === "ready" || !!farewell && !falling;
   session = next;
-  if (!moved && !elsewhere) { show.again(); return; }
+  if (!moved && !elsewhere) { show.again(); return false; }
   clearScenes();
   seed = Run.seed[arena];
   stage.plant({ ...country(), season: seasonNow() });
@@ -358,19 +321,46 @@ function arrive(next: SharedSession, moved: boolean) {
     dayNight.setHour(study.hour(Wave.number[arena]));
     stage.syncLighting();
   }
-  if (falling) lost();
-  else if (elsewhere || !live()) ui("playing", mode === "dead");
+  return true;
 }
 
 // ---- The page around the picture
-function ui(next: Mode, restartMusic = false) {
+// How the run stood when it was last stopped.
+let tally = { wave: 1, kills: 0 }, anew = false;
+// Until the first run lies there, the loading screen is all there is to show.
+let laidOut = false, fresh = true;
+function shows(ux: Ux) {
+  if (!laidOut) return;
+  const next = modeOf(ux);
+  if (next !== mode || fresh) turnTo(next);
+  fresh = false;
+  if (ux.boot === "ready") delete page.dataset.boot;
+  page.toggleAttribute("data-gathering", gathering());
+  menus.show(ux, tally);
+  const chose = waitingRoom.open;
+  waitingRoom.show(ux);
+  if (chose && !waitingRoom.open) canvas.focus();
+  party.watch(ux);
+  document.title = tabWords(ux);
+  if (!stands) return;
+  const kind = stands;
+  stands = undefined;
+  redraw = true;
+  try { nextFrame(last = performance.now()); } catch (error) { spoiled(kind, error); }
+}
+function turnTo(next: Mode) {
+  // After another run has been on the screen, the music starts over as well.
+  const again = next === "playing" && (anew || party.online && mode === "dead");
+  anew = false;
   mode = next;
-  const playing = mode === "playing", ready = mode === "ready";
+  const playing = mode === "playing";
+  session.game.enter();
+  tally = { wave: Math.max(1, Wave.number[arena]), kills: Run.kills[arena] };
   show.lifts.cancel();
   if (!playing) hud.hush();
   if (playsScore()) {
     sound.score ??= new FordScore();
-    if (mode !== "paused") sound.score.follow(musicScene(), restartMusic, openingMusic(), bossMusic[foe()]);
+    if (mode !== "paused") sound.score.follow(musicScene(), again, openingMusic(), bossMusic[foe()]);
   } else if (sound.score) {
     sound.score.pause();
     sound.score = undefined;
@@ -380,7 +370,6 @@ function ui(next: Mode, restartMusic = false) {
   study.open(playing);
   pointer.release();
   if (!playing) keep();
-  menus.show({ mode, tally: hud.tally, saved: ready && !fixture ? saved : undefined, partner: coop() ? party.online ? party.who : "companion" : undefined });
 }
 function syncMedia() {
   recorder.sync(mode);
@@ -422,15 +411,12 @@ hands.score = () => {
   const number = Wave.number[arena], intermission = Wave.intermission[arena], lead = isBossWave(number) ? 0 : score.waveLead(number, intermission, seasonOfWave(number + 1));
   return { hold: lead === undefined, lead, victory: score.waitingForVictory };
 };
-// Nobody else is waiting, and something is at stake.
-const stops = () => mode === "playing" && !party.online && !gathering();
 document.addEventListener("visibilitychange", () => {
-  party.sleep(document.hidden);
-  if (document.hidden && stops()) ui("paused");
-  else syncMedia();
+  desk.tell({ k: "hidden", on: document.hidden });
+  syncMedia();
 });
 window.addEventListener("pagehide", keep);
-window.addEventListener("blur", () => { if (stops()) ui("paused"); });
+window.addEventListener("blur", () => desk.tell({ k: "blurred" }));
 
 // ---- A frame
 let last = performance.now();
@@ -445,7 +431,7 @@ uploadLate(stage, () => { redraw = true; });
 function frame(at: number) {
   try { nextFrame(at); } catch (error) {
     // What was kept a moment ago would lead back here. Its checkpoint won't.
-    if (mode === "playing" && !party.online) runStore.spoil(kind());
+    if (mode === "playing" && !party.online) runStore.spoil(kindOf(fixture));
     throw error;
   }
 }
@@ -460,6 +446,7 @@ function nextFrame(at: number) {
   redraw = whole = false;
   const dt = halted ? 0 : Math.min(.2, elapsed);
   advance(dt);
+  report();
   draw(dt);
   recorder.render(at);
   whole = true;
@@ -492,6 +479,11 @@ function advance(dt: number) {
   if (session.rest) session.frame(dt);
   if (farewell) scene.frame(dt);
 }
+// The ring has closed: the rules themselves have begun the run.
+function report() {
+  party.report();
+  if (gathering() && session.game === home && Run.stage.of(arena) !== "waiting") desk.tell({ k: "begun" });
+}
 function moment(dt: number): Moment {
   const { between } = farewell?.session ?? session;
   return { dt, between, now: (Clock.tick[arena] - 1 + between) * step, idle: mode === "ready" };
@@ -505,7 +497,7 @@ function draw(dt: number) {
   if (dawn) dawn.frame(cameraman);
   else if (farewell) {
     farewell.update(dt);
-    if (farewell.over && mode === "dying") ui("dead");
+    if (farewell.over && mode === "dying") desk.tell({ k: "settled" });
   } else if (dt) cameraman.follow(subject(), dt);
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle);
@@ -518,13 +510,10 @@ function draw(dt: number) {
   show.drawFairies(dt, { around: dawn && !dawn.walking ? dawn.grip : undefined, watch: !farewell && !dawn, gathering: waiting });
 
   // The page over the picture.
-  const me = show.me!, choosing = party.waiting;
-  party.frame(waiting);
-  if (choosing && !party.waiting) canvas.focus();
+  const me = show.me!;
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
   hud.drawPartner(farewell || dawn ? undefined : show.mate, party.partnerName, waiting);
-  if (mode === "dead" && party.online) menus.rematch(party.rematch);
   if (live() && !dawn) guide.draw(me, mine, show.mate, { gathering: waiting, offline: party.offline }, lifts, stage, dt, show.field.cyclopsRig);
 
   // What is heard.
@@ -550,7 +539,7 @@ function draw(dt: number) {
 }
 
 async function prepare() {
-  // Decode the opening during shader preparation. The mixer stays silent until ui("ready").
+  // Decode the opening during shader preparation. The mixer stays silent until the title is there.
   if (playsScore()) {
     sound.score = new FordScore();
     sound.score.follow("title");
@@ -558,16 +547,15 @@ async function prepare() {
   stage.resize();
   reset(false);
   await prepareShaders(stage, show);
-  // An invitation, a place in a room and an address that asks for certain land
-  // all come before the run that was left here. The first two lead straight to
-  // the clearing.
-  const expected = coop() && party.expected, left = expected ? undefined : !coop() ? waiting : !seedOverride ? runStore.best("pair") : undefined;
-  if (!left || !pickUp(left, "menu")) {
-    frame(last = performance.now());
-    ui(expected ? "playing" : "ready");
-  }
+  laidOut = true;
+  menus.hear();
+  if (document.hidden) desk.tell({ k: "hidden", on: true });
+  desk.tell({ k: "loaded" });
+  if (desk.ux.place.at !== "title" || !desk.ux.place.run?.whole) frame(last = performance.now());
   // The first whole picture belongs to the loading screen too.
   await stage.resolve.pace.drawn();
   stage.renderer.setAnimationLoop(frame);
 }
 export const combatReady = prepare();
+// The loading screen has made way.
+export const shown = () => desk.tell({ k: "shown" });

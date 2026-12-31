@@ -52,7 +52,7 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 Online co-op is hidden behind the co-op QA fixture for now. Two browsers play through a small room server, which lives in a private repository. [docs/online-design.md](docs/online-design.md) explains how it all fits together. Without a server, the fixture offers only the AI companion.
 
-Open the QA page with `?fixture=co-op` and press **New game**. The clearing is the waiting room, and it asks one question at a time (`src/party.ts`, `src/coopView.ts`). **Invite a friend** makes a link, which leads your friend straight there, and a five-letter code for someone who can't open links. **Find a partner** pairs you with whoever else is looking. To try both sides alone, use a second browser profile or a private window.
+Open the QA page with `?fixture=co-op` and press **New game**. The clearing is the waiting room, and it asks one question at a time (`src/ux`, `src/coopView.ts`). **Invite a friend** makes a link, which leads your friend straight there, and a five-letter code for someone who can't open links. **Find a partner** pairs you with whoever else is looking. To try both sides alone, use a second browser profile or a private window.
 
 A ring of the fairy's light marks your partner's place. They walk to it by themselves. Once one of you has pressed **Ready** half the ring is lit. When both have, it closes and the run begins (`src/rules/gathering.ts`). On a computer you can wait in another tab: a chime and the tab's title say when somebody comes. **Back** and Escape always go back one step.
 
@@ -109,6 +109,10 @@ Four things keep the copies identical. Rules must follow them:
 - Dice belong to an entity: `roll(entity)`.
 - Everything that matters from one tick to the next lives in a component. A skeleton holds nothing between ticks. `src/view` can read the state, but never writes it.
 - Sights and sounds are cues: `fx.landed(who, travel)`. A cue from a guess can be taken back. Kills, waves and checkpoints wait until the room has confirmed them.
+
+### The screens around the game
+
+The title, menus, settings, encyclopedia, clearing, invites and saved runs are one state machine in `src/ux`, and the game runs on it. `pnpm verify` goes through every order of events that a player, a partner, the server or a bad connection can bring about, and checks that no run is lost, no screen says something untrue, and nobody is ever stuck. It uses [tla-ts](https://github.com/aidenybai/tla-ts) on the same files that the game loads. [How the machine works, what is promised and what the checks have found](docs/ux-state-machine.md).
 
 ### Baked models
 

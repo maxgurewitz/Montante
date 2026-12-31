@@ -8,6 +8,7 @@ import type { Entity } from "../rules/ecs";
 import { healthOf, isHere, liftOf, maxHealth, owns } from "../rules/fighter";
 import { arena, Away, BombBelt, Downed, Drawing, Gloves, GiftWalk, Lift, Position, Run, Wave, Whirling } from "../rules/schema";
 import { now } from "../rules/time";
+import { romans } from "../romans";
 import { pistolStats } from "../wheellock";
 import { glovesRemaining, whirlwindCooldown } from "../whirlwind";
 import type { FighterView } from "./fighterView";
@@ -16,12 +17,6 @@ import type { Stage } from "./stage";
 const el = (id: string) => document.getElementById(id)!, game = el("game");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-export function romans(n: number) {
-  let s = "";
-  for (const [v, r] of [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"],
-    [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]] as const) while (n >= v) { s += r; n -= v; }
-  return s;
-}
 const put = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text; };
 
 // The numbers and rings around the picture. It is told nothing: each frame it
@@ -48,7 +43,6 @@ export class Hud {
   get summary() {
     return { health: this.health || 0, maximum: maxHealth, wave: romans(Math.max(1, this.wave || 1)), kills: this.kills || 0, boss: this.boss };
   }
-  get tally() { return "Wave " + romans(Math.max(1, Wave.number[arena])) + " · " + Run.kills[arena] + " slain"; }
 
   draw(me: Entity, locked: boolean) {
     const kills = Run.kills[arena], wave = Wave.number[arena], { stage: { flash, sound } } = this;

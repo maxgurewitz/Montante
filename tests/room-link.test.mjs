@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openRules } from "./rules.support.mjs";
 
-let rules, hostNamed, tickets;
+let rules, hostNamed, shelfFor, memory;
 const shelf = () => { const kept = new Map(); return { getItem: k => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); }, removeItem: k => { kept.delete(k); } }; };
 before(async () => {
   rules = await openRules();
-  ({ tickets } = await rules.load("/src/roomLink.ts"));
+  ({ shelfFor } = await rules.load("/src/ux/shelf.ts"));
+  memory = await rules.load("/src/ux/kept.ts");
   ({ hostNamed } = await rules.load("/src/roomTransport.ts"));
 });
 after(() => rules?.close());
@@ -37,36 +38,42 @@ test("a ticket is only ever shown to the server that gave it", () => {
   Object.defineProperty(globalThis, "sessionStorage", { value: shelf(), configurable: true });
   Object.defineProperty(globalThis, "localStorage", { value: shelf(), configurable: true });
   try {
-    const mine = { url: "https://rooms.example:1", local: false }, other = { url: "https://stranger.example:1", local: false };
-    const ticket = { server: mine.url, code: "BCDFG", token: "secret" };
-    tickets.save(ticket);
-    assert.deepEqual(tickets.load(mine), ticket);
-    assert.equal(tickets.resuming(mine), true);
-    assert.equal(tickets.load(other), undefined);
-    assert.equal(tickets.resuming(other), false);
+    const { seated, stepped, given, wayBack } = memory, server = "https://rooms.example:1";
+    const mine = shelfFor(server), other = shelfFor("https://stranger.example:1"), nobody = shelfFor(undefined);
+    const change = (shelf, how) => { const before = shelf.read(); shelf.write(before, how(before)); }, places = ({ tab, last, parted }) => ({ tab, last, parted });
+    const none = { tab: undefined, last: undefined, parted: undefined }, ticket = { server, code: "BCDFG", token: "secret", guest: true };
+    // A friend's invite led here. A clearing of one's own would only be the tab's.
+    change(mine, kept => seated(kept, ticket));
+    assert.deepEqual(places(mine.read()), { tab: ticket, last: ticket, parted: undefined });
+    for (const shelf of [other, nobody]) assert.deepEqual(places(shelf.read()), none);
     // A new tab has only what every tab shares.
     globalThis.sessionStorage.removeItem("montante-room-tab");
-    assert.deepEqual(tickets.load(mine), ticket);
-    assert.equal(tickets.load(other), undefined);
-
+    assert.deepEqual(places(mine.read()), { ...none, last: ticket });
     // Only a run is worth going back to.
-    assert.equal(tickets.back(mine), undefined);
+    assert.equal(wayBack(mine.read()), undefined);
     const run = { ...ticket, who: "friend", begun: true };
-    tickets.save(run);
-    assert.deepEqual(tickets.back(mine), run);
+    change(mine, kept => seated(kept, run));
+    assert.deepEqual(wayBack(mine.read()), run);
     // Stepping out of it keeps the place, but a reload no longer leads there.
-    tickets.keep(run);
-    assert.equal(tickets.resuming(mine), false);
-    assert.equal(tickets.load(mine), undefined);
-    assert.deepEqual([tickets.back(mine), tickets.back(other)], [run, undefined]);
+    change(mine, kept => stepped(kept, run));
+    assert.deepEqual(places(mine.read()), { ...none, last: run });
+    assert.deepEqual([wayBack(mine.read()), wayBack(other.read())], [run, undefined]);
     // Looking for somebody else doesn't lose it, and going back for good does.
-    const next = { ...ticket, code: "XWNBG", token: "another" };
-    tickets.save(next);
-    assert.deepEqual([tickets.load(mine), tickets.back(mine)], [next, run]);
-    tickets.forget(next);
-    assert.deepEqual(tickets.back(mine), run);
-    tickets.forget(run);
-    assert.equal(tickets.back(mine), undefined);
+    const next = { server, code: "XWNBG", token: "another" };
+    change(mine, kept => seated(kept, next));
+    assert.deepEqual(places(mine.read()), { tab: next, last: run, parted: undefined });
+    const second = { ...next, begun: true };
+    change(mine, kept => seated(kept, second));
+    assert.deepEqual(places(mine.read()), { tab: second, last: second, parted: run });
+    // Another server has no say in it.
+    change(other, kept => given(kept, run.token));
+    change(mine, kept => given(kept, next.token));
+    assert.deepEqual(places(mine.read()), { ...none, parted: run });
+    change(mine, kept => given(kept, run.token));
+    assert.deepEqual(places(mine.read()), none);
+    // What earlier editions wrote is no ticket if a part of it is missing.
+    globalThis.localStorage.setItem("montante-room", JSON.stringify({ server, code: "BCDFG" }));
+    assert.deepEqual(places(mine.read()), none);
   } finally {
     Object.defineProperty(globalThis, "sessionStorage", { value: tab, configurable: true });
     Object.defineProperty(globalThis, "localStorage", { value: all, configurable: true });
