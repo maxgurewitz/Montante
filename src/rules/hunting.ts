@@ -14,7 +14,7 @@ import { nearest } from "./hunt";
 import { cameraOf, viewOf } from "./input";
 import { Acting, arena, Attacking, Beast, Archer, enemies, Enemy, Facing, Health, living, Melee, partnerOf, Position, Reeling, Runner, seatOf,
   Velocity, Wave, Whirling, type AttackKind } from "./schema";
-import { actOf, eagerness, facesAway, feints, hasTemper, hasWits, openingOf, planMove, prowlTurn, spreadOut } from "./temper";
+import { actOf, eagerness, facesAway, feints, hasTemper, hasWits, openingOf, planMove, prowlTurn, slippedAway } from "./temper";
 import { wood } from "./wood";
 
 // How the ordinary enemies pick someone, close in and move.
@@ -65,8 +65,14 @@ function pickPrey(e: Entity): Entity {
   }
   return prey;
 }
-const leftBehind = 35;
+const leftBehind = 35, slipsAway = 13;
+// No part of it is on anybody's screen.
+const outOfSight = (e: Entity) => living.fighters.list().every(f => {
+  onScreen.copy(Position.at(e)).setY(1).project(cameraOf(seatOf(f)));
+  return Math.abs(onScreen.x) > 1.3 || Math.abs(onScreen.y) > 1.35;
+});
 export function chooseTargets(dt: number) {
+  const wits = hasWits();
   for (const e of living.enemies) {
     const prey = Hunt.prey[e] = Enemy.prey[e] = pickPrey(e);
     const dx = Hunt.dx[e] = Position.x[prey] - Position.x[e], dz = Hunt.dz[e] = Position.z[prey] - Position.z[e];
@@ -74,7 +80,7 @@ export function chooseTargets(dt: number) {
     Hunt.from.x[e] = Position.x[e];
     Hunt.from.y[e] = Position.z[e];
     Hunt.ready[e] = 0;
-    if (Hunt.distance[e] <= leftBehind) { Enemy.timer[e] -= dt; continue; }
+    if (Hunt.distance[e] <= leftBehind && !(wits && Hunt.distance[e] > slipsAway && slippedAway(e) && outOfSight(e))) { Enemy.timer[e] -= dt; continue; }
     // Too far behind to matter. Another comes later in its place.
     destroy(e);
     Wave.queued[arena]++;
@@ -139,7 +145,6 @@ export function grantAttackSlots() {
 
 // ---- Moving
 // Close in, work around the fighter, and look for an opening.
-const way = new Vector3();
 export function steer(dt: number) {
   const wits = hasWits();
   for (const e of hunting) {
@@ -181,13 +186,12 @@ export function steer(dt: number) {
       vx = lerp(vx, x / length, blend);
       vz = lerp(vz, z / length, blend);
     }
-    const plan = wits && !evading ? planMove(e, prey, range, Hunt.waits[e] === 1) : undefined;
+    const plan = wits && !evading && !Hunt.choice.of(e) ? planMove(e, prey, range) : undefined;
     if (plan) { vx = plan.x; vz = plan.z; }
-    else if (wits && close && !Hunt.choice.of(e)) { spreadOut(e, prey, way.set(vx, 0, vz)); vx = way.x; vz = way.z; }
     for (const other of living.enemies) {
       if (other === e) continue;
       const ax = at.x - Position.x[other], az = at.z - Position.z[other], gap = Math.max(.025, Math.hypot(ax, az));
-      const spacing = .65 * (sizeOf(e) + sizeOf(other));
+      const spacing = (plan ? 1 : .65) * (sizeOf(e) + sizeOf(other));
       if (gap >= spacing) continue;
       vx += ax / gap * (spacing - gap) * 2;
       vz += az / gap * (spacing - gap) * 2;
@@ -254,7 +258,7 @@ export function stepFeet(e: Entity, mx: number, mz: number, distance: number, dt
   const form = kindOf(e), yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
   // The leapers have all four feet off the ground. The crocodile bites from where it stands.
   const airborne = Melee.has(e) && (form === 3 || form === monkeyForm || (Enemy.form[e] === crocForm && Melee.heavy.of(e) && Attacking.cycle[e] >= timingOf(crocForm).push));
-  const memory = { stride: Beast, archer: Archer, e, move: moveOf(e) }, before = stepCount(memory, rhythm);
+  const memory = { stride: Beast, archer: Archer, e, move: moveOf(e), runs: !Attacking.has(e) && !Reeling.has(e) && hasWits() }, before = stepCount(memory, rhythm);
   const rig = bodyOf(e);
   // An animal of another size may have worn these joints last, in another game.
   rig.root.rest();

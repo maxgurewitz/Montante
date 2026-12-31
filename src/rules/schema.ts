@@ -142,6 +142,8 @@ export const Runner = component("Runner", group({
   velocity: vec2(), motion: vec2(),
   // Where they stood at the start of the tick, and how fast enemies think they run.
   before: vec3(), observed: vec2(),
+  // The way they have been going lately, which a pack goes by.
+  course: num(),
   stride: num(), hurt: num(), lives: int(), struckAt: num(-Infinity), wokeAt: num(-Infinity), invincibleUntil: num(),
   // Leaning on the boss already, so it isn't tripped over again.
   brushing: flag(),
@@ -321,8 +323,9 @@ export type ActKind = typeof actKinds[number];
 export const Temper = component("Temper", group({
   // How far its head is turned to its prey, how low it stalks and how it cowers.
   look: num(), stalk: num(), fear: num(),
-  // The way that it goes round its prey.
-  round: sign(),
+  // The way that it goes round its prey, its place in the ring, and whether it
+  // has been called in to strike.
+  round: sign(), place: num(), called: flag(),
   // How long until it may show off, shy away, lose its nerve or howl again, and
   // how long a howl still drives it on.
   actIn: num(), shyIn: num(), nerveIn: num(), howlIn: num(), roused: num(),

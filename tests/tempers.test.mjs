@@ -70,6 +70,39 @@ test("bodies move without a jolt from one act to the next", () => {
   assert.ok(worst < .38, `a head turned ${worst} in one tick`);
 });
 
+test("a pack stays round a fighter who keeps falling back, and none vanish in plain sight", () => {
+  let ticks = 0, covered = 0, vanished = 0, most = 0;
+  const seen = new Map(), at = new Vector3();
+  for (const seed of [1, 2]) {
+    new r.Game().enter();
+    r.setInputs([r.idle()]);
+    r.layRun({ seed, players: 1, fixture: "tempers", study: { foeCount: 5 } });
+    r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
+    const f = r.fighterAt(0), here = r.Position.at(f);
+    seen.clear();
+    for (let i = 0; i < 1800; i++) {
+      r.Health.left[f] = 100;
+      let x = 0, z = 0;
+      for (const e of r.living.enemies) { x -= r.Position.x[e] - here.x; z -= r.Position.z[e] - here.z; }
+      const length = Math.hypot(x, z) || 1, runs = i % 150 < 90;
+      r.advance([{ ...r.idle(), x: runs ? x / length : 0, z: runs ? z / length : 0 }]);
+      const pack = r.living.enemies.list(), left = new Set(pack.map(e => `${e}/${r.serial(e)}`));
+      // Nobody dies here, so whoever is gone has slipped away.
+      for (const [key, far] of seen) if (!left.has(key)) { seen.delete(key); if (far < 12) vanished++; }
+      for (const e of pack) seen.set(`${e}/${r.serial(e)}`, at.copy(r.Position.at(e)).distanceTo(here));
+      most = Math.max(most, pack.filter(e => r.Attacking.has(e)).length);
+      if (i < 420 || pack.length < 4) continue;
+      const bearings = pack.map(e => Math.atan2(r.Position.z[e] - here.z, r.Position.x[e] - here.x)).sort((a, b) => a - b);
+      const gaps = bearings.map((b, k) => k ? b - bearings[k - 1] : b - bearings.at(-1) + 2 * Math.PI);
+      ticks++; covered += 360 - Math.max(...gaps) * 180 / Math.PI;
+    }
+  }
+  assert.ok(ticks > 600, `only ${ticks} ticks with a pack`);
+  assert.ok(covered / ticks > 120, `they cover ${covered / ticks} degrees`);
+  assert.equal(vanished, 0);
+  assert.ok(most <= 2, `${most} attack at once`);
+});
+
 test("every howl is loud, clean and different", () => {
   const takes = Array.from({ length: howlTakes }, (_, i) => howlSamples(i));
   for (const samples of takes) {
