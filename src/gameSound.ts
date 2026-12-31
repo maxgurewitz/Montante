@@ -3,6 +3,8 @@ import houndClips from "./hound-voice.json";
 import houndStepsURL from "./hound-steps.mp3?url";
 import houndSteps from "./hound-steps.json";
 import { bestiary, crocForm, enemyWindupScale, greatbow, kin, monkeyForm } from "./bestiary";
+import { howlSound, howlTakes } from "./creatureCalls";
+import type { ActKind } from "./rules/schema";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
@@ -897,6 +899,36 @@ export class GameSound {
     const warns = call === "Warning";
     this.mouthCall(actor,head,"lionHead",call,warns ? .92 : 1.05,0,warns ? .56 : .52);
     if (!warns) this.vocal(actor,"crocodile","Attack",actor,head,.9,.62);
+  }
+  // What the wolf and the hyena have to say between their attacks. The hyena
+  // laughs in its own voice, and the howl is made in creatureCalls.ts.
+  temper(actor:Point, head:Object3D, act:ActKind) {
+    const say=(species:"wolf"|"hyena",call:"Stalk"|"Attack",level:number,rate:number,after=0)=>{
+      if (this.context && this.active && !this.muted) this.play("threat",this.calls.pick(actor,species,call),actor,level,rate,0,{follow:head,creature:true,after});
+    };
+    if (act==="howl") this.howl(actor,head);
+    else if (act==="glare") say("wolf","Attack",.62,.74,.08);
+    else if (act==="feint") say("wolf","Stalk",.60,1.05);
+    // Two breaths of it, the second higher.
+    else if (act==="cackle") { say("hyena","Stalk",.72,1.16,.12); say("hyena","Stalk",.60,1.30,.62); }
+    else if (act==="shy") say("hyena","Attack",.46,1.32);
+    else if (act==="bolt") say("hyena","Attack",.60,1.44);
+    else if (act==="cringe") say("hyena","Stalk",.40,1.42,.15);
+  }
+  private howls:AudioBuffer[]=[];
+  private howl(actor:Point, head:Object3D) {
+    this.stopMouthCall(actor);
+    const ctx=this.context;
+    if (!ctx || !this.active || this.muted || ctx.state!=="running") return;
+    const take=Math.floor(Math.random()*howlTakes), buffer=this.howls[take]??=howlSound(ctx,take);
+    const source=this.mixer?.play("threat",buffer,0,buffer.duration,actor,.95,.97+.06*Math.random(),0,{follow:head,creature:true,after:.34});
+    if (!source) return;
+    const meter=ctx.createAnalyser();
+    meter.fftSize=this.callSamples.length;
+    source.connect(meter);
+    // A blow cuts it off, like any other cry.
+    this.mouthVoices.set(actor,{source,meter});
+    source.addEventListener("ended",()=>{ if(this.mouthVoices.get(actor)?.source===source)this.mouthVoices.delete(actor); },{once:true});
   }
   private mouthCall(actor:Point, mouth:Object3D, species:Voice, call:MouthCall, level:number, elapsed=0, rate=1) {
     this.stopMouthCall(actor);

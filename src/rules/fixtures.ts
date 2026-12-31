@@ -23,6 +23,8 @@ export interface Fixture {
   picks?: true;
   // The pistol is handled in the way that is being tried out.
   handling?: true;
+  // The enemies have a temper of their own. Without a choice it is wolves and hyenas.
+  wits?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
   // With the new plants, stones and small animals, which can be taken away again.
@@ -54,6 +56,7 @@ export const fixtures = [
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: heirOf(monkeyForm) },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
+  { id: "tempers", label: "Enemy personalities · wolf and hyena", wave: 3, picks: true, wits: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];

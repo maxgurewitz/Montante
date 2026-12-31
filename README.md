@@ -234,6 +234,8 @@ Choose **Dog collar combat** to have the keeper offer you the collar. Take it, a
 
 Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take successive hits to hear the battle cries and see steam rise as your rage builds. Evade further hits until the rage fades. For now the armbands come only with this fixture. [Open the combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=berserker-armbands).
 
+Choose **Enemy personalities · wolf and hyena** to see what enemies do between their attacks. The wolf stalks you, feints a pounce, howls to drive the pack on and glares at whoever killed one of them. The hyena runs in and out behind your back, laughs, shies away when you come at it, bolts when another falls and creeps back to smell the dead. Every kind that is picked there strikes sooner when a cut misses, when you land from a leap, turn your back or stand about. **New behaviour** switches all of it off, to compare. The rules are in `src/rules/temper.ts` and the poses in `src/moodPose.ts`. [Open the personalities fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=tempers&count=5).
+
 The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
