@@ -113,6 +113,8 @@ export interface BeastMoment extends BeastMemory {
   recoil?: Recoil;
   // How far a ram runs with its horns down, and whether it has missed so far.
   butt?: Butt;
+  // How large its head is, next to how it was made.
+  headSize?: number;
 }
 // With opposite feet half a stride apart, each integer is a new plant.
 export const stepCount = ({ stride, e }: BeastMemory, rhythm: number) => Math.floor(2 * stride.step[e] + rhythm / Math.PI);
@@ -121,6 +123,11 @@ export const stepCount = ({ stride, e }: BeastMemory, rhythm: number) => Math.fl
 const weighs = (look: number) => look === ramFolk || look === wolfFolk || look === hyenaFolk;
 const inPlace: Butt = { distance: 0, missed: false };
 export function poseBeast(rig: BeastRig, m: BeastMoment) {
+  strikePose(rig, m);
+  // It grows out of the neck, with all that hangs from it.
+  if (m.headSize) rig.head.scale.multiplyScalar(m.headSize);
+}
+function strikePose(rig: BeastRig, m: BeastMoment) {
   const { stride, e, time, throwPhase: throwing } = m, { bow, handStone } = rig;
   m.last = stride.posedAt[e];
   stride.posedAt[e] = time;

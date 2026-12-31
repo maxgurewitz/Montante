@@ -126,6 +126,8 @@ The rest of the loading screen builds the shaders and draws everything once. `sr
 
 ### Writing fairy dialogue
 
+The fairy lives in the world of the game and never speaks of anything outside it. If a line drops, she has lost contact with your companion. She knows no connection, server, player, page or wave. Only her lessons about the controls name a key or a stick.
+
 Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line("…")` and pass it to the fairy. The dev server and both production builds automatically bake the text into a compact MP3 bank. Repeated words keep their invented syllables, while punctuation and delivery shape pauses, stress, and pitch. Item descriptions and control-specific tutorial lines use the same workflow.
 
 She says everything the player needs to know during a fight. Never put a message on the screen in any other way. For something that stays true for a while, such as a partner on the ground, add a line to `reminders` and have `Guide.company` return it while it holds. She says it at once, ahead of any lesson, and again about every twelve seconds until it is over.
@@ -229,6 +231,8 @@ Choose **Gale gloves combat** to start on wave three wearing the gloves. Whirlwi
 Choose **Dog collar combat** to have the keeper offer you the collar. Take it, and Mostaza, a black dachshund, trots in and sits down to have it put on. In a shared run the second fighter's dog is a blond one. He stays with you for wave three and beyond. In the normal game the keeper may offer the collar on any visit. He goes for those who strike from afar first, then for whoever is already hurt, then for the closest. He bites a nearby enemy for one hit, then rests for five seconds. Nothing can hurt him, and his kills count as yours. He has moods as well, and his tail shows them: stiff at a threat, wild after a bite, a won wave or under your hand, and mostly still when nothing is going on. He growls at a threat, whines when you are hurt, howls when you fall, dances when the wave is cleared, drinks from a pond, splashes through it and shakes himself dry afterwards, begs at the keeper's cloth, and yawns, sniffs, scratches or lies down when left in peace. Stand still beside him while no enemy is on screen, and you go down to pet him: strokes, pats, a scratch on the head, behind an ear, down the neck or under the chin. [Open the Dog collar combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=dog-collar).
 
 Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take successive hits to hear the battle cries and see steam rise as your rage builds. Evade further hits until the rage fades. For now the armbands come only with this fixture. [Open the combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=berserker-armbands).
+
+Choose **Bigger heads on the enemies** to see how well the faces of the ram, wolf, macaque and hyena can be read from the usual height. **Heads** goes from the size they have now to twice that, or to the size that is suggested for each kind, and **Hold still** makes them stand and wait. The others keep the heads they have. The suggested sizes are in `src/bestiary.ts`. [Open the heads fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=heads).
 
 The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
 

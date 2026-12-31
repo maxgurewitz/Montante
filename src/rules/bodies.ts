@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { advanceMelee, bestiary, crocForm, fightsAs, jackalForm, kin, type JackalMove, oddity, ramForm, strikeBeat } from "../bestiary";
+import { advanceMelee, bestiary, crocForm, fightsAs, headSizeOf, jackalForm, kin, type JackalMove, oddity, ramForm, strikeBeat } from "../bestiary";
 import { type BeastMoment, BeastRig, forgetPose, headCenter, meleePoints, poseBeast, type Recoil } from "../beastPose";
 import { mainBlast } from "../cinderBombs";
 import { heavyAttacks } from "../heavyAttack";
@@ -11,7 +11,7 @@ import type { Entity } from "./ecs";
 import { everyFighter } from "./fighter";
 import { heading, turnTo } from "./footing";
 import { posed } from "./posing";
-import { Archer, Attacking, Backhand, Beast, Bomb, Bow, enemies, Enemy, Facing, flying, living, Melee, Position, Reeling, Spit,
+import { Archer, arena, Attacking, Backhand, Beast, Bomb, Bow, enemies, Enemy, Facing, flying, living, Melee, Position, Reeling, Spit, Study,
   Stomp, Throw, Wounded } from "./schema";
 import { now, pass, step } from "./time";
 
@@ -70,6 +70,7 @@ export function momentOf(e: Entity): BeastMoment {
   moment.aim = Bow.has(e) ? Bow.aim.at(e) : undefined;
   moment.recoil = recoilOf(e);
   moment.butt = Melee.has(e) && kindOf(e) === ramForm ? { distance: Attacking.distance[e], missed: !Attacking.hit[e] } : undefined;
+  moment.headSize = headSizeOf(Enemy.form[e], Study.heads[arena]);
   return moment;
 }
 

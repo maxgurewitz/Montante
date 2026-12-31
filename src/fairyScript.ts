@@ -1,4 +1,8 @@
 // Captions and the build-time voice baker consume these same lines.
+// She lives in this world and knows no other. Whatever happens to a browser, a
+// line or a server, she says what it looks like from where she is: she loses
+// contact with somebody, and never a connection. Only a lesson about the
+// controls may name a key or a stick.
 export type FairyText = string & { readonly __fairyText: unique symbol };
 type Delivery = "explain" | "invite" | "alert" | "relief" | "hushed";
 export const fairyScript = new Map<FairyText, Delivery>();
@@ -26,7 +30,7 @@ export const fairyWords = {
   victory: line("The Chimera is slain!", "relief"),
   packLesson: line("Hear them? The packs come one after another. Each time a whole pack falls, I’ll come heal you."),
   revived: line("Up you get! Stay close to each other.", "relief"),
-  partnerLeft: line("They’ve left us. They can come back when the next wave begins."),
+  partnerLeft: line("They’ve left us. They can find us again when the next pack comes."),
   moveLesson: line("More are coming! Keep moving as you swing. Circle past their claws!"),
 };
 
@@ -45,11 +49,11 @@ export const reminders = {
   wakingThem: line("Stay close. They’re waking.", "hushed"),
   down: line("Hold on! If they reach you, I can wake you.", "alert"),
   wakingYou: line("Hold on… you’re waking.", "hushed"),
-  offline: line("We’ve lost the connection! I’m calling out to them.", "alert"),
+  offline: line("I’ve lost contact with your companion! I’m calling out to them.", "alert"),
   // Their line dropped, or they stepped out. She can't tell which.
   partnerAway: line("They’ve gone quiet. Let’s hold out until they’re back.", "alert"),
   standstill: line("We can’t go on without them. Let’s wait until they’re back."),
-  nextWave: line("The fight has already begun. You’ll join it with the next wave."),
+  nextWave: line("The fight has already begun. You’ll join it when the next pack comes."),
   partnerChoosing: line("They’re still choosing a gift."),
 };
 
