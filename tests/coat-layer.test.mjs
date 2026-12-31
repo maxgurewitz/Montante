@@ -47,3 +47,33 @@ test("the skin of every animal is solid, and its hair is drawn over it once all 
     figure.dispose();
   }
 });
+
+test("neither boss loses its coat: every skin says how much of its painted locks is drawn", async () => {
+  const { Chimera } = await r.load("/src/chimera.ts"), { Grizzly } = await r.load("/src/grizzly.ts"), { BeastHair } = await r.load("/src/beastHair.ts");
+  const locks = boss => {
+    const shares = [];
+    boss.root.traverse(({ material, geometry }) => {
+      const finish = geometry?.getAttribute?.("finish");
+      if (!finish || !material.defines || !(material.defines.REBUILT_CREATURE || material.defines.GRIZZLY_COAT)) return;
+      assert.ok(material.uniforms.paintedLocks, "without a number the shader reads none at all");
+      if (finishes({ geometry }).includes(-1)) shares.push(material.uniforms.paintedLocks.value);
+    });
+    return shares;
+  };
+  const chimera = locks(new Chimera());
+  assert.ok(chimera.length && chimera.every(share => share === 1));
+  // The bear wears real hair in place of them, wherever they grew.
+  const bear = new Grizzly();
+  assert.ok(locks(bear).every(share => share === 0));
+  let hairs = 0;
+  for (const { node } of bear.bones) {
+    const skin = node.children[0], hair = BeastHair.of(skin);
+    assert.equal(!!hair, finishes(skin).includes(-1), node.name);
+    if (!hair) continue;
+    hairs += hair.geometry.userData.hairs;
+    assert.ok(hair.material.uniforms.cutCenters.value.every(({ w }) => w === 0), "nor does it start out wounded");
+    if (skin.material.uniforms.fatSag) assert.equal(hair.material.uniforms.fatSag, skin.material.uniforms.fatSag, "it rides on the fat");
+  }
+  assert.ok(hairs > 40000 && hairs < 120000, `${hairs} hairs`);
+  bear.dispose();
+});

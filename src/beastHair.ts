@@ -3,6 +3,7 @@ import { isFolk, jackalForm, monkeyForm } from "./bestiary";
 import { cloudShader, cloudUniforms } from "./cloudLight";
 import { folkCoats } from "./folkCoats";
 import { dayNight, daylightShader } from "./dayNight";
+import { woundCapacity } from "./enemyWounds";
 
 // A coat of real hairs for the furred animals, over the painted locks of their
 // skin. As on the Mistaken Cyclops each hair is a ribbon that turns to face the
@@ -186,7 +187,7 @@ const coats: Partial<Record<number, Coat>> = {
 };
 export const hasHair = (form: number) => form in coats;
 
-interface Hair { follow: number; root: T.Vector3; lie: T.Vector3; out: T.Vector3; grown: Growth; long: number; lift: number; seed: number; dye: T.Color; tuft: T.Vector3 }
+export interface Hair { follow: number; root: T.Vector3; lie: T.Vector3; out: T.Vector3; grown: Growth; long: number; lift: number; seed: number; dye: T.Color; tuft: T.Vector3 }
 const shapes = new Map<string, T.InstancedBufferGeometry | undefined>();
 // The hairs of one part, the same for every animal of a kind. They grow from
 // the splats of its skin.
@@ -221,6 +222,11 @@ function shape(part: PartOf, skin: T.BufferGeometry) {
     hairs.push({ follow: bind?.getX(i) ?? 0, root: p.clone().addScaledVector(n, -.004), lie: lie.normalize().clone(), out: n.clone(), grown, long: grown.long * (.5 + .65 * chance() + .45 * chance() ** 4), lift: grown.lift * (.6 + .8 * chance()),
       seed: chance(), dye: dye.setHex(dyes[Math.floor(shade * dyes.length)]).clone(), tuft: new T.Vector3() });
   }
+  const geometry = geometryOf(hairs, !!bind, chance);
+  shapes.set(part.key, geometry);
+  return geometry;
+}
+export function geometryOf(hairs: Hair[], follows: boolean, chance: () => number) {
   // The tips of neighbours come together around a few of them.
   // Whoever is near enough stands in the same cell or the next.
   const cell = .11, cells = new Map<number, Hair[]>(), cellAt = ({ root: { x, y, z } }: Hair, i = 0, j = 0, k = 0) => ((Math.floor(x / cell) + i + 64) * 128 + Math.floor(y / cell) + j + 64) * 128 + Math.floor(z / cell) + k + 64;
@@ -244,12 +250,11 @@ function shape(part: PartOf, skin: T.BufferGeometry) {
     add("root", 4, h => [...h.root.toArray(), h.long]);
     add("lie", 4, h => [...h.lie.toArray(), h.seed]);
     add("outward", 4, h => [...h.out.toArray(), h.grown.wide ?? 1]);
-    if (bind) add("follow", 1, h => [h.follow]);
+    if (follows) add("follow", 1, h => [h.follow]);
     add("tuft", 4, h => [...h.tuft.toArray(), h.lift]);
     add("dye", 4, h => [...h.dye.toArray(), h.grown.droop]);
     geometry.instanceCount = geometry.userData.hairs = hairs.length;
   }
-  shapes.set(part.key, geometry);
   return geometry;
 }
 
@@ -274,18 +279,66 @@ uniform vec3 limp, stiff;  // how far two springs have swung, in the frame of th
 uniform vec3 hairDown;
 uniform vec4 cutPlane;     // what a cut has left of the part
 uniform float viewportHeight, decay, thicker, breeze;
+#ifdef LIVING_FAT
+// The skin of the bear, as in splats.ts.
+uniform vec3 coatOffset,fatSag[LIVING_FAT],fatFlow[LIVING_FAT];
+uniform vec4 fatPads[LIVING_FAT];
+uniform int fatCount;
+#endif
+#ifdef BENDING_BACK
+uniform vec4 backJoint[2],backShift[2];
+uniform vec3 backTurn[2];
+#endif
+#ifdef WOUNDS
+uniform vec4 cutCenters[WOUNDS],cutAxes[WOUNDS],cutWidths[WOUNDS];
+#endif
+vec3 spun(vec4 q,vec3 v) { return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
 varying vec4 strand;
 varying float across;
 void main() {
   if(dot(vec4(root.xyz,1.),cutPlane)<0.) { gl_Position=vec4(2.,2.,2.,1.); return; }
   float t=position.y, seed=lie.w, long_=root.w;
-  vec3 off=normalize(followed(outward.xyz)), lies=normalize(followed(lie.xyz));
+  vec3 off=normalize(followed(outward.xyz)), lies=normalize(followed(lie.xyz)), foot=followed(root.xyz), gather=tuft.xyz;
+  float bloody=0.;
+  #ifdef WOUNDS
+    for(int i=0;i<WOUNDS;i++){
+      if(cutCenters[i].w<=0.)continue;
+      vec3 gone=root.xyz-cutCenters[i].xyz;
+      float u=dot(gone,cutAxes[i].xyz)/cutAxes[i].w, v=dot(gone,cutWidths[i].xyz)/cutWidths[i].w, wide=1.-u*u;
+      if(wide<=0. || abs(dot(gone,cross(cutAxes[i].xyz,cutWidths[i].xyz)))>max(1.9*cutCenters[i].w,1.6*cutWidths[i].w))continue;
+      if(abs(v)<1.15*wide){gl_Position=vec4(2.,2.,2.,1.);return;}
+      bloody=max(bloody,smoothstep(3.4,1.2,abs(v)+1.2*seed)*smoothstep(0.,.3,wide));
+    }
+  #endif
+  #ifdef LIVING_FAT
+    for(int i=0;i<LIVING_FAT;i++){
+      if(i>=fatCount)break;
+      vec3 offPad=root.xyz+coatOffset-fatPads[i].xyz;
+      float d2=dot(offPad,offPad), near=1.-d2*fatPads[i].w;
+      if(near<=0.)continue;
+      float late=4.2*sqrt(d2);
+      foot+=near*near*(cos(late)*fatSag[i]-sin(late)*fatFlow[i]);
+    }
+  #endif
+  #ifdef BENDING_BACK
+    for(int i=0;i<2;i++){
+      if(backJoint[i].w<=0.)continue;
+      float share=smoothstep(-1.,1.,(backJoint[i].z-root.z)/backJoint[i].w)-backShift[i].w, angle=length(backTurn[i])*share;
+      vec4 turned=vec4(backTurn[i]/max(1e-5,length(backTurn[i]))*sin(.5*angle),cos(.5*angle));
+      foot=backJoint[i].xyz+spun(turned,foot-backJoint[i].xyz)+backShift[i].xyz*share;
+      off=spun(turned,off); lies=spun(turned,lies); gather=spun(turned,gather);
+    }
+  #endif
   // It leaves the skin at a slant, and bends towards where it lies, its own
   // weight and the pull of the springs. A short hair is a stiff one.
   float slack=smoothstep(.02,.20,long_);
   vec3 sway=mix(stiff,limp,fract(seed*7.31))*(3.+13.*slack);
   // However hard it is thrown about, it is never blown straight off the skin.
   sway*=min(1.,1.15/max(length(sway),.001));
+  #ifdef LIVING_FAT
+    // So heavy a coat parts and streams, but does not stand on end.
+    sway-=off*.75*max(0.,dot(sway,off));
+  #endif
   vec3 stir=vec3(sin(breeze*1.7+root.y*5.+seed),0.,cos(breeze*1.3+root.x*6.+seed*2.))*.10*slack;
   vec3 base=normalize(lies+tuft.w*off);
   vec3 tip=normalize(lies+.30*tuft.w*off+dye.w*hairDown+sway+stir);
@@ -293,8 +346,8 @@ void main() {
   tip=normalize(tip-off*min(0.,dot(tip,off)-.10));
   vec3 side=normalize(cross(base,off)+vec3(1e-4));
   float curl=(fract(seed*17.3)-.5)*.30;
-  vec3 point=followed(root.xyz)+long_*t*mix(base,tip,.5*t)+side*long_*curl*.24*(sin(t*4.2+seed*40.)-sin(seed*40.))+tuft.xyz*t*t;
-  vec3 bent=mix(base,tip,t)+side*curl*cos(t*4.2+seed*40.)+tuft.xyz*(2.*t/long_);
+  vec3 point=foot+long_*t*mix(base,tip,.5*t)+side*long_*curl*.24*(sin(t*4.2+seed*40.)-sin(seed*40.))+gather*t*t;
+  vec3 bent=mix(base,tip,t)+side*curl*cos(t*4.2+seed*40.)+gather*(2.*t/long_);
   vec4 worldAt=modelMatrix*vec4(point,1.);
   vec4 mvPosition=viewMatrix*worldAt;
   vec3 tangent=normalize(mat3(modelMatrix)*bent), axis=mat3(viewMatrix)*tangent, ray=normalize(mvPosition.xyz);
@@ -317,6 +370,7 @@ void main() {
   float gloss=pow(sqrt(max(0.,1.-d1*d1)),70.), glow=pow(sqrt(max(0.,1.-d2*d2)),18.);
   // The roots are in the shade of the coat, and the tips have bleached.
   vec3 tint=dye.rgb*mix(.42,1.12,smoothstep(0.,.75,t))*(.8+.4*fract(seed*3.7));
+  tint=mix(tint,vec3(.055,.003,.002),.85*bloody);
   vec3 color=tint*(1.05*fill+.62*sun*daylight.direct)+(tint*glow*.40+vec3(.014,.013,.012)*gloss)*sun*daylight.direct;
   // Only the hairs along its outline glow with the sun behind them.
   color+=tint*vec3(1.35,1.,.72)*daylight.direct*cloud*.55*pow(max(0.,dot(-eye,daylight.direction)),4.)*smoothstep(.45,.05,dot(normal,eye));
@@ -335,6 +389,7 @@ void main() {
   #include <fog_fragment>
 }`;
 
+const unhurt = Array.from({ length: woundCapacity }, () => new T.Vector4(0, 0, 0, 0));
 const viewport = new T.Vector4(), at = new T.Vector3(), eye = new T.Vector3(), scale = new T.Vector3(), pull = new T.Vector3();
 // Two weights on springs, a limp one and a stiff one, that follow the same
 // place. They are as damped as the fur of the others.
@@ -347,7 +402,7 @@ class Sway {
   private readonly last = new T.Vector3();
   private readonly turn = new T.Quaternion();
   private clock = NaN;
-  constructor(private readonly probe: T.Vector3) {}
+  constructor(private readonly probe: T.Vector3, private readonly size: number) {}
   update(time: number, matrix: T.Matrix4) {
     const { anchor, last, turn } = this, dt = time - this.clock;
     this.clock = time;
@@ -355,7 +410,7 @@ class Sway {
     turn.invert();
     this.down.set(0, -1, 0).applyQuaternion(turn);
     anchor.copy(this.probe).applyMatrix4(matrix);
-    const fresh = !(dt >= 0 && dt <= .12) || last.distanceToSquared(anchor) > 2, steps = Math.ceil(dt * 90), h = dt / steps;
+    const fresh = !(dt >= 0 && dt <= .12) || last.distanceToSquared(anchor) > 2 * this.size, steps = Math.ceil(dt * 90), h = dt / steps;
     this.weights.forEach(({ pace, tip, speed }, k) => {
       if (fresh) { tip.copy(anchor); speed.set(0, 0, 0); }
       else for (let i = 1; i <= steps; i++) {
@@ -363,11 +418,15 @@ class Sway {
         speed.multiplyScalar(exp(-1.48 * pace * h)).addScaledVector(pull, pace * pace * h);
         tip.addScaledVector(speed, h);
       }
-      this.lags[k].subVectors(tip, anchor).applyQuaternion(turn).clampLength(0, .32);
+      this.lags[k].subVectors(tip, anchor).applyQuaternion(turn).divideScalar(this.size).clampLength(0, .32);
     });
     last.copy(anchor);
   }
 }
+// What an animal with a skin of its own brings along: how much bigger it is than
+// the others, and what moves its skin.
+// From how much further off all of its hair is drawn.
+interface Wearer { size: number; near: number; uniforms: Record<string, T.IUniform>; defines: Record<string, number> }
 // The hair on one part of one animal, or on one half of it.
 export class BeastHair extends T.Mesh<T.InstancedBufferGeometry, T.ShaderMaterial> {
   private readonly sway: Sway;
@@ -380,23 +439,26 @@ export class BeastHair extends T.Mesh<T.InstancedBufferGeometry, T.ShaderMateria
     if (part.kind === "head") probe.set(0, .25, .12);
     return new BeastHair(geometry, probe).growOn(surface);
   }
+  static wearing(surface: T.Object3D, geometry: T.InstancedBufferGeometry, probe: T.Vector3, wearer: Wearer) { return new BeastHair(geometry, probe, wearer).growOn(surface); }
   static of(surface: T.Object3D) { return surface.children.find(child => child instanceof BeastHair) as BeastHair | undefined; }
 
-  private constructor(geometry: T.InstancedBufferGeometry, private readonly probe: T.Vector3) {
+  private constructor(geometry: T.InstancedBufferGeometry, private readonly probe: T.Vector3, private readonly wearer?: Wearer) {
     super(geometry, new T.ShaderMaterial({
       uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), daylight: dayNight.uniform, ...cloudUniforms, viewportHeight: { value: 1 }, thicker: { value: 1 }, breeze: { value: 0 }, decay: { value: 0 },
-        limp: { value: undefined }, stiff: { value: undefined }, hairDown: { value: undefined }, cutPlane: { value: new T.Vector4(0, 0, 0, 1) } },
+        limp: { value: undefined }, stiff: { value: undefined }, hairDown: { value: undefined }, cutPlane: { value: new T.Vector4(0, 0, 0, 1) },
+        ...(wearer && Object.fromEntries(["cutCenters", "cutAxes", "cutWidths"].map(name => [name, { value: unhurt }]))), ...wearer?.uniforms },
+      defines: { ...wearer?.defines },
       vertexShader, fragmentShader, transparent: true, depthWrite: false, fog: true, side: T.DoubleSide, forceSinglePass: true,
     }));
     this.name = "hair";
     this.frustumCulled = false;
     this.renderOrder = 1;
-    const { uniforms } = this.material, sway = this.sway = new Sway(probe);
+    const { uniforms } = this.material, sway = this.sway = new Sway(probe, wearer?.size ?? 1), full = fullHair * (wearer?.near ?? 1);
     [uniforms.limp.value, uniforms.stiff.value] = sway.lags;
     uniforms.hairDown.value = sway.down;
     this.onBeforeRender = (renderer, _scene, camera) => {
       uniforms.viewportHeight.value = renderer.getCurrentViewport(viewport).w;
-      const away = at.setFromMatrixPosition(this.matrixWorld).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)), kept = min(1, max(.07, (fullHair / away) ** 1.6));
+      const away = at.setFromMatrixPosition(this.matrixWorld).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)), kept = min(1, max(.07, (full / away) ** 1.6));
       geometry.instanceCount = Math.ceil(geometry.userData.hairs * kept);
       // Fewer hairs cover as much of the animal, up to a point.
       uniforms.thicker.value = 1 / sqrt(kept) ** 1.5;
@@ -413,7 +475,8 @@ export class BeastHair extends T.Mesh<T.InstancedBufferGeometry, T.ShaderMateria
   }
   // The same hair on what a cut has left. What grew on the other side is gone.
   half(surface: T.Object3D, plane: T.Vector4) {
-    const half = new BeastHair(this.geometry, this.probe).growOn(surface);
+    const half = new BeastHair(this.geometry, this.probe, this.wearer).growOn(surface);
+    for (const name of ["cutCenters", "cutAxes", "cutWidths"]) if (this.wearer) half.material.uniforms[name] = this.material.uniforms[name];
     half.material.uniforms.cutPlane.value.copy(plane);
     return half;
   }

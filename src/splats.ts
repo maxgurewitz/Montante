@@ -1612,9 +1612,10 @@ void main() {
       vec3 localN=nz+2.*cross(splatRotation.xyz,cross(splatRotation.xyz,nz)+splatRotation.w*nz);
       vec3 hide;
       if(roughness>.90){
-        hide=grizzlyHide(vec2(0.,0.),surface,localN,1.55);
-        hide=mix(hide,grizzlyHide(vec2(2.,0.),surface,localN,1.9),.42);
-      }else if(roughness>.80)hide=grizzlyHide(vec2(2.,0.),surface,localN,2.2);
+        // Under the long hair is only dark wool. A picture of fur would show
+        // through between the hairs, flat as it is.
+        hide=vec3(.062,.039,.026)*(.55+.9*paintField(surface*vec3(46.,46.,30.)));
+      }else if(roughness>.80)hide=.55*grizzlyHide(vec2(2.,0.),surface,localN,2.2);
       else if(roughness>.70)hide=grizzlyHide(vec2(0.,1.),surface,localN,2.4);
       else if(roughness>.60)hide=grizzlyHide(vec2(1.,0.),surface,localN,1.7);
       else if(roughness>.50)hide=grizzlyHide(vec2(2.,1.),surface,localN,2.4);
@@ -1624,7 +1625,8 @@ void main() {
       // The sky catches the nap along the edge of every limb, and so sets the
       // brown of the coat off from the brown of the ground.
       float edge=1.-abs(dot(normalWorld,viewDirection));
-      lit+=(.055+.9*hidePigment)*daylight.ambient*edge*edge*edge*(.35+.65*smoothstep(-.4,.7,normalWorld.y));
+      // Where hair grows, the hair does that.
+      lit+=(roughness>.80 ? .12 : 1.)*(.055+.9*hidePigment)*daylight.ambient*edge*edge*edge*(.35+.65*smoothstep(-.4,.7,normalWorld.y));
       if(roughness<.70)lit+=daylight.direct*.05*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),18.);
     }
   }
@@ -2827,7 +2829,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
       ...cloudUniforms,
       companion:fairyLight,
       // Everything with this shader has to say so, or it takes the last one's.
-      ...(beast ? { ...beastTextures(), coatPass: { value: 0 } } : {}),
+      ...(beast ? { ...beastTextures(), coatPass: { value: 0 }, paintedLocks: { value: 1 } } : {}),
       ...(geometry.hasAttribute("plateBend") && {steelFinish:plateFinishSampler()}),
       killFrame: killFlash.frame, killPulse: unaccented,
       brazierCenters: { value: brazierCenters },

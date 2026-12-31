@@ -23,7 +23,7 @@ import { FighterInjuries } from "./fighterInjuries";
 import { FurSpring } from "./fur";
 import { bowModel } from "./greatbow";
 import { bladeLength } from "./greatsword";
-import { addCoatLayer, wearCoat } from "./coatLayer";
+import { wearCoat } from "./coatLayer";
 import { HairDynamics } from "./hair";
 import { RoarMouth } from "./heatHaze";
 import { buildSwordPoint } from "./heroSurface";
@@ -586,8 +586,7 @@ export class DeathFX {
           mat.uniforms.killPulse.value = pulse.value;
           this.skins.push(mat);
           const half = new THREE.Mesh(mesh.geometry, mat);
-          if (mat.defines.GRIZZLY_COAT) this.coats.push(addCoatLayer(half).material as THREE.Material);
-          else if (mat.defines.BEAST_SURFACE) wearCoat(half);
+          if (mat.defines.BEAST_SURFACE) wearCoat(half);
           const eyes = wearLoose(half);
           if (eyes) this.coats.push(eyes);
           const hair = BeastHair.of(mesh);

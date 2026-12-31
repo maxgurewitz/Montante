@@ -3,33 +3,11 @@ import { InstancedBufferAttribute, InstancedBufferGeometry, LOD, Mesh, ShaderMat
 // Long hair drawn on its own, over skin that is already there. In one pass a
 // thin, half-clear hair would hide the skin of the next limb behind it, and the
 // ground would show through the animal. Here the skin comes first, solid, and
-// then the hair blends over it and hides nothing.
+// then the hair is drawn over it.
 //
-// Both draw the same splats with the same program. `coatPass` says which of
-// them to leave out: 1 is the skin, 2 the hair, and 0 leaves out none.
-export function addCoatLayer(skin: Mesh): Mesh {
-  const source = skin.material as ShaderMaterial, material = new ShaderMaterial({
-    vertexShader: source.vertexShader, fragmentShader: source.fragmentShader, fog: source.fog, transparent: true, depthWrite: false,
-  });
-  const hair = new Mesh(skin.geometry, material);
-  hair.name = "coat";
-  hair.frustumCulled = skin.frustumCulled;
-  hair.renderOrder = 1;
-  matchCoat(skin, hair);
-  skin.add(hair);
-  return hair;
-}
-// The hair takes whatever happened to the skin, such as its wounds.
-export function matchCoat(skin: Mesh, hair: Mesh) {
-  const source = skin.material as ShaderMaterial, material = hair.material as ShaderMaterial;
-  source.uniforms.coatPass = { value: 1 };
-  if (JSON.stringify(material.defines) !== JSON.stringify(source.defines)) material.needsUpdate = true;
-  material.defines = { ...source.defines };
-  material.uniforms = { ...source.uniforms, coatPass: { value: 2 } };
-}
-
-// The same for the many smaller animals. Here the hair keeps the material of
-// the skin, whichever that is by now, and only its own draw is another pass.
+// Both draw the same splats with the same material, and only the draw of the
+// hair is another pass. `coatPass` says which of them to leave out: 1 is the
+// skin, 2 the hair, and 0 leaves out none.
 // So wounds and cuts need no care, and there is no shader more to load. A lock
 // does hide the locks behind it, or they would run together. By then all skin
 // is there, so it can't hide any of that.

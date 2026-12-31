@@ -1,14 +1,14 @@
 import * as T from "three";
+import type { BeastHair } from "./beastHair";
 import { ChimeraEyes } from "./chimeraEyes";
-import { addCoatLayer, matchCoat } from "./coatLayer";
 import type { ChimeraPart } from "./chimeraSkeleton";
 import type { CorpseStore } from "./corpseStore";
 import { EnemyWounds } from "./enemyWounds";
 import { DeathFX, type CorpseBone } from "./figures";
-import { FurSpring } from "./fur";
 import { GrizzlyBack } from "./grizzlyBack";
 import { GrizzlyDrool } from "./grizzlyDrool";
 import { GrizzlyFlesh, mostPads } from "./grizzlyFlesh";
+import { growHair, partHair } from "./grizzlyHair";
 import { grizzlyEye, headLayout } from "./grizzlyModel";
 import { bindSculpt } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
@@ -40,13 +40,11 @@ export class Grizzly {
   readonly parts: GrizzlyParts<T.Object3D>;
   private readonly eyes: ChimeraEyes;
   private readonly flesh: GrizzlyFlesh;
-  private readonly furSprings: readonly FurSpring[];
   private readonly mouth: RoarMouth;
   private readonly tongue: GrizzlyTongue;
   private readonly drool: GrizzlyDrool;
   private readonly back = new GrizzlyBack();
-  // The hair on each skin.
-  private readonly coats = new Map<T.Mesh, T.Mesh>();
+  private readonly hair: readonly BeastHair[];
   private clock = 0;
 
   constructor() {
@@ -96,8 +94,7 @@ export class Grizzly {
     const { defines, uniforms } = meshOf(jaw).material as T.ShaderMaterial;
     defines.GRIZZLY_TONGUE = 1;
     Object.assign(uniforms, { tongueReach: { value: this.tongue.reach }, tongueCurl: this.tongue.curl });
-    this.furSprings = [new FurSpring(head, v(0, .3, 0), 22, grizzlySize)];
-    for (const { node } of this.bones) this.coats.set(meshOf(node), addCoatLayer(meshOf(node)));
+    this.hair = nodes.flatMap(node => meshOf(node)?.isMesh ? growHair(node.name, meshOf(node), !!(meshOf(node).material as T.ShaderMaterial).defines.BENDING_BACK) ?? [] : []);
     this.drool = new GrizzlyDrool(meshOf(head), meshOf(jaw));
     this.root.add(this.drool.mesh);
   }
@@ -112,8 +109,8 @@ export class Grizzly {
   dress(dt: number, prey?: T.Vector3) {
     this.root.updateMatrixWorld(true);
     this.clock += dt;
-    for (const spring of this.furSprings) spring.update(this.clock);
     this.flesh.update(dt);
+    for (const hair of this.hair) hair.update(this.clock);
     this.tongue.update(dt);
     this.drool.update(dt);
     const jump = Math.floor(this.clock * 2.7);
@@ -144,7 +141,7 @@ export class Grizzly {
     this.flesh.push(at(cut.point), blow.travel.clone().multiplyScalar(1.4 + .5 * damage), 2.8);
     this.wounds.slash(mesh, { ...blow, point: at(cut.point), plane: cut.plane.clone().applyMatrix4(world),
       travel: cut.travel.clone().transformDirection(world) }, triangle(cut.a), triangle(cut.b), damage);
-    matchCoat(mesh, this.coats.get(mesh)!);
+    partHair(mesh);
   }
 
   // ---- After it has fallen
@@ -178,7 +175,7 @@ export class Grizzly {
     this.wounds.dispose();
     this.drool.dispose();
     for (const { node } of this.bones) (meshOf(node).material as T.Material).dispose();
-    for (const hair of this.coats.values()) (hair.material as T.Material).dispose();
+    for (const hair of this.hair) hair.dispose();
     this.root.removeFromParent();
   }
 }

@@ -24,7 +24,7 @@ export class GrizzlyBack {
       shifts.push(shift);
       skins.push({ turn, shift, from, before });
     }
-    while (places.length < 2) { places.push(new Vector4()); turns.push(new Vector3()); shifts.push(new Vector4()); }
+    while (places.length < 2) { places.push(new Vector4(0, 0, 0, 0)); turns.push(new Vector3()); shifts.push(new Vector4()); }
     return { backJoint: { value: places }, backTurn: { value: turns }, backShift: { value: shifts } };
   }
   update({ chest, neck }: GrizzlyParts<Object3D>) {
