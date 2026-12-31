@@ -90,21 +90,21 @@ const anguish = (y: number, front: number) => (x: number, py: number, z: number)
   .0036 * bump(py - y - .045, .032) * cos((py - .55 * max(0, .05 - abs(x))) * 260) - .0050 * bump(abs(x) - .011, .0045) * bump(py - y - .010, .022));
 
 // The one place where the person's own skin shows is around the eyes: a bare ring
-// of it, whole at the lids and lost in the hide at an uneven edge. From 0 to 1.
+// of it, plainest at the lids, that fades little by little into the hide. From 0 to 1.
 export function ringOf(form: number, x: number, y: number, z: number) {
   const { place: [cx, cy, cz], normal: [nx, ny, nz], radius: r } = folkOrbit[form], a = abs(x) - cx, b = y - cy, c = z - cz, n = Math.hypot(nx, ny, nz), deep = (a * nx + b * ny + c * nz) / n;
   if (deep < -1.3 * r || abs(a) > 4 * r || abs(b) > 4 * r) return 0;
   const away = Math.sqrt(max(0, a * a + b * b * 1.25 + c * c - deep * deep)) / r;
-  return (1 - step(away + .5 * (cloudy(x * 55, y * 55, z * 55 + form) - .5), 2.05, 2.5)) * step(deep / r, -1.3, -.8);
+  return (1 - step(away + .6 * (cloudy(x * 55, y * 55, z * 55 + form) - .5), 1.0, 2.9)) * step(deep / r, -1.3, -.8);
 }
 function humanSkin(out: Color, form: number, p: Vector3) {
   const ring = ringOf(form, p.x, p.y, p.z);
   if (!ring) return;
   const { place: [cx, cy], radius: r } = folkOrbit[form], down = (p.y - cy) / r, across = (abs(p.x) - cx) / r;
-  ink(out, 0xd2a27e, .97 * ring);
+  ink(out, 0xc4977a, .62 * ring);
   // Blood under it, a tired shadow below the eye, and red along the lids.
-  ink(out, 0xb98062, ring * .25 * step(cloudy(p.x * 40, p.y * 40, p.z * 40), .45, .8));
-  ink(out, 0x94605a, ring * .42 * bump(down + 1.35, .40) * bump(across, 1.3)); ink(out, 0xa04c40, ring * .34 * bump(Math.hypot(across, down * 1.5) - 1, .22));
+  ink(out, 0xb98062, ring * .18 * step(cloudy(p.x * 40, p.y * 40, p.z * 40), .45, .8));
+  ink(out, 0x94605a, ring * .32 * bump(down + 1.35, .40) * bump(across, 1.3)); ink(out, 0xa04c40, ring * .28 * bump(Math.hypot(across, down * 1.5) - 1, .22));
 }
 
 // ---- Heads
