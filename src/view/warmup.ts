@@ -86,11 +86,10 @@ export async function prepareShaders(stage: Stage, show: Show) {
   ponds?.rehearse(renderer, camera);
   resolve.rehearseWake(wake, camera);
   await pace.drawn();
-  // The lift adds a spotlight, which also changes the world materials' programs.
-  await lifts.rehearse(async part => {
+  await lifts.rehearse(async () => {
     await resolve.prepare(scene, scene, camera);
     await inspect();
-    await resolve.rehearse(scene, camera, done => loadingProgress(83 + 6 * (part + done)));
+    await resolve.rehearse(scene, camera, done => loadingProgress(83 + 12 * done));
   });
   // The previews die as they would in a run, so that the first blow finds the
   // code and the shadows of a falling body as warm as everything else.

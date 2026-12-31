@@ -31,7 +31,6 @@ const materials = (mesh: T.Mesh | T.Sprite | T.Points) => Array.isArray(mesh.mat
 export function haunt(stage: BossRewards) {
   const seen = new Set<T.Material>();
   stage.root.traverse(part => {
-    if (part instanceof T.Light) part.visible = false;
     if (!(part instanceof T.Mesh)) return;
     part.renderOrder += 3;
     for (const material of materials(part)) {

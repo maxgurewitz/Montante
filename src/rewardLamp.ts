@@ -29,11 +29,14 @@ vec4 lampAt(vec3 point) {
 
 export class RewardLamp {
   readonly root = new T.Group();
+  // Three builds every shader again for another number of lights, even one that
+  // uses none. So the light is not part of the lamp: whoever owns the scene adds
+  // it once and for all, and it waits there, dark, until the lamp is lit.
   readonly light = new T.SpotLight(warmGlass, 0, range, angle, penumbra, 2);
   private readonly lens = new T.MeshStandardMaterial({
     color: 0xb8a98a, emissive: 0xffe3b1, emissiveIntensity: 0, roughness: .30, metalness: .12,
   });
-  private readonly origin = new T.Vector3();
+  private readonly bulb = new T.Object3D();
 
   constructor(target: T.Vector3, readonly uniforms: ReturnType<typeof rewardLampUniforms>) {
     // Recess the back of the reflector in the fascia, below the soil cap.
@@ -49,18 +52,20 @@ export class RewardLamp {
     const rim = new T.Mesh(new T.TorusGeometry(.129,.013,6,32),brass);
     const glass = new T.Mesh(new T.SphereGeometry(.12,24,8,0,2*Math.PI,0,Math.PI/2), this.lens);
     glass.scale.y=.16; glass.rotation.x=Math.PI/2;
-    this.light.position.set(0,0,.022);
-    this.light.target.position.z=1;
-    this.root.add(housing,rim,glass,this.light,this.light.target);
+    this.bulb.position.set(0,0,.022);
+    this.root.add(housing,rim,glass,this.bulb);
   }
 
   setLit(on: boolean) {
     this.light.intensity=on ? intensity : 0;
     this.lens.emissiveIntensity=on ? 3.4 : 0;
     if (on) {
-      this.light.getWorldPosition(this.origin);
-      this.root.getWorldDirection(this.uniforms.lampAxis.value);
-      this.uniforms.lampSource.value.set(this.origin.x,this.origin.y,this.origin.z,intensity);
+      const {light,light:{position,target},uniforms:{lampAxis:{value:axis},lampSource}} = this;
+      this.bulb.getWorldPosition(position);
+      this.root.getWorldDirection(axis);
+      target.position.copy(position).add(axis);
+      for (const part of [light,target]) part.updateMatrixWorld();
+      lampSource.value.set(...position.toArray(),intensity);
     } else this.uniforms.lampSource.value.w=0;
   }
 }
