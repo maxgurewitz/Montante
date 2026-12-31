@@ -51,10 +51,13 @@ class Reader {
 // ---- An input
 const actKinds = ["strike", "aim", "leap", "whirl", "sustain", "press", "hold", "lift", "take", "begin", "away", "back", "join", "again"] as const satisfies
   readonly Act["k"][];
+// The room passes on only the presses that it knows. To it, being ready is a gift
+// that no keeper carries: like any gift, it still counts when it comes late.
+const readyGift = 255, notYetGift = 254;
 function writeActs(pen: Pen, acts: readonly Act[]) {
   pen.u8(acts.length);
   for (const act of acts) {
-    pen.u8(actKinds.indexOf(act.k));
+    pen.u8(actKinds.indexOf(act.k === "ready" ? "take" : act.k));
     switch (act.k) {
       // NaN stands for a press without a direction.
       case "strike": pen.f32(act.heading ?? NaN); break;
@@ -63,6 +66,7 @@ function writeActs(pen: Pen, acts: readonly Act[]) {
       case "hold": pen.f32(act.x).f32(act.y).f32(act.heading ?? NaN); break;
       case "lift": pen.u8(act.fired ? 1 : 0); break;
       case "take": pen.u8(giftIds.indexOf(act.gift)); break;
+      case "ready": pen.u8(act.on ? readyGift : notYetGift); break;
       case "away": pen.u8(act.leaving ? 1 : 0); break;
       case "again": pen.u32(act.seed); break;
     }
@@ -77,7 +81,10 @@ const readActs = (from: Reader): Act[] => from.list(from.u8(), (): Act => {
     case "whirl": return { k, way: from.f32() };
     case "hold": return { k, x: from.f32(), y: from.f32(), heading: some(from.f32()) };
     case "lift": return { k, fired: from.u8() === 1 };
-    case "take": return { k, gift: giftIds[from.u8()] };
+    case "take": {
+      const gift = from.u8();
+      return gift >= notYetGift ? { k: "ready", on: gift === readyGift } : { k, gift: giftIds[gift] };
+    }
     case "away": return { k, leaving: from.u8() === 1 };
     case "again": return { k, seed: from.i32() };
     case undefined: throw new RangeError("Unknown act");

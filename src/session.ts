@@ -170,6 +170,7 @@ export class SharedSession implements Session {
     return { seed: Run.seed[arena], progress: Run.played[arena], begun: Run.stage.of(arena) !== "waiting" };
   }
   // Undefined until there has been a game at all.
+  get stage() { return this.begun ? this.read(() => Run.stage.of(arena)) : undefined; }
   get holds() { return this.begun ? this.read(() => this.about) : undefined; }
   // Whose player has asked for another run, and who is still on the line.
   get table() { return this.read(() => ([0, 1] as const).map(fighterAt).map(f => ({ asks: AsksAgain.has(f), here: isAttending(f), away: Away.has(f) }))); }

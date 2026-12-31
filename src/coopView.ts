@@ -22,67 +22,149 @@ export class PartnerVitals {
   }
 }
 
-export type Place = { name: string; livery: Livery; note: string } | undefined;
+// One way on from where the player is. The main one is what most people came
+// for, and a link is for the few who need something else.
+export interface Way { id: string; label: string; small?: string; look?: "main" | "plain" | "link"; go(): void }
+// What stands below the clearing: a question or some news, and the ways on.
+export interface Sheet {
+  id: string;
+  title: string;
+  note?: string;
+  ways: readonly Way[];
+  // To tell somebody who can't open a link.
+  code?: string;
+  // The player types a code here, and this takes it.
+  enter?(code: string): void;
+  // Where a link has led the page. It could be to a stranger.
+  server?: string;
+}
+export const codeLength = 5;
 
-// How this player is looking for a partner. online is false until a room
-// server is known, and then the choices that need one stay out of sight.
-export type Search = { online: boolean; state: "idle" | "calling" | "inviting" | "finding" | "together"; code?: string; seconds?: number };
+// A swap that the player didn't ask for may come just as a finger is on its way
+// down. What was pressed then isn't what they meant.
+const settlesWithin = 350;
 
-// Two places beside the clearing. The world keeps running behind the panel,
-// so a fighter can walk around while they wait.
+// The clearing is the waiting room. The choices lie over the edge of the
+// picture, one question at a time, and Back always goes back one step.
 export class WaitingRoom {
-  private readonly panel = el("waiting-room");
-  private readonly begin = el("waiting-begin") as HTMLButtonElement;
-  private readonly companion = el("waiting-companion") as HTMLButtonElement;
-  private readonly invite = el("waiting-invite") as HTMLButtonElement;
-  private readonly find = el("waiting-find") as HTMLButtonElement;
+  private readonly room = el("waiting-room");
+  private readonly sheet = el("waiting-sheet");
+  private readonly title = el("waiting-title");
+  private readonly note = el("waiting-note");
+  private readonly ways = el("waiting-ways");
   private readonly code = el("waiting-code");
-  private readonly copy = el("waiting-copy") as HTMLButtonElement;
   private readonly join = el("waiting-join") as HTMLFormElement;
-  private readonly word = el("waiting-word");
-  constructor(actions: { companion(): void; begin(): void; leave(): void; invite(): void; find(): void; join(code: string): void; share(): Promise<string> }, server?: string) {
-    const where = el("waiting-server");
-    where.hidden = !server;
-    where.textContent = "Server: " + server;
-    const press = (button: HTMLButtonElement, act: () => void) => { button.onclick = () => { button.blur(); this.say(""); act(); }; };
-    press(this.companion, actions.companion);
-    press(this.begin, actions.begin);
-    press(this.invite, actions.invite);
-    press(this.find, actions.find);
-    press(el("waiting-leave") as HTMLButtonElement, actions.leave);
-    press(this.copy, () => { void actions.share().then(done => { this.copy.textContent = done; }); });
+  private readonly input = this.join.querySelector("input")!;
+  private readonly boxes = this.join.querySelectorAll("i");
+  private readonly server = el("waiting-server");
+  private readonly heard = el("waiting-heard");
+  private shown?: Sheet;
+  private text = "";
+  // The player has just pressed something, so what comes next is their doing.
+  private pressed = false;
+  private changedAt = -Infinity;
+  constructor(back: () => void) {
+    const { room, join, input } = this;
+    el("waiting-back").onclick = () => this.press(back);
+    // Space and Enter press what has the focus here. They are no leap.
+    room.onkeydown = e => { if (e.code === "Space" || e.code === "Enter") e.stopPropagation(); };
     // Typing a code must not walk the fighter around.
-    this.join.onkeydown = this.join.onkeyup = e => e.stopPropagation();
-    this.join.onsubmit = e => {
+    input.onkeydown = input.onkeyup = e => { if (e.code !== "Escape") e.stopPropagation(); };
+    input.oninput = () => { this.write(input.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, codeLength)); };
+    join.onsubmit = e => {
       e.preventDefault();
-      const input = this.join.querySelector("input")!, code = input.value.trim().toUpperCase();
-      if (code.length !== 5) { this.say("A game code has five letters."); return; }
-      input.value = ""; input.blur();
-      this.say("");
-      actions.join(code);
+      const { enter } = this.shown ?? {}, code = input.value;
+      if (code.length < codeLength) { this.tell("A code has five letters."); input.focus(); return; }
+      if (enter) this.press(() => enter(code));
     };
+    new ResizeObserver(() => this.measure()).observe(this.sheet);
+    window.addEventListener("resize", () => this.measure());
+    // A phone lays its keyboard over the page. Keep the code above it.
+    const { visualViewport: view } = window;
+    const clear = () => this.sheet.style.setProperty("--keyboard", Math.max(0, Math.round(innerHeight - view!.height - view!.offsetTop)) + "px");
+    if (view) for (const change of ["resize", "scroll"]) view.addEventListener(change, clear);
   }
-  show(open: boolean) { this.panel.hidden = !open; if (open) this.say(""); }
-  get open() { return !this.panel.hidden; }
-  say(text: string) { this.word.textContent = text; this.word.hidden = !text; }
-  update(places: [Place, Place], ready: boolean, search: Search = { online: false, state: "idle" }) {
-    const { online, state } = search, alone = !places[1], late = state === "finding" && (search.seconds ?? 0) >= 20;
-    const looking = state === "inviting" ? "Send this code to a friend" : state === "calling" ? "Opening a room…"
-      : state === "finding" ? late ? "Nobody yet. Keep waiting, or bring the AI companion" : "Looking for another player…"
-      : "Choose who fights beside you";
-    places.forEach((place, i) => {
-      const card = el("place-" + (i + 1));
-      card.dataset.taken = String(!!place);
-      card.style.setProperty("--partner", seatColors[place?.livery ?? "bone"]);
-      card.querySelector("strong")!.textContent = place?.name ?? "Open place";
-      card.querySelector("span")!.textContent = place?.note ?? looking;
+  get open() { return !this.room.hidden; }
+  show(open: boolean) {
+    this.room.hidden = !open;
+    this.pressed = open;
+    if (!open) { this.shown = undefined; this.text = ""; }
+  }
+  // How much of the picture the choices cover, from the bottom or from the right.
+  covers = { below: 0, beside: 0 };
+  private measure() {
+    if (!this.open) return;
+    const { left, top, width } = this.sheet.getBoundingClientRect(), aside = left > innerWidth * .25 && width < innerWidth * .6 && top < innerHeight * .2;
+    this.covers = aside ? { below: 0, beside: 1 - left / innerWidth } : { below: Math.min(.7, 1 - top / innerHeight), beside: 0 };
+  }
+
+  private press(go: () => void) {
+    if (performance.now() - this.changedAt < settlesWithin) return;
+    this.pressed = true;
+    go();
+  }
+  // The letters, each in a box of its own.
+  private write(code: string) {
+    if (this.input.value !== code) this.input.value = code;
+    for (const [i, box] of this.boxes.entries()) {
+      box.textContent = code[i] ?? "";
+      box.toggleAttribute("data-next", i === Math.min(code.length, codeLength - 1));
+    }
+  }
+  // Say something about what was just entered, without going anywhere.
+  private tell(text: string) {
+    this.note.hidden = false;
+    this.note.textContent = this.heard.textContent = text;
+  }
+  // Called each frame. It only touches the page if something is different.
+  update(sheet: Sheet) {
+    const { shown } = this, { id, title, note, ways, code, server, enter } = sheet;
+    const text = JSON.stringify([id, title, note, ways.map(({ id, label, small, look }) => [id, label, small, look]), code, server]);
+    this.shown = sheet;
+    if (text === this.text) return;
+    const asked = this.pressed, same = shown?.id === id, focus = document.activeElement, here = this.room.contains(focus);
+    this.text = text;
+    this.pressed = false;
+    if (!asked) this.changedAt = performance.now();
+    this.sheet.dataset.sheet = id;
+    this.title.textContent = title;
+    this.note.textContent = note ?? "";
+    this.note.hidden = !note;
+    this.join.hidden = !enter;
+    this.code.hidden = !code;
+    if (code) this.code.querySelector("output")!.value = code;
+    this.server.hidden = !server;
+    this.server.textContent = server ? "Server: " + server : "";
+    this.lay(ways);
+    this.measure();
+    if (enter) {
+      if (!same) { this.write(""); this.input.focus(); }
+      return;
+    }
+    // Whoever pressed something is led to what it brought. News that came by
+    // itself is only read out, unless it took away what had the focus.
+    if (asked || here && !this.room.contains(document.activeElement)) this.title.focus({ preventScroll: true });
+    if (!asked) this.heard.textContent = note ? `${title}. ${note}` : title;
+  }
+  // A button that is still there keeps its place, and the focus.
+  private lay(ways: readonly Way[]) {
+    const before = new Map(Array.from(this.ways.children, node => [node.id, node as HTMLButtonElement]));
+    const buttons = ways.map(({ id, label, small, look }) => {
+      const button = before.get("waiting-" + id) ?? document.createElement("button");
+      button.id = "waiting-" + id;
+      button.type = "button";
+      button.className = look ?? "";
+      const parts: (string | Node)[] = [label];
+      if (small) {
+        const line = document.createElement("small");
+        line.textContent = small;
+        parts.push(" ", line);
+      }
+      button.replaceChildren(...parts);
+      button.onclick = () => this.press(() => this.shown?.ways.find(way => way.id === id)?.go());
+      return button;
     });
-    this.companion.hidden = !alone || !(state === "idle" || late);
-    this.invite.hidden = this.find.hidden = !online || !alone || state !== "idle";
-    this.join.hidden = !online || !alone || state !== "idle";
-    this.code.hidden = !alone || state !== "inviting" || !search.code;
-    const shown = this.code.firstElementChild as HTMLOutputElement;
-    if (search.code && shown.value !== search.code) { shown.value = search.code; this.copy.textContent = "Copy link"; }
-    this.begin.disabled = !ready;
+    for (const [id, node] of before) if (!ways.some(way => "waiting-" + way.id === id)) node.remove();
+    buttons.forEach((button, i) => { if (this.ways.children[i] !== button) this.ways.insertBefore(button, this.ways.children[i] ?? null); });
   }
 }

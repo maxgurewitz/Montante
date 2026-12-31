@@ -21,6 +21,8 @@ export type Act =
   | { k: "hold"; x: number; y: number; heading?: number }
   | { k: "lift"; fired: boolean }
   | { k: "take"; gift: GiftId }
+  // Before a run for two: ready to set off, or not yet.
+  | { k: "ready"; on: boolean }
   // Only the room may say the rest. A second player has come into the clearing,
   // the host is ready, a player's line dropped, or is back, and both fell and
   // would like another run.
@@ -121,6 +123,10 @@ export function setInputs(inputs: readonly Input[]) {
   seen.fill(undefined);
   asked.fill(false);
   inputs.forEach(({ view }, seat) => { if (view) see(seat, view); });
+}
+// For as long as this tick, the rules move this fighter and not their player.
+export function steer(seat: number, x: number, z: number) {
+  current = [0, 1].map(other => other === seat ? { ...idle(), x, z } : inputOf(other));
 }
 export const inputOf = (seat: number): Input => current[seat] ?? (current[seat - 1] ? repeat(current[seat - 1]) : idle());
 

@@ -362,6 +362,25 @@ export class GameSound {
     this.onPlaybackChange?.();
   }
 
+  // The partner has come. It may have to be heard from another tab, where all
+  // else is silent, so it goes around the scene and the space.
+  arrival() {
+    const {context:ctx,master}=this;
+    if(this.muted || ctx?.state!=="running" || !master)return;
+    // Two small bells, a fourth apart, each with the partials of struck bronze.
+    for(const [k,pitch] of [659.3,880].entries())for(const [ratio,level,ring] of [[1,.16,1.9],[2.76,.045,.8],[5.4,.016,.35]] as const){
+      const at=ctx.currentTime+.02+.19*k, tone=ctx.createOscillator(), gain=ctx.createGain();
+      tone.frequency.value=pitch*ratio;
+      gain.gain.setValueAtTime(0,at);
+      gain.gain.linearRampToValueAtTime(level,at+.006);
+      gain.gain.exponentialRampToValueAtTime(level*.001,at+ring);
+      tone.connect(gain).connect(master);
+      tone.onended=()=>{tone.disconnect();gain.disconnect();};
+      tone.start(at);
+      tone.stop(at+ring+.02);
+    }
+  }
+
   private stopAll() {
     this.score?.pause();
     if(this.windLoop && this.context && this.fieldWind){
