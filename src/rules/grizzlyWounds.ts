@@ -83,7 +83,8 @@ function wound(i: number) {
   const cut = cutAt(joint, blow, ...trianglesOf(i));
   provoke();
   Mind.left[grizzly] = Math.max(0, Mind.left[grizzly] - damage);
-  noticeGrizzly(by);
+  // A hound neither draws it away from whoever it is after nor breaks off its scream.
+  if (source !== "bite") noticeGrizzly(by);
   flinch(blow.travel, .3 + .16 * damage);
   const dead = Mind.left[grizzly] === 0;
   if (dead) {
@@ -92,7 +93,7 @@ function wound(i: number) {
     GrizzlyDying.add(grizzly, { by, strike, skin: joint.index, ...cutOf(blow) });
   } else {
     if (source === "slam" || source === "blast" || damage >= 4) breakHold(by);
-    if (throat) stagger(1.7);
+    if (throat && source !== "bite") stagger(1.7);
     // It shrugs off a cut from the ground, but not a jumping slam or a bomb.
     if (source === "slam" || source === "blast") interrupt(blow.travel, Math.min(1.2, .5 + .16 * damage));
     nextStage();

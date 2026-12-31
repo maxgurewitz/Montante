@@ -72,7 +72,7 @@ interface CorpseRig {
 interface Bone extends CorpseBone { parent?: Bone; readonly key: string }
 
 // What an animal does while only the screen poses it.
-type Act = Partial<Pick<BeastMoment, "throwPhase" | "heavy" | "spitYaw" | "move" | "aim" | "recoil">>;
+type Act = Partial<Pick<BeastMoment, "throwPhase" | "heavy" | "coils" | "spitYaw" | "move" | "aim" | "recoil" | "butt">>;
 
 // A body on the screen: the skin, the clothes and the eyes that hang on one
 // skeleton. It wears whatever pose is in its rig. The rules know nothing of it,
@@ -402,7 +402,7 @@ export class Figure {
   }
   advanceFeet(distance: number, dt: number, lateral?: number, forward?: number) {
     this.animal!.root.rotation.copy(this.root.rotation);
-    advanceBeastFeet(this.animal!, { ...this.memory!, move: this.act.move }, distance, dt, lateral, forward);
+    advanceBeastFeet(this.animal!, { ...this.memory!, move: this.act.move }, distance, dt, lateral, forward, this.rhythm);
   }
   // Hang the riding cape from their shoulder, or the cloak on their back again.
   wearCape(cape?: RidingCape) {

@@ -55,6 +55,55 @@ test("each bite takes one hit from one enemy, and five seconds pass before the n
   }
 });
 
+test("nobody stops for a bite, whatever they are doing", async () => {
+  const { bestiary } = await r.load("/src/bestiary.ts");
+  let during = 0;
+  // The later ones are the same animals redrawn, and slow to pose. One of them will do.
+  for (const form of [...bestiary.keys()].slice(0, 9)) {
+    lay({ fixture: "monkey", study: { alone: true } });
+    const f = r.fighterAt(0), { x, z } = r.Position.at(f), e = r.addEnemy(form, x + 2.5, z - 2.5);
+    let before, bites = 0;
+    for (let i = 0; i < 12 * 60 && bites < 5; i++) tick(1 / 60, () => {
+      r.Health.left[f] = 100; r.Health.left[e] = 50;
+      // It bites far more often than it could.
+      r.Hound.readyAt[f] = Math.min(r.Hound.readyAt[f], r.now + .3);
+      if (heard.some(([name]) => name === "houndBites")) {
+        bites++;
+        assert.ok(!r.Reeling.has(e), `form ${form} reels`);
+        // An attack that was not about to end anyway goes on.
+        if (before?.cycle < .8) { during++; assert.ok(r.Attacking.has(e) && r.Attacking.cycle[e] >= before.cycle, `form ${form} drops its attack`); }
+      }
+      heard.length = 0;
+      before = r.Attacking.has(e) ? { cycle: r.Attacking.cycle[e] } : undefined;
+    });
+    assert.ok(bites >= 3, `form ${form}: ${bites} bites`);
+  }
+  assert.ok(during >= 5, `${during} bites in the middle of an attack`);
+});
+
+test("no boss staggers, flinches or breaks off for a bite", () => {
+  const stopped = {
+    chimera: () => r.Mind.stagger[r.chimera] > 0 || r.Mind.landingStagger[r.chimera] > 0,
+    centipede: () => r.living.crawlers.list().some(e => r.Crawler.flinch[e] > .2),
+    grizzly: () => r.GrizzlyMind.state.of(r.grizzly) === "reel",
+  };
+  for (const [fixture, halted] of Object.entries(stopped)) {
+    lay({ fixture });
+    const f = r.fighterAt(0);
+    let bites = 0, bodies = 0;
+    for (let i = 0; i < 40 * 60 && bites < 5; i++) tick(1 / 60, () => {
+      if (r.Health.has(f)) r.Health.left[f] = 100;
+      r.Hound.readyAt[f] = Math.min(r.Hound.readyAt[f], r.now + 1.5);
+      // A centipede that is cut in two does draw back for a moment.
+      const whole = r.living.crawlers.count === bodies;
+      bodies = r.living.crawlers.count;
+      if (heard.some(([name]) => name === "houndBites")) { bites++; assert.ok(!whole || !halted(), fixture); }
+      heard.length = 0;
+    });
+    assert.ok(bites >= 2, `${fixture}: ${bites} bites`);
+  }
+});
+
 test("a bite can kill, and the kill is its fighter's", () => {
   lay({ fixture: "monkey", study: { alone: true } });
   const f = r.fighterAt(0), { x, z } = r.Position.at(f);

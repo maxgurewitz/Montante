@@ -1,5 +1,5 @@
 import { MathUtils, Quaternion, Vector2, Vector3 } from "three";
-import { acidReleased, attackTravel, bestiary, greatbow, jackalMelee, meleeAttacks, meleeTiming, monkeyThrow, ramForm, strikeBeat,
+import { acidReleased, attackOf, attackTravel, bestiary, crocCoilsFrom, crocForm, crocStrikes, greatbow, jackalMelee, monkeyThrow, timingOf, ramForm, strikeBeat, turnRate,
   vultureSpit, type JackalMelee } from "../bestiary";
 import { meleePoints } from "../beastPose";
 import { trackGreatarrow } from "../greatbow";
@@ -9,7 +9,7 @@ import { stumbleTravel } from "../ramButt";
 import { fighterContact, trackAcid } from "../shotMotion";
 import { groundY } from "../world";
 import { emitDrop, openStream } from "./acid";
-import { bodyOf, isHeavy, kindOf, nextMeleeCycle, strikingSide, sweepsTail, tipOf } from "./bodies";
+import { bodyOf, fighterOf, isHeavy, kindOf, nextMeleeCycle, strikingSide, sweepsTail, tipOf } from "./bodies";
 import { Selection, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter } from "./fighter";
@@ -30,7 +30,10 @@ const { clamp, smootherstep } = MathUtils;
 const melees = new Selection(Attacking, Melee), spits = new Selection(Attacking, Spit), bows = new Selection(Attacking, Bow),
   throws = new Selection(Attacking, Throw), stomps = new Selection(Attacking, Stomp), backhands = new Selection(Attacking, Backhand);
 
-const turn = (e: Entity, target: number, share: number) => { Facing.yaw[e] += turnTo(Facing.yaw[e], target) * Math.min(share, 1); };
+const turn = (e: Entity, target: number, share: number) => {
+  const most = turnRate(Enemy.form[e]) * share / 8;
+  Facing.yaw[e] += clamp(turnTo(Facing.yaw[e], target) * Math.min(share, 1), -most, most);
+};
 const toPrey = (e: Entity) => { const prey = Enemy.prey[e]; return heading(Position.x[prey] - Position.x[e], Position.z[prey] - Position.z[e]); };
 // Straight ahead, as far as this in one tick.
 function surge(e: Entity, distance: number, dt: number) {
@@ -53,13 +56,21 @@ function isHeavyTurn(e: Entity) {
   Enemy.ordinaryBeforeHeavy[e] = (form === 0 ? 1 : 2) + Math.floor(roll(e) * 2);
   return true;
 }
+// The large crocodile falls on whoever is near. From farther off it springs at them as often.
+const heavyKind = (e: Entity, distance: number) => Enemy.form[e] === crocForm ? distance > crocCoilsFrom && roll(e) < .55 ? "coil" : "slam"
+  : kindOf(e) === 0 ? "horn" : "jaws";
+// Which of its strikes that one is making.
+const crocStrike = (e: Entity) => {
+  const heavy = Melee.heavy.of(e);
+  return crocStrikes[heavy === "slam" || heavy === "coil" ? heavy : "lash"];
+};
 export function beginAttack(e: Entity, choice: AttackKind, distance: number, prey: Entity) {
   const heavy = isHeavyTurn(e), target = Position.at(prey);
   Enemy.attackSide[e] *= -1;
   Velocity.at(e).set(0, 0, 0);
   Enemy.pursuit[e] = 0;
   Attacking.add(e, { distance: choice === "backhand" ? clamp(distance - 2.05, -.60, 1.65) : 0 });
-  if (choice === "melee") Melee.add(e, { heavy: !heavy ? undefined : kindOf(e) === 0 ? "horn" : "jaws" });
+  if (choice === "melee") Melee.add(e, { heavy: heavy ? heavyKind(e, distance) : undefined });
   else if (choice === "spit") Spit.add(e, { aim: target, stream: openStream(Enemy.damage[e]) });
   else if (choice === "bow") Bow.add(e, { aim: target });
   else if (choice === "throw") Throw.add(e, { aim: { x: target.x, y: target.y + .95, z: target.z } });
@@ -82,8 +93,8 @@ function finish(e: Entity, rest: number) {
 const origin = new Vector3();
 export function advanceAttacks(dt: number) {
   for (const e of melees) {
-    const form = kindOf(e), last = Attacking.cycle[e], cycle = nextMeleeCycle(e, dt);
-    aimMelee(e, last < meleeTiming[form].release ? dt : (cycle - last) * bestiary[form].attackTime);
+    const form = fighterOf(e), last = Attacking.cycle[e], cycle = nextMeleeCycle(e, dt);
+    aimMelee(e, last < timingOf(form).release ? dt : (cycle - last) * bestiary[form].attackTime);
     advance(e, cycle);
     const distance = Attacking.distance[e], stumbles = form === ramForm && !Attacking.hit[e];
     const travel = (at: number) => distance * attackTravel(form, at) + (stumbles ? stumbleTravel(at) : 0);
@@ -138,20 +149,21 @@ function clout(e: Entity, move: JackalMelee, travel: number, dt: number) {
     : jackalMeleeTravel(move, cycle) - jackalMeleeTravel(move, last)), dt);
 }
 function aimMelee(e: Entity, dt: number) {
-  const form = kindOf(e), prey = Enemy.prey[e], species = bestiary[form], observed = Runner.observed.at(prey), cycle = Attacking.cycle[e];
+  const form = fighterOf(e), croc = form === crocForm ? crocStrike(e) : undefined, prey = Enemy.prey[e], species = bestiary[form], observed = Runner.observed.at(prey), cycle = Attacking.cycle[e];
   const beat = strikeBeat(form, cycle), bull = form === 0, steering = beat.phase >= species.releaseAt;
   // Commit to a line as the feet set. A sidestep during the visible
   // windup can evade the rush, even before a leaper leaves the ground.
-  if (beat.beat === 0 && !steering && cycle >= meleeTiming[form].plant) return;
+  if (beat.beat === 0 && !steering && cycle >= timingOf(form).plant) return;
   if (steering && (!bull || beat.phase > .59)) return;
   const remaining = (species.contactAt - beat.phase) * species.attackTime * beat.span;
   const maxLead = bull ? 3.8 : form === 3 ? 3 : 2.25, lead = Math.min(remaining + .07, maxLead / Math.max(1, observed.length()));
   const dx = Position.x[prey] - Position.x[e] + lead * observed.x, dz = Position.z[prey] - Position.z[e] + lead * observed.y;
-  const yaw = heading(dx, dz) + (form === 1 ? Enemy.attackSide[e] * .32 : 0), limit = (steering ? .85 : bull ? 4 : 8) * dt;
+  const yaw = heading(dx, dz) + (form === 1 || croc === crocStrikes.lash ? Enemy.attackSide[e] * .32 : 0), limit = (steering ? .85 : bull ? 4 : 8) * dt;
   Facing.yaw[e] += clamp(turnTo(Facing.yaw[e], yaw), -limit, limit);
   if (steering) return;
-  const reach = Math.hypot(dx, dz) - meleeAttacks[form].reach;
-  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === ramForm ? 1 : form === 4 ? 1.1 : 1.28), .12, species.lunge) * beat.count;
+  // Those drawn larger than the old animal strike from farther off.
+  const grown = bestiary[Enemy.form[e]].size / species.size, reach = Math.hypot(dx, dz) - (croc ?? attackOf(form)).reach * grown;
+  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === ramForm ? 1 : form === 4 ? 1.1 : 1.28), .12, (croc ?? species).lunge) * beat.count;
 }
 
 // ---- Once the body has its new pose
@@ -163,9 +175,9 @@ const stoodAt = (e: Entity, dt: number) => last.copy(Position.at(e)).addScaledVe
 
 export function releaseAttacks(dt: number) {
   for (const e of melees) {
-    const form = kindOf(e), { contactAt } = bestiary[form], at = Position.at(e);
-    if (passed(e, meleeTiming[form].release)) fx.enemyStrikes(e, "melee", isHeavy(e));
-    if (passed(e, contactAt)) fx.enemyLands(e, at);
+    const form = fighterOf(e), { contactAt } = bestiary[form], at = Position.at(e);
+    if (passed(e, timingOf(form).release)) fx.enemyStrikes(e, "melee", isHeavy(e));
+    if (passed(e, contactAt)) Melee.heavy.of(e) === "slam" ? quake(e) : fx.enemyLands(e, at);
     // The bull switches from strides to two posed braking steps.
     const done = Attacking.cycle[e] >= 1;
     if (form === 0 && (passed(e, (contactAt + 1) / 2) || done)) fx.enemyBrakes(e, at, done);
@@ -209,7 +221,7 @@ export function releaseAttacks(dt: number) {
 
 // The horn, the jaws, the claws: the body carries the blow.
 function sweepClaws(e: Entity, dt: number) {
-  const form = kindOf(e), species = bestiary[form], { open, radius, strength } = meleeAttacks[form], yaw = Facing.yaw[e];
+  const form = fighterOf(e), species = bestiary[form], { open } = attackOf(form), { radius, strength } = form === crocForm ? crocStrike(e) : attackOf(form), yaw = Facing.yaw[e];
   const beat = strikeBeat(form, Attacking.cycle[e]), previous = strikeBeat(form, Attacking.before[e]), tail = sweepsTail(e, beat.phase);
   if (beat.beat !== previous.beat || (tail && previous.phase < .65)) Attacking.hit[e] = 0;
   if (Attacking.hit[e] || beat.phase < (tail ? .65 : open) || previous.phase >= (tail ? .91 : species.recoverAt + .025)) return;
@@ -218,10 +230,28 @@ function sweepClaws(e: Entity, dt: number) {
   for (let i = 0; i < count; i++) tipOf(e, i, start, from[i]);
   // A swing meant for one fighter can catch both.
   for (const f of living.standing) for (let i = 0; i < count; i++) {
-    if (fighterContact(from[i], to[i], Runner.before.at(f), Position.at(f), tail ? .28 - .015 * i : radius) > 1) continue;
+    if (fighterContact(from[i], to[i], Runner.before.at(f), Position.at(f), tail ? (.28 - .015 * i) * (form === crocForm ? species.size : 1) : radius) > 1) continue;
     Attacking.hit[e] = 1;
     strikeHero(f, e, Enemy.damage[e], Position.at(e), yaw, { strength, weight });
     break;
+  }
+}
+// The whole length of the crocodile comes down. The ground carries the blow to
+// whoever stands near its snout, even if the jaws miss them.
+function quake(e: Entity) {
+  meleePoints(bodyOf(e), to, 0, false);
+  const point = origin.copy(to[0]).setY(groundY), { shock } = crocStrikes.slam;
+  fx.enemyStomps(e, point, shock);
+  for (const f of everyFighter()) {
+    const felt = Math.max(0, 1 - Math.hypot(point.x - Position.x[f], point.z - Position.z[f]) / 8);
+    if (felt) fx.shake(f, .22 * felt);
+  }
+  if (Attacking.hit[e]) return;
+  for (const f of living.standing) {
+    direction.set(Position.x[f] - point.x, Position.z[f] - point.z);
+    if (direction.length() > shock || Position.y[f] > .68) continue;
+    Attacking.hit[e] = 1;
+    strikeHero(f, e, Math.round(Enemy.damage[e] * .7), Position.at(e), Facing.yaw[e], { strength: 1, direction, weight: stompStagger });
   }
 }
 function slap(e: Entity, dt: number) {

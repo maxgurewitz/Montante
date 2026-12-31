@@ -113,8 +113,8 @@ export const folkCoats: Record<number, Coat> = {
         const cape = smooth(p.y, .55, .85), front = smooth(-n.z, -.1, .5), throat = front * smooth(p.y, .86, .98), bald = front * (1 - throat), side = (1 - cape) * smooth(abs(n.x), .5, .9);
         return none({ many: 1 - .90 * bald - .45 * side * (1 - bald), lie: [.8 * out, -1, .15], long: bald > .5 ? .035 : .085 + .07 * max(cape, throat), ...(bald > .5 ? down : fleece), dye: throat > .4 ? grey : undefined });
       }
-      if (kind === "hip") return none({ many: 1 - .8 * smooth(p.y, .12, .21) * smooth(-n.z, 0, .5), lie: [.3 * out, -1, .1], long: .17, ...hang, lift: .5 });
-      if (kind === "thigh") return none({ many: 1, lie: [.15 * out, -1, .1], long: .10 + .09 * smooth(p.y, -.60, -.35), ...hang, lift: .45 });
+      if (kind === "hip") return none({ many: 1 - .8 * smooth(p.y, .12, .21) * smooth(-n.z, 0, .5), lie: [.3 * out, -1, .1], long: .095, ...hang, lift: .4 });
+      if (kind === "thigh") return none({ many: 1, lie: [.15 * out, -1, .1], long: .066 + .035 * smooth(-p.y, .42, .62), ...hang, lift: .35 });
       if (kind === "shin") return none({ many: 1, lie: [.2 * out, -1, .1], long: .035 + .08 * max(smooth(p.y, -.14, 0), smooth(-p.y, .44, .56)), ...hang });
       if (kind === "foot") return none({ many: smooth(p.y, -.16, -.06), lie: [.4 * out, -1, -.1], long: .09, ...hang });
       const { fore } = folkBuild[ramFolk];

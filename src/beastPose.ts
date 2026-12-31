@@ -1,12 +1,13 @@
 import { Euler, MathUtils, Quaternion, Vector3 } from "three";
-import { bestiary, crocForm, jackalForm, type JackalMove, meleeTiming, monkeyForm, monkeyThrow, ramForm, strikeBeat, vultureForm, vultureSpit } from "./bestiary";
+import { bestiary, crocForm, isFolk, jackalForm, type JackalMove, monkeyForm, monkeyThrow, ramForm, strikeBeat, timingOf, vultureForm, vultureSpit } from "./bestiary";
 import type { V } from "./bodyParts";
 import { beginBow, type Bow, poseBow } from "./bowPose";
 import { apeFolk, hyenaFolk, ramFolk, wolfFolk } from "./beastfolk";
 import { beastBind, vultureLip } from "./creatureSculpt";
 import { jackalToeJoint } from "./jackalAnatomy";
 import { advanceJackalTail, jackalGesture, placeJackalPaw, poseJackalTrunk } from "./jackalMotion";
-import { crocSnout, poseCrocArms, poseCrocTrunk } from "./crocPose";
+import { crocSnout, crocWave, poseCrocArms, poseCrocTrunk } from "./crocPose";
+import { advanceFolk, armSwing, standFolk, swayFolk } from "./folkGait";
 import { solveLimb } from "./limbs";
 import { minotaurLip } from "./minotaur";
 import { type Butt, poseButt } from "./ramButt";
@@ -98,6 +99,8 @@ export interface BeastMoment extends BeastMemory {
   // The same for something thrown or spat.
   throwPhase: number;
   heavy: boolean;
+  // The crocodile springs from a coil.
+  coils?: boolean;
   spitYaw: number;
   // Animals of a kind breathe and step out of time with each other.
   rhythm: number;
@@ -210,7 +213,8 @@ export function openMouth(rig: BeastRig, voice: number, m: Pick<BeastMoment, "re
   }
 }
 
-export function advanceBeastFeet(rig: BeastRig, m: BeastMemory & { move?: JackalMove }, distance: number, dt: number, lateral = 0, forward = 1) {
+export function advanceBeastFeet(rig: BeastRig, m: BeastMemory & { move?: JackalMove }, distance: number, dt: number, lateral = 0, forward = 1, rhythm = 0) {
+  if (isFolk(rig.look)) return advanceFolk(rig, m, distance, dt, lateral, forward, rhythm);
   const { stride, archer, e } = m;
   if (rig.bow) {
     // A committed attack has its own stepping pattern. Driving the walk
@@ -414,6 +418,20 @@ export function meleePoints(rig: BeastRig, points:Vector3[],side:number,tail:boo
   head.localToWorld(points[1].set(0,.04,-.19));
   return 2;
 }
+// The wolf's head lives on its neck. It cocks to one side and the other as it
+// takes you in, rides level over the stride, tips over to bite and shakes what it holds.
+function carryWolfHead(rig: BeastRig, m: BeastMoment, beat: number, gait: number, side: number, wind: number, release: number, snap: number, sinceBite: number) {
+  // It goes to an angle, holds it, and goes to the next.
+  const settle = (rate: number, start: number) => Math.tanh(2.6 * Math.sin(rate * m.time + start) + 1.7 * Math.sin(.61 * rate * m.time + 2.3 * start));
+  const calm = (1 - .62 * gait) * (1 - Math.max(wind, release)), { head, spine } = rig;
+  const turn = settle(.83, m.rhythm), cock = settle(1.07, m.rhythm + 1.9);
+  head.rotation.x += calm * (.10 * settle(.71, m.rhythm + 4.1) - .07 * Math.abs(cock)) + .10 * Math.sin(2 * beat + .7) * gait;
+  head.rotation.y += .34 * turn * calm + .13 * Math.sin(beat + .6) * gait + side * (.30 * wind - .34 * release) + side * .42 * Math.sin(24 * sinceBite) * snap;
+  head.rotation.z += .30 * cock * calm + .14 * Math.sin(beat - .9) * gait + side * (.46 * wind - .52 * release);
+  // The neck goes some of the way with it.
+  spine.rotation.y += .07 * turn * calm;
+  spine.rotation.z += .05 * cock * calm;
+}
 function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
   const { time, stride, archer, e } = m, { form, reptile, bow } = rig, g = bow?.gesture;
   const goat = form === 2,
@@ -424,7 +442,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
   const species = bestiary[rig.look];
   // Read the whole action before remapping the hyena's individual swipes.
   // Set both feet, then let the weight settle back between the shoulders.
-  const timing = meleeTiming[form];
+  const timing = timingOf(rig.look === crocForm ? crocForm : form);
   const set = timing && a>0
     ? smooth(a,timing.plant*.52,timing.plant)*(1-smooth(a,timing.push,timing.unplant))
     : 0;
@@ -434,7 +452,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
   if (beatPose.beat % 2) side *= -1;
   const gait = stride.weight[e],
     phase = stride.step[e] + m.rhythm / (2 * Math.PI);
-  const sway = Math.sin(2 * Math.PI * phase) * gait;
+  const own = isFolk(rig.look), sway = own ? 0 : Math.sin(2 * Math.PI * phase) * gait;
   const { releaseAt, contactAt, recoverAt } = species;
   const wind =
     smooth(a, 0, releaseAt) * (1 - smooth(a, releaseAt, contactAt));
@@ -461,7 +479,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
   const hip = rig.hip;
   const breath = Math.sin(time * 3.4 + m.rhythm);
   const beat = 2 * Math.PI * phase;
-  const gather = wolf
+  const gather = own ? 0 : wolf
     ? Math.cos(beat - 0.76)
     : Math.cos(2 * beat + (hyena ? 0.98 : 0.48));
   const flight = smooth(gait, 0.38, 0.9);
@@ -541,6 +559,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     rig.head.rotation.x += .85 * low + (rig.look === ramFolk ? .12 : 0);
     hip.position.z += .22 * low;
   }
+  if (rig.look === wolfFolk) carryWolfHead(rig, m, beat, gait, side, wind, release, snap, a - contactAt);
   if (rig.look === hyenaFolk) {
     // On the move it goes bent over, its back almost level under the hump and
     // its head hung out in front, and straightens somewhat to strike.
@@ -604,6 +623,13 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     rig.head.rotation.x+=bull ? -.20*wind+.16*follow : .10*wind;
     rig.spine.rotation.y+=side*(bull ? .12 : .23)*(wind-follow);
   }
+  if (own && wolf) {
+    // It loads low over its feet, and leaves the ground along its own back.
+    const load = Math.max(wind, preload);
+    rig.spine.rotation.x -= .62 * load * (1 - release);
+    rig.head.rotation.x += .42 * load;
+    rig.spine.rotation.x += .20 * release;
+  }
   let tailWhip=0;
   if (bull) {
     const charge=smooth(a,.31,.55)*(1-smooth(a,.71,.86));
@@ -612,13 +638,21 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     hip.position.y-=.29*charge;
   } else if (reptile) {
     const coil=smooth(a,.53,.65), whip=smooth(a,.65,.84);
-    tailWhip=side*(1.22*coil-3.02*whip)*(1-smooth(a,.85,1));
+    // Only after a snap: the long one spends itself in its heavy attacks.
+    tailWhip=own && m.heavy ? 0 : side*(1.22*coil-3.02*whip)*(1-smooth(a,.85,1));
     hip.rotation.y+=tailWhip;
   } else if (hyena) {
     const rake=smooth(a,releaseAt,recoverAt);
     const reach=smooth(a,.24,releaseAt)*(1-smooth(a,recoverAt,1));
-    hip.rotation.y=lerp(hip.rotation.y,side*(1.08*rake-.54),reach);
-    rig.spine.rotation.y=lerp(rig.spine.rotation.y,side*(1.46*rake-.52),reach);
+    // The one with a person's body keeps its balance over its feet.
+    const turned=own ? .62 : 1;
+    hip.rotation.y=lerp(hip.rotation.y,side*turned*(1.08*rake-.54),reach);
+    rig.spine.rotation.y=lerp(rig.spine.rotation.y,side*turned*(1.46*rake-.52),reach);
+    if(own){
+      rig.spine.rotation.z*=1-.72*brace;
+      rig.spine.rotation.x+=.34*release;
+      rig.head.rotation.x+=.18*release;
+    }
     rig.head.rotation.y*=(1-reach);
   }
   // A moving archer bounds on a trailing and a leading hind paw. Retain
@@ -630,7 +664,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
   if (g) {
     poseJackalTrunk(g,time,beat,gait,stride.side[e],lope,hip,rig.spine,rig.neck!,rig.head,rig.jaw!);
   }
-  const long = rig.look === crocForm ? { time, rhythm: m.rhythm, beat, gait, a, side, heavy: m.heavy, tailWhip } : undefined;
+  const long = rig.look === crocForm ? { time, rhythm: m.rhythm, beat, gait, a, side, heavy: m.heavy, coils: !!m.coils, tailWhip } : undefined;
   if (long) poseCrocTrunk(rig, long);
   const hit = m.recoil;
   const flinch = hit
@@ -670,10 +704,22 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     rig.spine.rotation.x -= .29*scoop + .27*gait;
     rig.spine.rotation.y += side*(.40*wind-.73*follow);
     rig.head.rotation.x += .20*gait-.28*follow;
+    if (own) {
+      rig.spine.rotation.x += .26 * release + .10 * landing;
+      rig.head.rotation.x += .62 * Math.max(release, landing) + .28 * follow;
+    }
     rig.jaw!.rotation.x -= .26*wind;
   }
+  if (own) {
+    if (!long) swayFolk(rig, m, phase, 1 - brace);
+    // Its legs are far too short to run at anyone. It throws its whole length forward, close to the ground.
+    const sprung = clamp((a - releaseAt) / (timing.end - releaseAt), 0, 1), skim = 4 * sprung * (1 - sprung), hop = long?.coils ? .20 : .09;
+    if (long) hip.position.y += hop * skim;
+    standFolk(rig, m, phase, brace, long && a >= releaseAt && a < .55 + .1 * Number(m.heavy) ? { landed: sprung >= 1, share: sprung, arc: skim, height: hop, side }
+      : leaping && a >= releaseAt ? { landed: a >= recoverAt, share: takeoff, arc, height, side } : undefined, long && !m.heavy && a >= .55 ? { angle: .85 * tailWhip, share: smooth(a, .55, .66) } : undefined);
+  }
   const hipInverse = hip.quaternion.clone().invert();
-  for (let i = 0; i < 2; i++) {
+  if (!own) for (let i = 0; i < 2; i++) {
     const sign = i === 0 ? -1 : 1,
       t = (phase + i * (g ? .5+.145*bound : wolf ? 0.5 - 0.25 * flight : hyena ? 0.42 : 0.5)) % 1,
       // A charging bull or crawling crocodile keeps a rear foot in contact.
@@ -770,8 +816,10 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
       continue; // Hands and shoulders are solved against the stave after the feet settle.
     }
     foot.rotateX(roll);
-    if (long) continue;   // It has its hands free.
-    const armDrive = -Math.cos(2 * Math.PI * (phase + i * 0.5 - 0.05)) * gait;
+  }
+  if (!g && !long) for (let i = 0; i < 2; i++) {
+    const sign = i === 0 ? -1 : 1, swung = own ? armSwing(rig, m, phase, i) : undefined;
+    const armDrive = swung ? 0 : -Math.cos(2 * Math.PI * (phase + i * 0.5 - 0.05)) * gait;
     const attacking = sign === side;
     rig.arms[i].position.z =
       (wolf ? 0.16 : reptile ? 0.095 : 0.055) * armDrive -
@@ -817,6 +865,12 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
       0,
       -sign * 0.12,
     );
+    if (swung) {
+      // They hang from the shoulders, however far the back leans over.
+      const lean = Math.max(0, -rig.spine.rotation.x - .45);
+      rig.arms[i].rotation.x += (.62 * lean + swung.upper) * (1 - .8 * brace);
+      rig.forearms[i].rotation.x += swung.fore * (1 - .8 * brace);
+    }
     if (hit) {
       rig.arms[i].rotation.z +=
         sign * (0.34 * flinch + 0.16 * catchStep);
@@ -864,11 +918,11 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     // During pursuit the low hunters vault over a foreclaw, then fold it
     // hard under the chest. Blend out the ground contact into the attack.
     const walkingHand =
-      (reptile || monkey ? 1 : hyena ? 0.43 : wolf ? 0.96 : 0) *
+      (own ? 0 : reptile || monkey ? 1 : hyena ? 0.43 : wolf ? 0.96 : 0) *
       smooth(gait, 0.08, 0.55) *
       (1 - smooth(brace, 0, 0.65));
-    const catchWeight = wolf && !attacking ? Math.max(landing, preload) : 0;
-    const supportHand = reptile
+    const catchWeight = wolf && !own && !attacking ? Math.max(landing, preload) : 0;
+    const supportHand = own ? 0 : reptile
       ? attacking
         ? 0.27 * preload
         : Math.max(0.98 * preload, 0.95 * release)
@@ -912,7 +966,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
       );
       arm.quaternion.slerp(poseArm, 1 - plantMix);
       fore.quaternion.slerp(poseFore, 1 - plantMix);
-    } else stride.paws.on[e * 4 + 2 + i] = 0;
+    } else if (!own) stride.paws.on[e * 4 + 2 + i] = 0;
     if ((hyena || monkey) && attacking && a>0) {
       const sweep=smooth(a,releaseAt,recoverAt);
       const weight=smooth(a,.18,releaseAt)*(1-smooth(a,recoverAt,1));
@@ -922,7 +976,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
         .applyQuaternion(rig.spine.quaternion.clone().invert());
       const arm=rig.arms[i], fore=rig.forearms[i];
       const upper=arm.quaternion.clone(), lower=fore.quaternion.clone();
-      solveLimb(arm,fore,fore.tip.clone(),target,new Vector3(sign,.42,.4));
+      solveLimb(arm,fore,fore.tip.clone(),target,own ? new Vector3(sign*.25,-1,.45) : new Vector3(sign,.42,.4));
       arm.quaternion.slerp(upper,1-weight);
       fore.quaternion.slerp(lower,1-weight);
     }
@@ -1071,7 +1125,7 @@ function poseTail(
       pitch = 1.03 - 0.74 * t - 0.12 * gait;
       yaw = 0.18 * stride - 0.21 * strike + .27*tailWhip;
       // On the long one the wave of its back goes on to the tip of the tail.
-      if (rig.look === crocForm) yaw = .36 * Math.sin(beat + 1.1 + 3.6 * t) * gait + .10 * Math.sin(time * 1.15 + m.rhythm + 2.6 * t) * (1 - gait) - .21 * strike + .27 * tailWhip;
+      if (rig.look === crocForm) yaw = (.55 + .45 * t) * crocWave(time, m.rhythm, beat, gait, 7 * t + .5) * (1 - .5 * strike) - .21 * strike + .27 * tailWhip;
       pitch-=.36*Math.abs(tailWhip);
     } else if (bull) {
       pitch = 1.14 + 0.32 * t - 0.24 * gait;
@@ -1111,7 +1165,7 @@ function poseTail(
       ) *
         (i ? 0.68 : 0);
     const targetYaw = anchorYaw + yaw;
-    const omega = g ? 21-11.5*t : (goat ? 23 : croc ? 13+19*Math.abs(tailWhip) : bull ? 16 : 19) * (1 - 0.42 * t);
+    const omega = g ? 21-11.5*t : (goat ? 23 : croc ? (rig.look === crocForm ? 27 : 13)+19*Math.abs(tailWhip) : bull ? 16 : 19) * (1 - 0.42 * t);
     const damping=g ? 1.52-.17*t : 1.7;
     if (reset) {
       memory.yaw[k] = targetYaw;

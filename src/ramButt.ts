@@ -35,8 +35,14 @@ type Key = Exclude<keyof typeof keys[number], "at">;
 function keyed(cycle: number) {
   let i = 1;
   while (i < keys.length - 1 && cycle > keys[i].at) i++;
-  const a = keys[i - 1], b = keys[i], t = smoothstep(cycle, a.at, b.at);
-  return (name: Key) => lerp(a[name], b[name], t);
+  const a = keys[i - 1], b = keys[i], span = b.at - a.at, t = clamp((cycle - a.at) / span, 0, 1), u = 1 - t;
+  // It goes through them without a stop, except where it turns back.
+  return (name: Key) => t * t * (3 - 2 * t) * b[name] + u * u * (3 - 2 * u) * a[name] + span * t * u * (u * slope(i - 1, name) - t * slope(i, name));
+}
+function slope(i: number, name: Key) {
+  if (i <= 0 || i >= keys.length - 1) return 0;
+  const [a, b, c] = [keys[i - 1], keys[i], keys[i + 1]], before = (b[name] - a[name]) / (b.at - a.at), after = (c[name] - b[name]) / (c.at - b.at);
+  return before * after <= 0 ? 0 : 2 * before * after / (before + after);
 }
 
 // Where a hoof is along the line of the attack, from where the body stood, and
