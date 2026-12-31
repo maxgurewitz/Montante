@@ -1316,8 +1316,9 @@ void main() {
       if (rr > 1.06) discard;
       opacity = 1.;
     }
-  #elif defined(CHARTED_CLOTH)
-    // Nor should the hollows of a cape's folds show the ground.
+  #elif defined(CHARTED_CLOTH) || defined(FINE_FACE)
+    // Nor should the hollows of a cape's folds show the ground, or the skin of
+    // a face what is behind it.
     if (rr > 1.06) discard;
     opacity = 1.;
   #endif
@@ -1350,6 +1351,14 @@ void main() {
     planeNormal *= dot(planeNormal,vec3(-cameraSlope,1.)) < 0. ? -1. : 1.;
     normal = normalize(mix(normal,planeNormal,.94*(1.-smoothstep(.08,.21,flatness))));
   }
+  #ifdef FINE_FACE
+  {
+    // Small flakes of one smooth skin, each bent a little like a cheek.
+    vec3 facing=normalize(transpose(inverseAxes)*vec3(0.,0.,1.));
+    float side=dot(facing,vec3(-cameraSlope,1.))<0. ? -1. : 1.;
+    normal=normalize(transpose(inverseAxes)*(vec3(unitSurface.xy*splatRadii.xy*11.,side)*splatRadii));
+  }
+  #endif
   #ifdef BEAST_SURFACE
   // Curved skin beneath the coat and across a muzzle rolls into shadow
   // continuously, including between adjacent oriented surface samples.
@@ -1429,6 +1438,23 @@ void main() {
   float fireDiffuse = max(dot(normalWorld,emberLight.xyz),0.);
   illumination += emberColor * (.16 + fireDiffuse);
   vec3 lit = baseColor * illumination * mix(.82,1.13,coarse);
+  #ifdef FINE_FACE
+  {
+    vec3 halfway=normalize(key+viewDirection);
+    float toward=max(0.,dot(normalWorld,halfway)),grazing=pow(1.-abs(dot(normalWorld,viewDirection)),4.);
+    if(roughness>.9){
+      // Hair, with a dull light along it.
+      lit=baseColor*illumination*(.88+.24*coarse)+directLight*cloud*.012*pow(toward,9.);
+    }else if(roughness>.5){
+      // Light goes a little way into skin, and comes out warm past the edge of the shade.
+      float edge=incidence+.16,warm=smoothstep(-.12,.16,edge)*(1.-smoothstep(.16,.62,edge));
+      lit=baseColor*(illumination+directLight*cloud*warm*vec3(.17,.055,.025))*mix(.94,1.05,coarse)
+        +directLight*cloud*.030*pow(toward,14.)+fillLight*.050*grazing;
+    }else{
+      lit=baseColor*illumination*1.04+fillLight*(.018+.16*grazing)+directLight*cloud*.40*pow(toward,220.);
+    }
+  }
+  #endif
   #ifdef RIDING_OUTFIT
     // The two swatches on the tailor's bottom row are suede and oiled
     // leather. Project in the moving bone's own frame, across patch seams.
@@ -2361,7 +2387,11 @@ void main() {
     // Evaluate a continuous film on the visible skin in head-local space.
     // The nose-side endpoint in bake_face.py is (.023, .1422) in
     // absolute scan coordinates. Apply the head fit and mirror for the shut eye.
+    #ifdef FINE_FACE
+    const vec2 innerCorner = vec2(.0181, .1366);
+    #else
     const vec2 innerCorner = vec2(.01714, .12944);
+    #endif
     float side = step(0., surface.x);
     float down = innerCorner.y - surface.y;
     float flow = max(0.,eyeBleedTime - side*.18);
@@ -2890,6 +2920,8 @@ export function bakedPair(name: string, near: () => Splat[] | undefined, far: ()
   });
   return shapes && dressCloud(shapes, false);
 }
+// For a surface that comes as finished samples.
+export const sampledPair = (near: Splat[], far: Splat[]) => dressCloud({ near: splatGeometry(near), far: splatGeometry(far) }, false);
 function withDistant(mesh: THREE.Mesh, coarse: THREE.BufferGeometry) {
   const { geometry, material } = mesh;
   // The template owns both buffers. Three's native LOD clones only the mesh

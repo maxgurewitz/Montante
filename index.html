@@ -67,6 +67,12 @@
         <label>Change <input id="season-moment" type="range" min="0" max="20" step="0.05"> <output id="season-seconds" for="season-moment"></output></label>
         <button id="frame-cost" type="button">Measure</button> <output id="frame-costs" for="frame-cost"></output>
       </section>
+      <div id="face-tools" role="group" aria-label="New face for the fighter" hidden>
+        <button id="face-new" aria-pressed="true" title="The new face, or the old one">New face</button>
+        <button id="face-view" title="Switch the camera">Face</button>
+        <button id="face-turn" title="Turn the camera an eighth of a turn">Turn</button>
+        <button id="face-enemies" aria-pressed="false">Enemies</button>
+      </div>
       <section id="fight-tools" aria-label="The fight" hidden>
         <label>Fight <select id="fight-foe"></select></label>
         <label id="fight-many">How many <select id="fight-count"></select></label>

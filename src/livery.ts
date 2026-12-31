@@ -88,6 +88,15 @@ export function dress(fighter: Figure, livery: Livery) {
   }
   for (const steel of fighter.outfit?.plates ?? []) recolor(steel, outfit);
 }
+// The eyes in it are the same man's.
+export function dressFace(head: T.Object3D, livery: Livery) {
+  if (livery === "bone") recolor(head, (color, metal, rough) => {
+    if (rough < .5) return;
+    dyes.head(color, metal, rough);
+    // This skin catches more of the light than the old one did.
+    if (rough < .9) color.multiplyScalar(.76);
+  });
+}
 export function dressCape(parts: readonly T.Mesh[], livery: Livery) {
   if (livery === "bone") for (const part of parts) recolor(part, outfit);
 }
