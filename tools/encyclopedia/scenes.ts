@@ -196,7 +196,7 @@ export const scenes: Record<string, Scene> = {
 
   // ---- Moves
   "aimed-cuts": {
-    seed: 5, lens: 1.7, foes: [["wolf", 0, 5], ["wolf", 6.5, 1]],
+    seed: 7, lens: 1.7, foes: [["wolf", 0, 5], ["wolf", 7.5, 1]],
     *play(sight) {
       yield* wait(.3, { aim: ahead(sight) });
       yield* cutDown(sight);
@@ -257,7 +257,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["slam"], 1) ?? unhurt(seen),
   },
   "back-slam": {
-    seed: 7, lens: 1.8, foes: [["crocodile", 0, 5]],
+    seed: 3, lens: 1.8, foes: [["wolf", 0, 4]],
     *play(sight) {
       while (!danger(sight)) yield { aim: ahead(sight) };
       yield* wait(.1, { aim: ahead(sight), leap: true });

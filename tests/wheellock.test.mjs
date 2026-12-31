@@ -814,6 +814,7 @@ test("unsteady aim makes the hand slip, and a blow knocks it away",()=>{
     g.play(1/60,turned);
     assert.ok(g.play(.12,turned).at(-1).slip>.9);
     assert.ok(g.holding());
+    assert.ok(rules.Gait.sweep[g.f]<.4,"back towards the front");
     const after=g.play(.6,turned).at(-1);
     assert.ok(after.slip===0 && after.grasp===1);
     assert.deepEqual(cues.filter(c=>c.startsWith("pistol")),["pistolSlipped"]);
@@ -834,4 +835,25 @@ test("circling for the gloves goes straight into the spin",()=>{
   assert.equal(rules.Gait.slip[g.f],0);
   g.play(1/60,{k:"whirl",way:1});
   assert.ok(rules.Whirling.has(g.f) && !g.holding());
+});
+
+test("the arm goes round for the whole of the charge, and is on the grip before the draw",()=>{
+  for(const [species,distance] of [[undefined,0],["folk-crocodile",5]]){
+    const g=handled(species,distance), {holdSeconds,coilSeconds}=pistolStats;
+    const sweep=[];
+    let last=new Vector3(), still=0;
+    for(let i=0;i<holdSeconds*60;i++){
+      const [t]=g.play(1/60,...i ? [g.aim] : g.press);
+      sweep.push(rules.Gait.sweep[g.f]);
+      if(t.grasp===1 && i<(holdSeconds-coilSeconds)*60-1)assert.ok(sweep.at(-1)>sweep.at(-2),`it stops at ${i}`);
+      const palm=supportPalm(rules.rigOf(g.f),new Vector3()).sub(rules.Position.at(g.f)), speed=palm.distanceTo(last)*60;
+      if(i>10 && !t.swing){
+        assert.ok(speed<14,`the hand jumps at ${i}: ${speed.toFixed(1)} m/s`);
+        still=speed<.12 ? still+1 : 0;
+        assert.ok(still<8,`nothing moves at ${i}`);
+      }
+      last=palm;
+    }
+    assert.ok(sweep[Math.round((holdSeconds-coilSeconds)*60)+1]>.97);
+  }
 });
