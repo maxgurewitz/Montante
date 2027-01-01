@@ -37,7 +37,6 @@ export class CapeHang implements Drape {
   // How far the cloth has been drawn in, because it had turned inside out.
   private drawn = 0;
   // Whether the left arm reaches back, and lifts the cape off his back from below.
-  // Only the fixture of the pistol tries that out.
   reaching = false;
   private readonly inside = [0, 1, 2].map(() => new T.Vector3());
   private readonly under = new T.Vector3();

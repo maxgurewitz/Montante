@@ -69,7 +69,7 @@ export function perform(f: Entity, act: Act) {
 // With nobody in reach of the sword, now or in a moment, a press that is held
 // only draws the pistol. Which it is shows when it is let go.
 const longestClick = .25;
-const drawsInstead = (f: Entity) => Study.handling[arena] === 1 && Drawing.has(f) && !Drawing.released[f] && !pistolAiming(f) && !Drawing.held.on[f] &&
+const drawsInstead = (f: Entity) => Drawing.has(f) && !Drawing.released[f] && !pistolAiming(f) && !Drawing.held.on[f] &&
   swingOf(f) < 0 && !Leaping.has(f) && !BombCast.has(f) && now > LeapMemory.slamUntil[f] && nobodyNear(f);
 const canDraw = (f: Entity) => canAct(f) && !Held.has(f) && !Leaping.has(f) && !GiftWalk.has(f) && !isOffBalance(f) && !Whirling.has(f);
 // What the player asked for while the pistol kept a hand busy.
