@@ -83,20 +83,29 @@ export function swordContactInterval(previous: number, next: number, special: Ru
   return true;
 }
 
+// How much of their extra grip the moccasins have. Up to an ordinary sprint it
+// is all there: they carve round where other boots would slide, and only turning
+// right back costs them their footing, for half as long. The speed that they
+// add wears it off, and has risks of its own.
+const surefoot = { until: sprintSpeed, gone: 11, angle: 150, skid: .5, grip: 2, grippedAtSpeed: 1.24 } as const;
+const sureness = (speed: number, winged: boolean) => winged ? 1 - MathUtils.smoothstep(speed, surefoot.until, surefoot.gone) : 0;
+
 // Faster turns overload the outside boot at a shallower angle. Keep the
 // entry speed for the whole catch so braking cannot shorten it mid-step.
 export function turnSkid(speed: number, angle: number, winged = false) {
   const pace = speed / sprintSpeed;
   const load = MathUtils.smoothstep(pace, .63, 1);
-  const threshold = MathUtils.degToRad(MathUtils.lerp(winged ? 145 : 123, winged ? 107 : 70, load)) / Math.max(1, pace);
+  const sure = sureness(speed, winged);
+  const limit = MathUtils.lerp(winged ? 145 : 123, winged ? 107 : 70, load) / Math.max(1, pace);
+  const threshold = MathUtils.degToRad(MathUtils.lerp(limit, surefoot.angle, sure));
   if (load <= .02 || angle < threshold) return;
   const severity = MathUtils.clamp((angle-threshold)/(Math.PI-threshold), 0, 1);
-  // Below the moccasin ceiling the boot regains traction sooner. Use road
-  // speed for both sets of footwear so gearing up doesn't change the curve.
+  // Below the moccasin ceiling the boot regains traction sooner. Both sets of
+  // footwear go by road speed.
   const skidSpeedFraction = Math.min(1, speed / wingedSprintSpeed);
   return {
     load,
-    duration: skidSpeedFraction * pace * MathUtils.lerp(.26, .72 + .54*severity, load),
+    duration: skidSpeedFraction * pace * MathUtils.lerp(.26, .72 + .54*severity, load) * MathUtils.lerp(1, surefoot.skid, sure),
     exitSpeed: speed * (.4 - .375*severity),
   };
 }
@@ -164,7 +173,8 @@ export function steer(
   const reversal = Math.abs(error) > (winged ? 2.66 : 2.25) && speed >= 0.1;
   // At a sprint the boots can only supply so much lateral acceleration.
   // As speed falls, the runner can carve a progressively tighter arc.
-  const lateralGrip = MathUtils.lerp(25, 6.8, MathUtils.smoothstep(effort,.50,1)) * (winged ? 1.24 : 1);
+  const lateralGrip = MathUtils.lerp(25, 6.8, MathUtils.smoothstep(effort,.50,1)) 
+    * (winged ? MathUtils.lerp(surefoot.grippedAtSpeed, surefoot.grip, sureness(speed, winged)) : 1);
   const turnRate = Math.min(
     winged ? 21 : 15,
     lateralGrip / Math.max(0.1, speed),
