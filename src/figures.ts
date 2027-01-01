@@ -512,7 +512,7 @@ const sliver = .3;
 // How far the joints of a dead one give, next to those of most. A long armoured
 // back stays stiff, and a small monkey flops.
 const looseness: Partial<Record<(typeof bestiary)[number]["species"], number>> = {
-  bull: .85, crocodile: .7, "folk-crocodile": .7, "folk-goat": .95, "folk-hyena": .95, "folk-monkey": 1.2,
+  bull: .85, crocodile: .7, goat: .95, hyena: .95, monkey: 1.2,
 };
 
 export class DeathFX {
