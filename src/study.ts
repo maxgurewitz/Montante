@@ -55,6 +55,7 @@ export class StudyTools {
   private readonly still = input("horns-still");
   private readonly glow = input("eyes-glow");
   private readonly flare = input("eyes-flare");
+  private readonly strength = input("eyes-strength");
   private readonly sun = input("horns-hour");
   // How far from its usual hour a fixture plays.
   private hours = 0;
@@ -114,6 +115,8 @@ export class StudyTools {
     for (const box of [this.newHorns, this.closer, this.glow, this.flare]) box.onchange = () => { box.blur(); this.lookAtHorns(); };
     this.still.onchange = () => { this.still.blur(); this.tell(); };
     this.sun.oninput = () => { this.time.value = String(Math.round(this.sun.valueAsNumber * 60)); this.applyTime(); };
+    this.strength.oninput = () => this.lookAtHorns();
+    this.strength.onpointerup = () => this.strength.blur();
     this.sun.onpointerup = () => this.sun.blur();
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
@@ -304,7 +307,7 @@ export class StudyTools {
   }
   private lookAtHorns() {
     const { horns, eyes } = this.scene;
-    eyeShine.value = eyes && this.glow.checked ? 1 : 0;
+    eyeShine.value = eyes && this.glow.checked ? this.strength.valueAsNumber : 0;
     eyeShine.flared = !!eyes && this.flare.checked;
     hornShine.value = !horns || eyes || this.newHorns.checked ? 1 : 0;
     this.cameraman.close = horns && this.closer.checked ? hornsYaw : undefined;
