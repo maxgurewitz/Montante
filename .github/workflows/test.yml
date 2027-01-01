@@ -17,10 +17,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Each machine takes every ninth file. More of them would hardly help, as no
+    # run is shorter than its longest file. GitHub gives us 20 at once, and the
+    # publishing needs some of those as well.
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -29,11 +32,11 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
-      - run: node --test --test-shard=${{ matrix.part }}/8 --test-reporter=./tools/test_times.mjs --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=stdout tests/*.test.mjs
+      - run: node --test --test-shard=${{ matrix.part }}/9 tests/*.test.mjs
 
   report:
     needs: test
-    if: ${{ failure() && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.test.result != 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       issues: write

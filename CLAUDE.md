@@ -4,7 +4,7 @@ A push to `main` goes live without waiting for the tests:
 
 ```
 push to main ─┬─► pages.yml   type check, build, size check ──► live
-              └─► test.yml    every test ──► if one fails: an issue, "Tests fail on main"
+              └─► test.yml    every test, on nine machines ──► if one fails: an issue, "Tests fail on main"
 ```
 
 The full suite takes minutes and keeps growing, and waiting for it held up every deploy. So a broken change can be live for a while. We accept that, notice it quickly, and take the change back.
@@ -33,5 +33,9 @@ If it fails:
 4. Close the issue once the tests pass again. While it is open, further failures open no new one.
 
 Never skip or loosen a test to make it pass.
+
+## Keeping the tests fast
+
+`test.yml` shares the test files out among nine machines with `--test-shard`. A file is never split, so the longest one sets the pace. Put new tests into a file of their own or a short one, and split a file that runs for more than a minute and a half. If all machines have grown slow, raise the number in `part` and in the command together.
 
 If the site is down and a deploy is too slow, the owner can go back to an earlier version in Cloudflare's dashboard, under the Worker `montante`, Deployments. Revert the commit as well, or the next push puts it back.
