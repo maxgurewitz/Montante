@@ -67,19 +67,22 @@ export function drillAgain() {
 const next = (stage: "ready" | "run" | "on" | "after") => { Drill.stage.set(arena, stage); Drill.age[arena] = 0; };
 
 // The nearest place where neither a tree nor tall grass hides him, and the way
-// that he faces there. A run needs room from one end to the other.
+// that he faces there. A run needs room from one end to the other, and no treetop
+// between it and the camera, which looks down from behind `view`.
 const track = 17;
-function clearing({ x, z }: { x: number; z: number }, yaw: number) {
-  const { runs } = setup(), ways = runs ? [0, .4, -.4, .8, -.8, 1.2, -1.2] : [0];
+function clearing({ x, z }: { x: number; z: number }, view: number) {
+  const yaw = view + across, { runs } = setup(), ways = runs ? [0, .4, -.4, .8, -.8, 1.2, -1.2] : [0];
   const clear = (at: { x: number; z: number }, way: number) => {
     const end = { x: at.x - track * Math.sin(way), z: at.z - track * Math.cos(way) };
     return !wood.firstImpact(Position.at(fighterAt(0)).clone().set(at.x, 0, at.z), end.x - at.x, end.z - at.z, bodyRadius + 1.3) && wood.open(end.x, end.z, 3) &&
       [.3, .6, .85].every(share => land().tallGrass(at.x + share * (end.x - at.x), at.z + share * (end.z - at.z), 1.6) <= .2);
   };
-  for (const [room, grass] of [[6, .04], [6, .15], [5, 1]]) for (let ring = 0; ring < 12; ring++) for (let i = 0; i < 1 + 6 * ring; i++) {
+  const seen = (at: { x: number; z: number }, way: number) => [0, .2, .4, .6, .8, 1].every(share =>
+    wood.open(at.x - share * track * Math.sin(way) + 3.5 * Math.sin(view), at.z - share * track * Math.cos(way) + 3.5 * Math.cos(view), 5));
+  for (const [room, grass] of [[6, .04], [6, .15], [5, 1]]) for (let ring = 0; ring < (runs ? 20 : 12); ring++) for (let i = 0; i < 1 + 6 * ring; i++) {
     const round = 2 * Math.PI * i / (1 + 6 * ring), place = { x: x + 2.5 * ring * Math.cos(round), z: z + 2.5 * ring * Math.sin(round) };
     if (!wood.open(place.x, place.z, runs ? 3 : room) || land().tallGrass(place.x, place.z, runs ? 1.6 : 2.6) > grass) continue;
-    for (const turn of ways) if (!runs || clear(place, yaw + turn)) return { ...place, yaw: yaw + turn };
+    for (const turn of ways) if (!runs || clear(place, yaw + turn) && (grass === 1 || seen(place, yaw + turn))) return { ...place, yaw: yaw + turn };
   }
   return { x, z, yaw };
 }
@@ -132,7 +135,7 @@ export function stepDrill() {
   }
   const f = fighterAt(0), { runs } = setup();
   if (!drilling()) {
-    const place = clearing(Position.at(f), viewOf(0).yaw + across);
+    const place = clearing(Position.at(f), viewOf(0).yaw);
     // A run begins from his left, so that he goes by on this side of them each time.
     Drill.add(arena, { ...place, from: { x: place.x, y: place.z }, side: runs ? -1 : 1 });
     laySceneFor(f);
