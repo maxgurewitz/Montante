@@ -99,10 +99,6 @@ export function nextWave(staged = false, lead = 0) {
   }
   if (scene.horns && !picked) {
     Wave.size[arena] = spawnHorned();
-    if (scene.eyes) {
-      const { x, z } = Position.at(living.fighters.first), yaw = hornsYaw + .32;
-      raiseCyclops(entry.set(x - 12.5 * Math.sin(yaw), 0, z - 12.5 * Math.cos(yaw)), hornsYaw, bossStrength(Wave.number[arena], false));
-    }
     return;
   }
   const drilling = first && scene.drill !== undefined;

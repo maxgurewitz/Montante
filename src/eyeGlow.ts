@@ -18,10 +18,6 @@ import { actOf, actShare } from "./rules/temper";
 // taken into account, and around each eye hangs a small soft halo. It only
 // shows at night.
 
-// 0 leaves the eyes as they were. `flared` shows them as they are before a blow,
-// for the study of eyes.
-export const eyeShine = { value: 0, flared: false };
-
 const { clamp, lerp, smoothstep } = T.MathUtils;
 const gold = (hex: number) => new T.Color(hex);
 // `halo` is how many times as wide as the eye its halo is.
@@ -45,7 +41,6 @@ const gathering = (calm: number, t: number) => lerp(calm, flare, clamp(t, 0, 1) 
 export function beastHeat(e: Entity) {
   const form = Enemy.form[e], ember = embers[form];
   if (!ember) return 0;
-  if (eyeShine.flared) return flare;
   const act = actOf(e), t = act ? actShare(e) : 0;
   if (act === "daze" || act === "stumble") return dull;
   if (Reeling.has(e)) return .4 * ember.calm;
@@ -61,7 +56,6 @@ export function beastHeat(e: Entity) {
 }
 export function giantHeat() {
   if (!Cyclops.left[cyclops] || Cyclops.blind[cyclops]) return 0;
-  if (eyeShine.flared) return flare;
   const state = Cyclops.state.of(cyclops), age = Cyclops.age[cyclops];
   if (state === "stunned" || state === "reel" || state === "clutch") return dull;
   if (state !== "attack") return giant.calm;
@@ -71,7 +65,6 @@ export function giantHeat() {
 export function headHeat(head: number) {
   const ember = heads[head];
   if (!ember || !hasHead(head)) return 0;
-  if (eyeShine.flared) return flare;
   return Mind.has(chimera) && attacksWith(head) && (isState("wind") || isState("rush")) ? flare : ember.calm;
 }
 // How much of it shows. Nothing does until the sun has set, and even at night it
@@ -83,7 +76,7 @@ export class EyeFire {
   private heat = 0;
   update(heat: number, dt: number) {
     const now = this.heat = T.MathUtils.damp(this.heat, heat, heat > this.heat ? 9 : 4, dt);
-    return eyeShine.value * now * darkness();
+    return now * darkness();
   }
 }
 

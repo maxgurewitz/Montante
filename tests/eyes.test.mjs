@@ -3,47 +3,40 @@ import { after, before, mock, test } from "node:test";
 import { Color, PerspectiveCamera, Texture, TextureLoader, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, glow, bestiary, Figure, eyed, dayNight, cyclopsLives, act;
+let r, glow, bestiary, Figure, dayNight, pickFight, act;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
   glow = await r.load("/src/eyeGlow.ts");
   ({ bestiary } = await r.load("/src/bestiary.ts"));
   ({ Figure } = await r.load("/src/figures.ts"));
-  ({ eyed } = await r.load("/src/rules/fixtures.ts"));
+  ({ pickFight } = await r.load("/src/rules/waves.ts"));
   ({ dayNight } = await r.load("/src/dayNight.ts"));
-  ({ cyclopsLives } = await r.load("/src/rules/cyclops.ts"));
   ({ act } = await r.load("/src/rules/temper.ts"));
 });
 after(async () => { mock.restoreAll(); await r?.close?.(); });
 
 const formOf = species => bestiary.findIndex(kind => kind.species === species);
-const lay = study => {
+const lay = () => {
   const game = new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "eyes", study });
+  r.layRun({ seed: 5, players: 1, fixture: "horns", study: { still: true } });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
-  return n => { for (let i = 0; i < n; i++) { game.enter(); r.Health.left[r.fighterAt(0)] = 100; r.advance([{ ...r.idle(), acts: [] }]); } };
 };
 
-test("nobody's eyes glow until they are switched on", () => {
-  assert.equal(glow.eyeShine.value, 0);
-  assert.equal(new glow.EyeFire().update(1, 10), 0);
-});
-
-test("everyone with golden eyes stands in the study, and the Cyclops behind them", () => {
-  const step = lay({ still: true });
-  assert.deepEqual(r.living.enemies.list().map(e => bestiary[r.Enemy.form[e]].species), [...eyed]);
-  assert.ok(cyclopsLives());
-  for (const species of eyed) assert.ok(glow.emberOf(formOf(species)));
+test("golden eyes glow, and no others", () => {
+  for (const species of ["goat", "wolf", "jackal", "bull"]) assert.ok(glow.emberOf(formOf(species)), species);
   for (const species of ["hyena", "monkey", "crocodile", "turkey-vulture"]) assert.equal(glow.emberOf(formOf(species)), undefined);
-  step(400);
-  assert.equal(r.Cyclops.state.of(r.cyclops), "roam");
-  assert.ok(r.living.enemies.count === 4 && cyclopsLives());
+  const fire = new glow.EyeFire();
+  dayNight.setHour(12);
+  assert.equal(fire.update(1, 10), 0);
+  dayNight.setHour(22);
+  assert.ok(fire.update(1, 10) > .15);
 });
 
 test("eyes flare as a blow is prepared, and nearly go out in a stumble", () => {
-  lay({ still: true });
+  lay();
+  pickFight("goat", 1);
   const ram = r.living.enemies.list()[0], heat = () => glow.beastHeat(ram), calm = heat();
   act(ram, "paw");
   const begun = heat();
@@ -56,6 +49,7 @@ test("eyes flare as a blow is prepared, and nearly go out in a stumble", () => {
   r.Acting.remove(ram);
   r.Temper.grudge[ram] = 1;
   assert.ok(heat() > calm);
+  pickFight("cyclops", 1);
   const c = r.cyclops, usual = glow.giantHeat();
   r.Cyclops.state.set(c, "attack"); r.Cyclops.move.set(c, "grab"); r.Cyclops.age[c] = .9;
   assert.ok(glow.giantHeat() > 2 * usual);

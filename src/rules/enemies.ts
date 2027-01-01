@@ -12,7 +12,7 @@ import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { felled } from "./flow";
 import { carryPast, cutInto } from "./into";
-import { bossKinds, type Foe, eyed, formOf, horned, hornsYaw, isBoss } from "./fixtures";
+import { bossKinds, type Foe, formOf, horned, hornsYaw, isBoss } from "./fixtures";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
 import { drawBlood } from "./gifts";
@@ -196,7 +196,7 @@ export const heldStill = () => Study.still[arena] === 1 && !!fixture().horns;
 export function spawnHorned() {
   const at = Position.at(fighterAt(0)), foe = Study.foe.of(arena), asked = isBoss(foe) ? undefined : foe;
   const kind = asked && bestiary[formOf(asked)], many = kind && "liveLimit" in kind ? Math.min(3, kind.liveLimit) : 3;
-  const cast: readonly Foe[] = asked ? Array<Foe>(many).fill(asked) : fixture().eyes ? eyed : horned, middle = (cast.length - 1) / 2, away = asked ? 4.6 : 6.2;
+  const cast: readonly Foe[] = asked ? Array<Foe>(many).fill(asked) : horned, middle = (cast.length - 1) / 2, away = asked ? 4.6 : 6.2;
   return cast.filter((kind, i) => {
     const bearing = hornsYaw - (i - middle) * (asked ? .42 : .33), e = addEnemy(formOf(kind), at.x - away * Math.sin(bearing), at.z - away * Math.cos(bearing));
     if (e) Facing.yaw[e] += asked && many > 1 ? [.35, Math.PI / 2, Math.PI - .35][i] : .55 * Math.sign(i - middle);
