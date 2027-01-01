@@ -57,7 +57,7 @@ export const spirit = (e: Entity) => isBull(e) ? 1.06 + .2 * Temper.rage[e] : 1;
 export const restOf = (e: Entity, rest: number) => !hasWits() ? rest : isBull(e) ? rest * (1 - .33 * Temper.rage[e]) : isRam(e) ? rest * (1 - .2 * Temper.grudge[e]) : isApe(e) && Temper.raves[e] > 0 ? .3 * rest : rest;
 export const raves = (e: Entity) => hasWits() && isApe(e) && Temper.raves[e] > 0;
 // From here a ram begins its run, and not its blow.
-export const chargesFrom = 8.5, buttsFrom = 3.5;
+export const chargesFrom = 11, buttsFrom = 3.5, runsFrom = 6.5;
 
 // Which way it turns, if that is neither where it goes nor its prey.
 export function yawFor(e: Entity): number | undefined {
@@ -157,16 +157,20 @@ export function missed(e: Entity, hit: boolean) {
 export function goOnWay(e: Entity, kind: ActKind, before: number, dt: number): boolean {
   const t = actShare(e), prey = Enemy.prey[e], crosses = (moment: number) => before < moment && t >= moment;
   if (kind === "paw") {
-    // It makes up its mind before it goes. The angrier, the worse it aims.
-    const lead = .30, { observed } = Runner, wild = .16 * Temper.grudge[e] * Acting.way[e];
-    if (t < .82) Temper.aim[e] = toward(e, Position.x[prey] + lead * observed.x[prey], Position.z[prey] + lead * observed.y[prey]) + wild;
+    // It makes up its mind before it goes. The angrier, the less carefully it aims.
+    if (t < .9) Temper.aim[e] = meets(e, prey, (1 - t) * Acting.length[e]) + .04 * Temper.grudge[e] * Acting.way[e];
     if (t < 1) return false;
     act(e, "charge");
     return true;
   }
   if (kind === "charge") {
-    const { x, z } = Position, yaw = Temper.aim[e], past = -(x[prey] - x[e]) * sin(yaw) - (z[prey] - z[e]) * cos(yaw);
-    if (past > -1.1 && t < 1) return false;
+    const { x, z } = Position, yaw = Temper.aim[e], ahead = -(x[prey] - x[e]) * sin(yaw) - (z[prey] - z[e]) * cos(yaw);
+    // It bends its line a little as it comes. Near you it can't any more, and that
+    // is the moment to step aside.
+    if (ahead < commitsAt) Acting.walked[e] = 1;
+    if (!Acting.walked[e]) Temper.aim[e] += clamp(turnTo(yaw, meets(e, prey, 0)), -bends * dt, bends * dt);
+    // Nothing that heavy stops at once. It runs on far past you.
+    if (ahead > -overrun && t < 1) return false;
     Temper.grudge[e] = min(3, Temper.grudge[e] + 1);
     act(e, "skid");
     return true;
@@ -189,6 +193,14 @@ export function goOnWay(e: Entity, kind: ActKind, before: number, dt: number): b
   if (kind === "lurk") return lurk(e, prey, dt);
   return false;
 }
+// Where it has to go to meet you, if you go on as you do now.
+function meets(e: Entity, prey: Entity, wait: number) {
+  const { observed } = Runner, { x, z } = Position;
+  let after = wait;
+  for (let i = 0; i < 3; i++) after = min(1.9, wait + hypot(x[prey] + after * observed.x[prey] - x[e], z[prey] + after * observed.y[prey] - z[e]) / runsAt(e));
+  return toward(e, x[prey] + after * observed.x[prey], z[prey] + after * observed.y[prey]);
+}
+const commitsAt = 2.5, overrun = 5, bends = .6;
 function lurk(e: Entity, prey: Entity, dt: number) {
   const { x, z } = Temper.grave, d = distanceTo(e, prey), leave = (after: number) => { Acting.remove(e); Temper.wayIn[e] = after; return true; };
   if (!isStanding(prey)) return leave(3);
@@ -238,7 +250,7 @@ const push = new Vector2();
 export function overture(e: Entity, choice: AttackKind, distance: number, prey: Entity): boolean {
   if (isRam(e)) {
     if (distance <= buttsFrom) return false;
-    if (!seen(e, prey) || (!Temper.grudge[e] && blocked(e, prey) && roll(e) < .75)) { Enemy.timer[e] = .35; return true; }
+    if (!seen(e, prey) || (!Temper.grudge[e] && blocked(e, prey) && roll(e) < .75) || (distance < runsFrom && roll(e) < .9)) { Enemy.timer[e] = .35; return true; }
     act(e, "paw", actSeconds.paw * (1 - .13 * Temper.grudge[e]));
     return true;
   }
@@ -273,10 +285,11 @@ function goTo(e: Entity, x: number, z: number, pace: number, quick: number) {
   move.x = dx / far; move.z = dz / far; move.pace = pace * smoothstep(far, .05, .8); move.quick = quick;
   return move;
 }
-export const chargeSpeed = 6.9;
+export const chargeSpeed = 7.8;
+const runsAt = (e: Entity) => chargeSpeed + .5 * Temper.grudge[e];
 export function wayMove(e: Entity, prey: Entity): Move | undefined {
   const kind = actOf(e), t = kind ? actShare(e) : 0, own = Enemy.pace[e], d = distanceTo(e, prey), at = toward(e, Position.x[prey], Position.z[prey]);
-  if (kind === "charge") return along(Temper.aim[e], chargeSpeed / own, 7);
+  if (kind === "charge") return along(Temper.aim[e], runsAt(e) / own, 7);
   if (kind === "skid") return along(Temper.aim[e], .9 * (1 - smoothstep(t, 0, .45)), 12);
   if (kind === "scamper") return along(at + PI + .4 * Acting.way[e] * sin(6 * t), 1.75 * (1 - .8 * smoothstep(t, .7, 1)), 16);
   if (kind === "lurk") return Acting.age[e] > 0 ? stay() : goTo(e, Temper.grave.x[e], Temper.grave.z[e], 1.35, 5);
@@ -289,7 +302,7 @@ export function wayMove(e: Entity, prey: Entity): Move | undefined {
   if (kind === "tantrum") return along(at + PI / 2 * (sin(2 * PI * 2.4 * Acting.age[e]) < 0 ? -1 : 1), .55 * (1 - smoothstep(t, .8, 1)), 30);
   if (kind) return stay();
   // Nobody is run down by something that they can't see.
-  if (isRam(e)) return Temper.called[e] && d > 4 && !seen(e, prey) ? along(at, 1.2, 4) : undefined;
+  if (isRam(e)) return Temper.called[e] && d > buttsFrom ? runUp(e, prey) : undefined;
   if (isApe(e)) return Temper.raves[e] > 0 ? along(at + .35 * sin(6 * now + e), 1.5, 12) : hide(e, prey, d);
   if (isBull(e) && !Temper.called[e]) {
     // No hurry, and no detours.
@@ -297,6 +310,16 @@ export function wayMove(e: Entity, prey: Entity): Move | undefined {
     move.x = -sin(at) * radial - .32 * cos(at) * Temper.round[e]; move.z = -cos(at) * radial + .32 * sin(at) * Temper.round[e];
     move.pace = .88 * spirit(e) * (1 + .8 * smoothstep(d, 6, 10)); move.quick = 3;
     return move;
+  }
+}
+// It backs off for a good long run, from the nearest place where you can see it.
+const place = new Vector3();
+function runUp(e: Entity, prey: Entity) {
+  const { x, z } = Position, from = Math.atan2(z[e] - z[prey], x[e] - x[prey]);
+  for (const r of [9, 7.5, 6]) for (let i = 0; i < 15; i++) {
+    const a = from + .22 * Math.ceil(i / 2) * (i % 2 ? 1 : -1);
+    place.set(x[prey] + r * cos(a), 0, z[prey] + r * sin(a));
+    if (inView(seatOf(prey), place, .9)) return goTo(e, place.x, place.z, 1.5, 6);
   }
 }
 // Behind the broadest back there is, seen from the fighter.
@@ -364,7 +387,7 @@ export function collide(dt: number) {
     if (actOf(e) !== "charge") continue;
     const tree = wood.firstImpact(at, -.3 * sin(yaw), -.3 * cos(yaw), .5 * size);
     if (!tree || -tree.normal.x * sin(yaw) - tree.normal.y * cos(yaw) > -.55) continue;
-    wood.bump(tree, tree.normal, chargeSpeed);
+    wood.bump(tree, tree.normal, runsAt(e));
     fx.enemyStomps(e, to.setY(0), .8);
     crash(e, 2.4);
   }
