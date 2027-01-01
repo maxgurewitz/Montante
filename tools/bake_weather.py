@@ -1,113 +1,135 @@
-"""Make the sounds of the weather with NumPy and ffmpeg: rain, a downpour, a gale and thunder."""
+"""Cut the sounds of the weather from real recordings: rain, a downpour, a gale and thunder.
+
+All of the recordings are CC0, see references/art-credits.txt. Needs NumPy and ffmpeg."""
 from pathlib import Path
+import re
 import subprocess
+import tempfile
 
 import numpy as np
 
-rate = 24000
+rate = 32000
+# A loop comes with a little of itself before and after, so that the padding of
+# an MP3 never falls into it. src/weather/sound.ts knows both lengths.
+lead = .1
 out = Path(__file__).resolve().parents[1] / "src" / "weather"
+cache = Path(tempfile.gettempdir()) / "montante-weather"
+cache.mkdir(parents=True, exist_ok=True)
+field = "https://raw.githubusercontent.com/karolpiczak/ESC-50/33c8ce9eb2cf0b1c2f8bcf322eb349b6be34dbb6/audio/"
+blanket = "https://raw.githubusercontent.com/rafaelmardojai/blanket/88127f234de8471d5593dc482e2f2fddf1981045/data/resources/sounds/"
 
 
-def noise(rng, count, low, high, slope=0.):
-    """Noise between two pitches. It loops, as it is made in whole circles."""
-    f = np.fft.rfftfreq(count, 1 / rate)
-    shape = (1 - np.exp(-(f / low) ** 2)) * np.exp(-(f / high) ** 2) * np.maximum(f, 20.) ** slope
-    x = np.fft.irfft(np.fft.rfft(rng.standard_normal(count)) * shape, count)
-    return x / x.std()
+def take(name, low, high=15800, place=field):
+    """A recording in one channel, without the rumble of its microphone."""
+    path = cache / name
+    if not path.exists():
+        path.write_bytes(subprocess.check_output(["curl", "-fsSL", "--retry", "2", place + name]))
+    data = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-af", f"highpass=f={low},highpass=f={low},lowpass=f={high}",
+                                    "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"])
+    return np.frombuffer(data, "<f4").astype(float)
 
 
-def drops(rng, count, many, low, high, loud):
-    """Single drops. Each rings for a moment at a pitch of its own."""
-    sides = np.zeros((count, 2))
-    for _ in range(many):
-        pitch = low * (high / low) ** rng.random()
-        n = int(rate * (.006 + .030 * rng.random()))
-        t = np.arange(n) / rate
-        ring = np.sin(2 * np.pi * pitch * t * (1 + 2.2 * t)) * np.exp(-t * (260 + 420 * rng.random()))
-        ring[:24] *= np.linspace(0, 1, 24)
-        pan, level, at = rng.random(), loud * rng.random() ** 2.4, rng.integers(count)
-        where = (at + np.arange(n)) % count
-        sides[where, 0] += ring * level * np.sqrt(1 - pan)
-        sides[where, 1] += ring * level * np.sqrt(pan)
-    return sides
+def weave(rng, source, seconds, piece, overlap=.35):
+    """A loop of any length out of one recording. Pieces from here and there melt into each other."""
+    source = source[round(.03 * rate):-round(.03 * rate)]
+    source = source / source.std()
+    count, total = round(seconds / (piece * (1 - overlap))), round(seconds * rate)
+    hop = total / count
+    n = round(piece * rate)
+    fade = round(n - hop)
+    shape = np.ones(n)
+    shape[:fade] = np.sin(np.linspace(0, np.pi / 2, fade))
+    shape[-fade:] = shape[:fade][::-1]
+    loop, last = np.zeros(total), -n
+    for i in range(count):
+        # Never the same moment twice in a row.
+        start = max((int(rng.integers(len(source) - n)) for _ in range(12)), key=lambda at: min(abs(at - last), .35 * len(source)))
+        last = start
+        loop[(round(i * hop) + np.arange(n)) % total] += source[start:start + n] * shape
+    return loop
+
+
+def wide(rng, source, seconds, piece, middle=.45):
+    """The same rain on both sides, but never the same drops."""
+    left, right, both = (weave(rng, source, seconds, piece) for _ in range(3))
+    return np.column_stack([left + middle * both, right + middle * both]) / np.sqrt(1 + middle ** 2)
+
+
+def swell(seconds, *waves):
+    """Comes and goes, in whole circles, so that it loops."""
+    t = np.arange(round(seconds * rate)) / rate / seconds
+    return sum(level * np.sin(2 * np.pi * (times * t + phase)) for times, level, phase in waves)[:, None]
 
 
 def rain():
-    """Light rain on leaves: mostly single drops over a soft hiss."""
-    count, rng = 9 * rate, np.random.default_rng(1201)
-    swell = 1 + .16 * noise(rng, count, .12, .5)
-    hiss = np.column_stack([noise(rng, count, 1500, 7800, -.25) * .050 * swell + noise(rng, count, 320, 1500, -.4) * .020 for _ in "lr"])
-    return hiss + drops(rng, count, 2600, 1300, 6200, .34) + drops(rng, count, 420, 420, 1300, .30)
+    """A shower: the patter of medium rain, a sprinkle over grass, and drops near by."""
+    rng, seconds = np.random.default_rng(1301), 18
+    bed = wide(rng, take("5-188655-A-10.wav", 200), seconds, 2.6, .25) + .34 * wide(rng, take("4-181286-A-10.wav", 400), seconds, 3.1, .25)
+    near = .30 * wide(rng, take("5-203739-A-10.wav", 420), seconds, 2.3, .2) + .30 * wide(rng, take("2-81731-A-10.wav", 500), seconds, 2.4, .2)
+    return bed * (1 + swell(seconds, (2, .07, .1), (5, .05, .6))) + near * (1 + swell(seconds, (3, .22, .4), (7, .12, .9)))
 
 
 def downpour():
-    """Heavy rain: a broad roar, in which single drops are nearly lost."""
-    count, rng = 11 * rate, np.random.default_rng(1202)
-    sheet = 1 + .20 * noise(rng, count, .10, .7)
-    body = np.column_stack([noise(rng, count, 700, 8200, -.35) * .17 * sheet + noise(rng, count, 130, 900, -.5) * .075 * sheet for _ in "lr"])
-    return body + drops(rng, count, 7000, 900, 5200, .30) + drops(rng, count, 900, 260, 900, .34)
+    """Heavy rain: three storms at once."""
+    rng, seconds = np.random.default_rng(1302), 16
+    return wide(rng, take("4-177250-A-10.wav", 90), seconds, 2.9) + .8 * wide(rng, take("4-164206-A-10.wav", 90), seconds, 2.4) + \
+        .55 * wide(rng, take("4-161127-A-10.wav", 70), seconds, 3.1) * (1 + swell(seconds, (2, .16, .2), (3, .12, .7)))
 
 
 def gale():
-    """Wind that howls: three hollow throats that rise and fall, over a low rush."""
-    count, rng = 16 * rate, np.random.default_rng(1203)
-    window, hop = 2048, 512
-    frames = count // hop
-    audio, taper = np.zeros((count, 2)), np.hanning(window)
-    f = np.maximum(1., np.fft.rfftfreq(window, 1 / rate))
-    for frame in range(frames):
-        a = 2 * np.pi * frame / frames
-        push = .55 + .28 * np.sin(2 * a + .6) + .20 * np.sin(5 * a + 1.9) + .12 * np.sin(11 * a)
-        core = rng.standard_normal(window)
-        for side in range(2):
-            shape = .80 / (1 + (f / (190 + 150 * push)) ** 2)
-            for base, wide, level, k in [(330, .10, .95, 3), (560, .085, .62, 4), (905, .11, .34, 7)]:
-                throat = base * (1 + .34 * push + .06 * np.sin(k * a + side * .8 + k))
-                shape = shape + level * push * np.exp(-.5 * (np.log(f / throat) / wide) ** 2)
-            shape = shape + .075 * push ** 2 * np.exp(-.5 * (np.log(f / 2600) / .6) ** 2)
-            spectrum = np.fft.rfft(core * .85 + rng.standard_normal(window) * .53) * shape / (1 + (60 / f) ** 3)
-            block = np.fft.irfft(spectrum) * taper * (.35 + .65 * push)
-            where = (frame * hop + np.arange(window)) % count
-            audio[where, side] += block
-    return audio
+    """Gusts over open land, and the winter wind that howls in between."""
+    rng, seconds = np.random.default_rng(1303), 22
+    rush, howl = take("wind.ogg", 75, place=blanket), np.concatenate([take(f"3-117504-{part}-16.wav", 110)[1000:-1000] for part in "AB"])
+    push = 1 + swell(seconds, (2, .30, .1), (5, .20, .45), (9, .10, .8))
+    return wide(rng, rush, seconds, 5.2, .35) * push + .50 * wide(rng, howl, seconds, 3.4, .5) * push ** 1.6
 
 
 def thunder():
     """Three claps of seven seconds, from near to far. One file holds them in turn."""
-    rng, claps = np.random.default_rng(1204), []
-    for far in (0., .45, 1.):
-        count = 7 * rate
-        t = np.arange(count) / rate
-        sides = np.zeros((count, 2))
-        # Sound from along the whole bolt arrives one piece after the other.
-        for k in range(int(26 - 8 * far)):
-            at = .02 + (.5 + 3.4 * far + 1.7) * rng.random() ** 1.9
-            high, hold = (900 + 1900 * rng.random()) * (1 - .88 * far) * np.exp(-.75 * at), .09 + .5 * rng.random() * (1 + far)
-            level = np.exp(-.62 * at) * (.35 + .65 * rng.random())
-            shape = np.where(t > at, (1 - np.exp(-np.maximum(0, t - at) / (.003 + .09 * far))) * np.exp(-np.maximum(0, t - at) / hold), 0)
-            part, pan = noise(rng, count, 34, max(95., high), -.55), .25 + .5 * rng.random()
-            sides[:, 0] += part * shape * level * np.sqrt(1 - pan)
-            sides[:, 1] += part * shape * level * np.sqrt(pan)
-        rumble = (1 - np.exp(-t / (.10 + .5 * far))) * np.exp(-t / 1.9) * (1 + .45 * noise(rng, count, .5, 3.2))
-        for side in range(2):
-            sides[:, side] += .85 * noise(rng, count, 28, 130 - 40 * far, -.3) * rumble
-        if far == 0:
-            crack = noise(rng, count, 900, 6500) * np.exp(-t / .045) * np.minimum(1, t / .0015) * .9
-            sides += crack[:, None]
-        sides *= np.minimum(1, (7 - t) / 1.2)[:, None]
-        claps.append(np.tanh(1.5 * sides / np.abs(sides).max()) * (.92, .8, .62)[round(2 * far)])
+    rng, claps = np.random.default_rng(1304), []
+    for name, low, level in [("4-156993-A-19.wav", 34, .92), ("5-156999-A-19.wav", 32, .78), ("3-144891-A-19.wav", 30, .60)]:
+        x = take(name, low)
+        # From just before the blow.
+        slow = np.sqrt(np.convolve(x ** 2, np.ones(800) / 800, "same"))
+        begin = max(0, int(np.argmax(slow > .25 * slow.max())) - round(.05 * rate))
+        x = x[begin:-round(.03 * rate)]
+        x = x / np.abs(x).max()
+        # The recordings end before the sky is quiet. Their own last rumble rolls away.
+        rest = x[-round(1.5 * rate):]
+        sides = []
+        for delay in (0, .011):
+            tail = weave(rng, rest, 6, 1.1, .5)
+            seam, full = round(.9 * rate), np.zeros(7 * rate)
+            at = len(x) - seam
+            full[:len(x)] = x * np.minimum(1, np.arange(len(x), 0, -1) / seam) ** .5
+            n = min(len(tail), len(full) - at)
+            t = np.arange(n) / rate
+            full[at:at + n] += tail[:n] * rest.std() * np.minimum(1, t / .9) ** .5 * np.exp(-np.maximum(0, t - .5) / .9)
+            sides.append(np.roll(full, round(delay * rate)))
+        pair = np.column_stack(sides) * np.minimum(1, (np.arange(7 * rate) / rate) / .004)[:, None]
+        pair *= np.minimum(1, (7 - np.arange(7 * rate) / rate) / 1.)[:, None]
+        claps.append(level * pair / np.abs(pair).max())
     return np.concatenate(claps)
 
 
-def encode(audio, name, bitrate, peak=.86):
-    audio = peak * audio / np.abs(audio).max()
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(rate), "-ac", "2", "-i", "pipe:0",
-                    "-c:a", "libmp3lame", "-b:a", bitrate, str(out / f"{name}.mp3")], input=audio.astype("<f4").tobytes(), check=True)
-    print(name, round(len(audio) / rate, 2), "s, rms", round(float(np.sqrt((audio ** 2).mean())), 3))
+def encode(audio, name, bitrate, loud, loops=True):
+    """ is in LUFS. The few highest peaks are rounded off."""
+    if loops:
+        n = round(lead * rate)
+        audio = np.concatenate([audio[-n:], audio, audio[:n]])
+    wave = lambda x, *rest: subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-y", "-f", "f32le", "-ar", str(rate), "-ac", "2", "-i", "pipe:0", *rest],
+                                           input=x.astype("<f4").tobytes(), check=True, capture_output=True).stderr.decode()
+    heard = lambda x: float(re.findall(r"I:\s+(-?[\d.]+) LUFS", wave(x, "-af", "ebur128", "-f", "null", "-"))[-1])
+    audio = .5 * audio / np.abs(audio).max()
+    for _ in range(3):
+        audio = audio * 10 ** ((loud - heard(audio)) / 20)
+        audio = np.where(np.abs(audio) > .6, np.sign(audio) * (.6 + .34 * np.tanh((np.abs(audio) - .6) / .34)), audio)
+    wave(audio, "-c:a", "libmp3lame", "-b:a", bitrate, str(out / f"{name}.mp3"))
+    print(name, round(len(audio) / rate, 2), "s, peak", round(float(np.abs(audio).max()), 2), "LUFS", heard(audio))
 
 
 if __name__ == "__main__":
-    encode(rain(), "rain", "56k")
-    encode(downpour(), "downpour", "56k")
-    encode(gale(), "gale", "48k")
-    encode(thunder(), "thunder", "48k")
+    encode(rain(), "rain", "80k", -14.5)
+    encode(downpour(), "downpour", "80k", -15)
+    encode(gale(), "gale", "64k", -17)
+    encode(thunder(), "thunder", "64k", -15, loops=False)

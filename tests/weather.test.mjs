@@ -106,3 +106,23 @@ test("weather comes about once a season, as often as it should, and never to a b
   const wanted = { shower: .7, storm: .5, fog: .4, wind: .6, squall: .4 };
   for (const [kind, share] of Object.entries(wanted)) assert.ok(Math.abs(seen[kind] / seasons[climate[kind].season] - share) < .025, `${kind} ${seen[kind] / seasons[climate[kind].season]}`);
 });
+
+test("the rain and the thunder fall silent as soon as the game is stopped", async () => {
+  const { WeatherSound } = await server.ssrLoadModule("/src/weather/sound.ts"), sources = [];
+  const param = () => ({ value: 0, setTargetAtTime() {}, cancelScheduledValues() {} });
+  const context = { currentTime: 5, createGain: () => ({ context, gain: param(), connect: to => to, disconnect() {} }),
+    createBufferSource: () => { const source = { playbackRate: param(), connect: to => to, start() {}, stop(at) { this.ended = at ?? 0; } }; sources.push(source); return source; } };
+  const sound = { ambience: { context, out: {} }, decode: async () => ({ duration: 20 }) }, weather = new WeatherSound(sound);
+  assert.equal(sound.sky, weather, "the game can reach it");
+  weather.load();
+  await new Promise(done => setTimeout(done));
+  weather.update({ rain: 1, gale: .5 });
+  weather.thunder(0);
+  assert.equal(sources.length, 4);
+  for (const loop of sources.slice(0, 3)) assert.ok(loop.loopEnd <= 23 && loop.loopEnd > loop.loopStart);
+  sound.sky.hush();
+  assert.ok(sources.every(({ ended }) => ended !== undefined && ended < 5.5));
+  // Back in the game, the rain goes on.
+  weather.update({ rain: 1, gale: .5 });
+  assert.equal(sources.length, 7);
+});
