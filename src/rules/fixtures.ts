@@ -73,7 +73,7 @@ export type Foe = typeof foes[number];
 // towards the evening sun.
 export const horned = ["wolf", "goat", "crocodile", "bull", "hyena"] as const satisfies readonly Foe[];
 export const eyed = ["goat", "wolf", "jackal", "bull"] as const satisfies readonly Foe[];
-export const hornsYaw = 1.12, hornsHour = 17.1, eyesHour = 19.6;
+export const hornsYaw = 1.12, hornsHour = 17.1, eyesHour = 21.5;
 export const formOf = (foe: Foe) => bestiary.findIndex(({ species }) => species === foe);
 export const mostFoes = 9, usualFoes = 3;
 export const isBoss = (foe: Foe | undefined): foe is typeof bossKinds[number] => bossKinds.some(kind => kind === foe);
