@@ -461,7 +461,7 @@ function nextFrame(at: number) {
   }
   if (!halted) stage.adapt(elapsed);
   redraw = whole = false;
-  const dt = halted ? 0 : Math.min(.2, elapsed) * study.pace * (party.online ? 1 : show.tempo(elapsed));
+  const dt = halted ? 0 : Math.min(.2, elapsed) * study.pace;
   advance(dt);
   report();
   draw(dt);
