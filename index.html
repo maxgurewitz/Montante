@@ -80,18 +80,23 @@
         <button id="vista-waves" type="button">Waves</button>
         <label>Time of day <input id="vista-time" type="range" min="0" max="1439" step="1"> <output id="vista-hour" for="vista-time"></output></label>
         <label>Break <input id="vista-quiet" type="range" min="5" max="20" step="1" value="9"> <output id="vista-seconds" for="vista-quiet"></output></label>
+        <label>Weather <select id="vista-act"></select> <output id="vista-now"></output></label>
+        <output id="vista-speed" aria-label="Pictures a second"></output>
       </section>
       <section id="fight-tools" aria-label="The fight" hidden>
         <label>Fight <select id="fight-foe"></select></label>
         <label id="fight-many">How many <select id="fight-count"></select></label>
+        <label class="for-relics">Show <select id="relics-show"><option value="drink">Sanguine amethyst</option><option value="skewer">Grafted point</option><option value="slide">Feathered moccasins</option><option value="">Free fight</option></select></label>
+        <label class="for-relics"><input id="fight-amethyst" type="checkbox" checked> Amethyst</label>
         <label><input id="fight-point" type="checkbox"> Grafted point</label>
+        <label class="for-relics"><input id="fight-moccasins" type="checkbox" checked> Moccasins</label>
         <label class="for-horns"><input id="horns-new" type="checkbox" checked> New horns and teeth</label>
         <label class="for-horns"><input id="horns-close" type="checkbox" checked> Look closer</label>
         <label class="for-horns"><input id="horns-still" type="checkbox" checked> Hold still</label>
         <label class="for-horns">Hour <input id="horns-hour" type="range" min="6" max="21" step="0.1"></label>
         <label class="for-pommel"><input id="pommel-demo" type="checkbox" checked> Demonstration</label>
-        <label class="for-pommel for-demo"><input id="pommel-auto" type="checkbox" checked> Plays by itself</label>
-        <label class="for-pommel">Speed <select id="pommel-speed"><option value="1">Full</option><option value="0.5">Half</option><option value="0.25">Quarter</option></select></label>
+        <label class="for-pommel for-relics for-demo"><input id="pommel-auto" type="checkbox" checked> Plays by itself</label>
+        <label class="for-pommel for-relics">Speed <select id="pommel-speed"><option value="1">Full</option><option value="0.5">Half</option><option value="0.25">Quarter</option></select></label>
         <button id="fight-again" type="button">Start over</button>
       </section>
       <div id="combat-footer">

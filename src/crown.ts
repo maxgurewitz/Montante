@@ -1,3 +1,4 @@
+import { galeAt } from "./gale";
 import * as T from "three";
 import { browShader } from "./brow";
 import { cloudShader, cloudUniforms } from "./cloudLight";
@@ -587,11 +588,13 @@ export class Canopy {
 }
 export const tellTime = (seconds: number) => { clock.value = seconds; };
 
+// Whether a tree feels a storm as the grass does. Only where that is on trial.
+export const treeWind = { gale: false };
 // How hard the wind leans on a tree: the gust of the grass, in the tree's own axes.
 export function leanInWind(to: T.Vector4, x: number, z: number, turn: number, time: number) {
-  const squall = fallGust(leafFallAge(x, z));
+  const squall = fallGust(leafFallAge(x, z)), gale = treeWind.gale ? galeAt(x, z) : 0;
   const wave = .71 * x - .38 * z - time * 1.81 + .74 * Math.sin(.87 * z + .53 * time), gust = smoothstep(Math.sin(wave) + .33 * Math.sin(2.43 * wave - z * .61), -.69, 1);
-  const push = .035 + .075 * gust + .13 * squall, swing = .020 * Math.sin(time * 1.31 + x) * (.4 + gust), c = Math.cos(turn), s = Math.sin(turn);
+  const push = .035 + .075 * gust + .13 * squall + .15 * gale, swing = .020 * Math.sin(time * 1.31 + x) * (.4 + gust) + .030 * gale * Math.sin(time * 2.9 + 1.7 * x), c = Math.cos(turn), s = Math.sin(turn);
   const wx = push + swing, wz = -.45 * push + swing;
   return to.set(c * wx - s * wz, s * wx + c * wz, .45 * (c * wx - s * wz), .45 * (s * wx + c * wz));
 }
