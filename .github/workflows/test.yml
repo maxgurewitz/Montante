@@ -1,0 +1,58 @@
+name: Test the game
+
+# All the tests, beside the publishing and not before it (see CLAUDE.md). If they
+# fail, the game is already out, so an issue says which commit it was.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# No push cancels the tests of another. Otherwise nobody could tell which of
+# them broke something.
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Each machine takes every ninth file. More of them would hardly help, as no
+    # run is shorter than its longest file. GitHub gives us 20 at once, and the
+    # publishing needs some of those as well.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: node --test --test-shard=${{ matrix.part }}/9 tests/*.test.mjs
+
+  report:
+    needs: test
+    if: ${{ !cancelled() && needs.test.result != 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    # Two pushes that fail together should not open two issues.
+    concurrency:
+      group: report-failed-tests
+    steps:
+      - name: Open an issue, unless one is open already
+        run: |
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq "[.[] | select(.title == \"$TITLE\")] | length")
+          if [ "$open" != 0 ]; then echo "An issue is open already."; exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -f body="The tests failed for $GITHUB_SHA, which is published or about to be.
+
+          $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          Fix it or revert it, as CLAUDE.md describes, and then close this issue. Until then, no other failure opens a new one."
+        env:
+          TITLE: Tests fail on main
+          GH_TOKEN: ${{ github.token }}
