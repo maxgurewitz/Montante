@@ -219,8 +219,9 @@ on(hello from a player who joins or returns) {
     start(them, "yours")                   // the game is wherever their copy is
     room.tick = theirs.tick; room.progress = theirs.progress
   } else if (same run && theirs.progress > room.progress) {
-    start(them, "yours")                   // they are further along
+    start(them, "yours")                   // they are further along, or the only one who still has it
     copy = ask(them); start(the other, copy)
+    // both are the fighters that they were in that run
   } else {
     copy = ask(the connected player); start(them, copy)
   }
@@ -239,8 +240,10 @@ game = memory ?? storedCopyIfNewerThanCheckpoint ?? build(checkpoint) ?? build(s
 | You're alone and reload | You continue from your stored copy and lose the few seconds since it was written. |
 | Both of you drop, then one returns | The first back continues from their own copy. The second takes the first one's. |
 | You left at wave 3, your partner played on to wave 8 and left, you return first | You resume wave 3. When your partner returns their save is further along, so the room switches to theirs. |
+| You have lost your copy, and your partner is away | You wait in the clearing. When your partner returns with the run, you are both back in it. |
+| The same, but both of you had fallen in that run | It's over. Whoever returns joins the other in the clearing. |
 | The server restarts mid-fight | Both browsers still have the game in memory. The first to reconnect sets the room's tick, and the other takes its copy if it is behind. |
-| A new device, or storage was cleared, and nobody else is connected | Nothing to continue from. The run is gone. |
+| A new device, or storage was cleared, and nobody else is connected | You have nothing to continue from. The run is gone unless your partner still has it. |
 | A friend joins before the run has begun | They take the host's copy. The server adds a `join` action to the input stream. |
 | Both say that they are ready | `ready` is a player's input like any other, and the rules begin the run once both are in their places. The server lets through only the actions it knows, so `ready` travels as a `take` of a gift that doesn't exist. The server learns from the next report that something has been played, and lets nobody else in. |
 | You leave a run while your partner fights on | Your browser hangs up, and the server keeps your seat. To your partner it looks like a dropped connection. |
