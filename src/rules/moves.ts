@@ -199,8 +199,8 @@ export function startRedirect(f: Entity, toward: number, heldTurn = 0) {
   setStrikeHeading(f, toward);
   Sword.spinTravel[f] = 0;
 }
-export function weighUp(f: Entity, toward: number, pressed = true) {
-  const { situation, high, crowded } = readMoment(f, swingOf(f) >= 0 ? Wheeling.inputFacing[f] : Facing.yaw[f], toward);
+export function weighUp(f: Entity, toward: number, pressed = true, facing = Wheeling.inputFacing[f]) {
+  const { situation, high, crowded } = readMoment(f, facing, toward);
   Wheeling.situation.set(f, situation);
   Wheeling.high[f] = Number(high);
   if (pressed) Wheeling.spins[f] = Number(crowded);
@@ -361,7 +361,7 @@ export function strike(f: Entity, toward?: number): boolean {
     // Keep the old orbit only in the dedicated footwork comparison.
     if (Study.wheel[arena]) {
       Wheeling.add(f);
-      weighUp(f, Sword.aim[f]);
+      weighUp(f, Sword.aim[f], true, Sword.spinStart[f]);
       beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1);
       committed(f);
     }
