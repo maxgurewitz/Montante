@@ -88,7 +88,7 @@ export function nextWave(staged = false, lead = 0) {
   }
   if (scene.shades) {
     Wave.size[arena] = 1;
-    if (!staged) spawnShadeGiver();
+    spawnShadeGiver();
     return;
   }
   if (scene.horns && !picked) {

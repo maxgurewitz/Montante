@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Vector3 } from "three";
+import { createServer } from "vite";
+import { bakeFigure } from "../tools/shade_bake.mjs";
+
+let server, shade, Figure, RidingOutfit;
+before(async () => {
+  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
+  shade = await server.ssrLoadModule("/src/bodyShade.ts");
+  ({ Figure } = await server.ssrLoadModule("/src/figures.ts"));
+  ({ RidingOutfit } = await server.ssrLoadModule("/src/ridingOutfit.ts"));
+});
+after(() => server?.close());
+
+test("a direction comes back from two small numbers as it was", () => {
+  const out = new Vector3();
+  for (const at of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [0, -1, 0], [.3, -.5, .8], [-.7, .2, -.6], [-.4, -.4, -.9]]) {
+    const n = new Vector3(...at).normalize();
+    assert.ok(shade.readFacing(...shade.writeFacing(n), out).angleTo(n) < .02, at.join());
+  }
+});
+
+test("every shaded part of a dressed fighter and of a Minotaur has a name of its own", () => {
+  const hero = new Figure(false, 0);
+  hero.outfit = new RidingOutfit(hero);
+  for (const fig of [hero, new Figure(true, 0)]) {
+    const parts = [...shade.shadedParts(fig)], keys = parts.map(({ key }) => key);
+    assert.ok(parts.length > 12);
+    assert.equal(new Set(keys).size, keys.length);
+    for (const name of ["head", "spine", "arm-left", "thigh-right"]) assert.ok(keys.some(key => key.includes(`/${name}/`)), name);
+  }
+});
+
+test("his nose and brow shade his face, his own skin does not, and the file keeps all of it", async () => {
+  const hero = new Figure(false, 0), inHead = { ...shade, shadedParts: fig => [...shade.shadedParts(fig)].filter(({ group }) => group === "head") };
+  const bake = await bakeFigure(inHead, hero), head = [...inHead.shadedParts(hero)].find(({ key, near }) => near && key.includes("/head/"));
+  const { center } = head.mesh.geometry.attributes, { facing, low, high } = bake[head.key];
+  assert.equal(facing.length, 2 * center.count);
+  const openAround = (x, y, z) => {
+    let sum = 0, count = 0;
+    for (let i = 0; i < center.count; i++) {
+      if (Math.hypot(center.getX(i) - x, center.getY(i) - y, center.getZ(i) - z) > .016) continue;
+      for (let k = 0; k < 4; k++) sum += (low[4 * i + k] / 255) ** 2 + (high[4 * i + k] / 255) ** 2;
+      count++;
+    }
+    assert.ok(count > 20, `${count} at ${[x, y, z]}`);
+    return 1 - sum / 8 / count;
+  };
+  const nose = openAround(0, .105, -.136), corner = openAround(.018, .137, -.11);
+  assert.ok(nose > .9, `nose ${nose}`);
+  assert.ok(corner < nose - .1, `corner of the eye ${corner}`);
+  // It faces outwards there.
+  const n = new Vector3();
+  for (let i = 0; i < center.count; i++) if (center.getZ(i) < -.13) assert.ok(shade.readFacing(facing[2 * i], facing[2 * i + 1], n).z < .2);
+
+  const again = shade.unpackShade(shade.packShade(bake));
+  assert.deepEqual(Object.keys(again), Object.keys(bake));
+  for (const [key, { facing, low, high }] of Object.entries(bake)) {
+    assert.deepEqual(again[key].facing, facing); assert.deepEqual(again[key].low, low); assert.deepEqual(again[key].high, high);
+  }
+});

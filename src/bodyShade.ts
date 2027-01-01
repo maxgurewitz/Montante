@@ -43,18 +43,22 @@ export function across({ x, y, z }: T.Vector3, u: T.Vector3, v: T.Vector3) {
 export interface ShadedPart { key: string; mesh: T.Mesh<T.InstancedBufferGeometry, T.ShaderMaterial>; group: string; near: boolean }
 export function* shadedParts(fig: Figure): Generator<ShadedPart> {
   const kind = fig.beast ? `beast${fig.form}` : "fighter", loose = fig.outfit?.plates ?? [];
+  const named = new Map<string, number>();
   for (const { node } of fig.bones) {
+    // A tail is a row of bones with one name.
+    const again = named.get(node.name) ?? 0, bone = node.name + (again || "");
+    named.set(node.name, again + 1);
     if (node.name === "weapon" || node.name === "cape") continue;
     for (const [i, surface] of node.children.entries()) {
       if (!(surface instanceof T.Mesh) || (fig.bones as readonly { node: T.Object3D }[]).some(bone => bone.node === surface)) continue;
-      const group = loose.includes(surface) ? `${node.name}/${i}` : node.name === "hair" || node.name === "jaw" ? "head" : node.name;
+      const group = loose.includes(surface) ? `${bone}/${i}` : node.name === "hair" || node.name === "jaw" ? "head" : bone;
       let n = 0;
       const meshes: T.Mesh[] = [];
       surface.traverse(part => { if (part instanceof T.Mesh) meshes.push(part); });
       for (const mesh of meshes) {
         const { geometry, material } = mesh;
         // The sheet of the near surface is listed under its own level as well.
-        const key = `${kind}/${node.name}/${i}/${n++}`;
+        const key = `${kind}/${bone}/${i}/${n++}`;
         if (!(geometry instanceof T.InstancedBufferGeometry) || !geometry.hasAttribute("center") || !geometry.hasAttribute("finish")) continue;
         if (!(material instanceof T.ShaderMaterial) || !material.uniforms.weather || material.defines.SOLID_SKIN || material.defines.CLAY_SKIN) continue;
         yield { key, mesh: mesh as ShadedPart["mesh"], group, near: mesh === surface };
@@ -147,7 +151,9 @@ vec2 shadeBody(vec3 place,vec3 outward,mat3 toWorld){
   }
   // Less light comes back from ground that lies in the shade.
   open*=.72+.28*sunny;
-  return vec2(sunny,max(.20,mix(1.,open,bodyShade.depth)));
+  // And the sun counts for more against the sky, as a painter would have it.
+  float drama=bodyShade.depth*max(bodyShade.baked,bodyShade.live);
+  return vec2(sunny*(1.+.22*drama),max(.17,mix(1.,open,bodyShade.depth)*(1.-.34*drama)));
 }
 #endif
 `;

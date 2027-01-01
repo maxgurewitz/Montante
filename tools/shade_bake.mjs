@@ -15,9 +15,10 @@ const directions = Array.from({ length: looks / 2 }, (_, i) => {
 });
 const median = values => values.toSorted((a, b) => a - b)[values.length >> 1] ?? 0;
 
-// The splats of a mesh in the space of `frame`.
+// The splats of a mesh in the space of `frame`. Light goes through loose hair
+// and feathers, so those stand in nobody's way. Nor do eyes, which have to be seen.
 function solid({ mesh, frame }) {
-  const { center, radii, rotation } = mesh.geometry.attributes, { count } = center, turn = frame.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+  const { center, radii, rotation, finish } = mesh.geometry.attributes, { count } = center, turn = frame.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
   const at = new Float64Array(3 * count), axes = new Float64Array(9 * count), q = new Quaternion(), v = new Vector3();
   for (let i = 0; i < count; i++) {
     v.fromBufferAttribute(center, i).applyMatrix4(turn).toArray(at, 3 * i);
@@ -27,7 +28,8 @@ function solid({ mesh, frame }) {
       v.set(+(k === 0), +(k === 1), +(k === 2)).applyQuaternion(q).transformDirection(turn).multiplyScalar(size * scale).toArray(axes, 9 * i + 3 * k);
     }
   }
-  return { at, axes, count, turn: turn.elements };
+  const loose = Uint8Array.from({ length: count }, (_, i) => [-1, -6].includes(finish.getX(i)) || finish.getX(i) < -8.5 ? 1 : 0);
+  return { at, axes, loose, count, turn: turn.elements };
 }
 
 // `solids` stand in the way, and `receivers` get shaded. All are in one space.
@@ -55,7 +57,8 @@ function shadeGroup({ readFacing, writeFacing, across, shadeSides }, solids, rec
   const draw = () => directions.forEach((d, look) => {
     across(d, u, w);
     front.fill(-Infinity); back.fill(Infinity);
-    for (const { at, axes, count } of solids) for (let i = 0; i < count; i++) {
+    for (const { at, axes, loose, count } of solids) for (let i = 0; i < count; i++) {
+      if (loose[i]) continue;
       const x = at[3 * i] - middle.x, y = at[3 * i + 1] - middle.y, z = at[3 * i + 2] - middle.z;
       let uu = 0, uw = 0, ww = 0, du = 0, dw = 0;
       for (let k = 9 * i; k < 9 * i + 9; k += 3) {
@@ -148,10 +151,47 @@ function shadeGroup({ readFacing, writeFacing, across, shadeSides }, solids, rec
         sides[i * shadeSides + side] = Math.round(255 * Math.min(1, best));
       }
     }
+    // Some sunlight always comes through hair.
+    for (let i = 0; i < r.count; i++) if (r.loose[i]) for (let k = 0; k < shadeSides; k++) sides[i * shadeSides + k] *= .6;
+    lift(r, sides, shadeSides, Math.max(.004, 2.5 * Math.min(grain, .02)));
     const lower = new Uint8Array(4 * r.count), upper = new Uint8Array(4 * r.count);
     for (let i = 0; i < r.count; i++) for (let k = 0; k < 4; k++) { lower[4 * i + k] = sides[8 * i + k]; upper[4 * i + k] = sides[8 * i + 4 + k]; }
     return { facing: r.facing, low: lower, high: upper };
   });
+}
+
+// Here and there a splat lies just below its neighbors, and would be a black
+// speck among them. It takes the shade of the nearest one that sees the sky.
+function lift({ at, count, facing }, sides, size, cell) {
+  const buried = Uint8Array.from({ length: count }, (_, i) => {
+    let sum = 0;
+    for (let k = 0; k < size; k++) sum += (sides[i * size + k] / 255) ** 2;
+    return sum / size > .82 ? 1 : 0;
+  });
+  const cells = new Map(), place = i => [0, 1, 2].map(k => Math.floor(at[3 * i + k] / cell)), name = (x, y, z) => `${x}/${y}/${z}`;
+  for (let i = 0; i < count; i++) {
+    const key = name(...place(i)), known = cells.get(key);
+    if (known) known.push(i); else cells.set(key, [i]);
+  }
+  const taken = [];
+  for (let i = 0; i < count; i++) {
+    if (!buried[i]) continue;
+    const [x, y, z] = place(i);
+    let near = -1, least = cell * cell, open = 0, all = 0;
+    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of cells.get(name(x + a, y + b, z + c)) ?? []) {
+      const far = (at[3 * i] - at[3 * j]) ** 2 + (at[3 * i + 1] - at[3 * j + 1]) ** 2 + (at[3 * i + 2] - at[3 * j + 2]) ** 2;
+      if (j === i || far > cell * cell) continue;
+      all++;
+      if (buried[j]) continue;
+      open++;
+      if (far < least) { least = far; near = j; }
+    }
+    if (near >= 0 && open > .45 * all) taken.push([i, near]);
+  }
+  for (const [i, from] of taken) {
+    sides.copyWithin(i * size, from * size, (from + 1) * size);
+    facing.copyWithin(2 * i, 2 * from, 2 * from + 2);
+  }
 }
 
 // The groups share nothing, so each core takes the largest that is left.
