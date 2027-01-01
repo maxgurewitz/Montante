@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A montante: a long blade with two parrying hooks above its guard. -->
+  <g transform="translate(33 31) scale(.92) rotate(45) translate(-32 -32)" stroke="#171316" stroke-width="6" stroke-linejoin="round" paint-order="stroke">
+    <path fill="#7a2230" d="M29 49h6v17h-6z"/>
+    <path fill="#dfe6ec" d="M32-9l4.500 9v35l5-3.500-5 9.500v6h-9v-6l-5-9.500 5 3.500v-35z"/>
+    <path fill="#e0a83c" d="M15 42c3 3 7 3.500 17 3.500s14-.5 17-3.500l2.500 4c-3.500 4.500-9 5.500-19.500 5.500s-16-1-19.500-5.500z"/>
+    <circle fill="#e0a83c" cx="32" cy="69" r="4.500"/>
+  </g>
+  <path transform="translate(33 31) scale(.92) rotate(45) translate(-32 -32)" fill="#9aa8b4" d="M32-9l4.500 9v47h-4.500z"/>
+  <path transform="translate(33 31) scale(.92) rotate(45) translate(-32 -32)" fill="#e0a83c" d="M15 42c3 3 7 3.500 17 3.500s14-.5 17-3.500l2.500 4c-3.500 4.500-9 5.500-19.500 5.500s-16-1-19.500-5.500z"/>
+</svg>
