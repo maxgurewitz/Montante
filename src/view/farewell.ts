@@ -1,6 +1,7 @@
-import { Line3, Vector2, Vector3 } from "three";
+import { Line3, MathUtils, Vector2, Vector3 } from "three";
 import { openingDistance, openingLiftDistance } from "../keeperVisit";
 import { dayNight } from "../dayNight";
+import { bladeLength, greatsword, swordPoint } from "../greatsword";
 import type { SeasonName } from "../season";
 import { DawnReturn } from "../dawnReturn";
 import { DeathDrag } from "../deathDrag";
@@ -15,6 +16,7 @@ import { Game } from "../rules/ecs";
 import { everyFighter, recallStance } from "../rules/fighter";
 import { clearHits } from "../rules/hits";
 import { arena, Clock, Knocked } from "../rules/schema";
+import { mournHounds } from "../rules/hounds";
 import { stepShots } from "../rules/shots";
 import { tumble } from "../rules/stride";
 import { now, setTime, step } from "../rules/time";
@@ -78,6 +80,7 @@ export class Farewell {
     // Nobody is left for a stray arrow to hurt.
     clearHits();
     this.drag!.update(step, now);
+    this.mourn(step);
     tumble(step);
     stepAcid(step);
     stepShots(step);
@@ -99,6 +102,14 @@ export class Farewell {
     wood.tick(step);
     Clock.tick[arena]++;
   };
+  // Look into the scene, from a page that has the run itself before it again.
+  visit(what: () => void) {
+    this.session.game.enter();
+    what();
+    this.run.game.enter();
+  }
+  // Their dogs go with them, or stay with those who stay.
+  mourn(dt: number, gone = false) { mournHounds(dt, this.show.me, this.leaving ? this.drag?.heading : undefined, gone); }
   leaveBlade() { this.scene.leaveBlade(this.stage.scene); }
   dispose() { this.scene.dispose(); }
 }
@@ -109,6 +120,9 @@ const hilt = new Vector3(), point = new Vector3(), nearest = new Vector3(), stan
 export class Dawn {
   readonly shot: DawnReturn;
   private turns?: SeasonName;
+  // The blade was longer than it will be in the morning.
+  private readonly grafted: boolean;
+  private readonly end = new Vector3();
   // `plant` changes the land around the sword, and says which other
   // season comes with it. `wake` sets out the new run, and
   // `rise` is for when the sword is up and the run can begin.
@@ -116,6 +130,7 @@ export class Dawn {
     private readonly plant: (landing: Landing) => SeasonName | undefined, private readonly wake: (landing: Landing) => void,
     private readonly rise: (landing: Landing) => void) {
     this.shot = new DawnReturn(show.mine.figure, dayNight.hour, stage.camera, stage.target, (stand, back) => this.clear(stand, back));
+    this.grafted = show.mine.figure.restingBladeLength > bladeLength;
     if (farewell.scene.procession?.departed) farewell.leaveBlade();
     // The overnight camera turn can reveal the procession beyond the old frame.
     show.field.clear();
@@ -160,10 +175,8 @@ export class Dawn {
       stage.press(mine.at, 0, 0, .6, .78);
     } else {
       const { faded } = shot;
-      if (mine.visible && faded >= .55) {
-        farewell.leaveBlade();
-        show.mate?.view.hide();
-      }
+      if (!this.changed) this.keepHounds(dt);
+      mine.figure.rustPoint(shot.rusted);
       farewell.scene.fadeBlood(faded);
       mine.blood.fadeBlade(faded);
       meadow?.fadeBlood(faded);
@@ -185,10 +198,30 @@ export class Dawn {
   // Part a dense stand around the steel, or the snow. Grass springs back after the lift.
   bedBlade() {
     const { shot } = this;
-    if (!shot.lifting) this.stage.bedBlade(shot.grip, shot.tip, shot.bladeWeight);
+    if (shot.lifting) return;
+    const left = this.grafted ? MathUtils.lerp(1, greatsword.tip / swordPoint.tip, MathUtils.smoothstep(shot.rusted, .5, 1)) : 1;
+    this.stage.bedBlade(shot.grip, this.end.lerpVectors(shot.grip, shot.tip, left), shot.bladeWeight);
   }
   // After the picture is drawn, so that the old land can fade over the new.
-  blend() { this.shot.blendNight(this.stage.renderer, () => { this.turns = this.plant(this.shot.landing); }); }
+  blend() {
+    this.shot.blendNight(this.stage.renderer, () => {
+      this.changed = true;
+      // Whoever still lies here, or sits by them, fades away with the old land.
+      this.farewell.leaveBlade();
+      this.show.mate?.view.hide();
+      this.show.mine.kit.showDog(false);
+      this.turns = this.plant(this.shot.landing);
+    });
+  }
+  private changed = false;
+  // Until then the dogs go on after the pack, or keep watch.
+  private keepHounds(dt: number) {
+    const { show, farewell, stage: { clock } } = this;
+    farewell.visit(() => {
+      if (farewell.leaving) farewell.mourn(dt, true);
+      for (const f of everyFighter()) show.view(f).drawHound(f, { dt, now: clock, between: 1 });
+    });
+  }
   dispose() {
     this.shot.dispose();
     this.stage.snow.fadeBlood(0);

@@ -233,7 +233,7 @@ export class Show implements Screen {
   }
 
   // ---- What happened
-  private view(who: Entity) { return this.views[seatOf(who)]; }
+  view(who: Entity) { return this.views[seatOf(who)]; }
   private isMine(who: Entity) { return seatOf(who) === this.seat; }
   // The player hears themselves, and a partner from where they stand.
   private from(who: Entity) { return this.isMine(who) ? undefined : this.view(who).at; }

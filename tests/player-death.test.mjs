@@ -229,6 +229,75 @@ test("the nearest hunter pulls one ankle off camera, leaving the sword, pool and
   assert.equal(scene.getObjectByName("player-blood-pool"),undefined);
 });
 
+test("the dog follows the body off camera, close behind the head, and runs on when nobody watches",async t=>{
+  const {houndStats,mournHounds}=await server.ssrLoadModule("/src/rules/hounds.ts");
+  for(const [x,z] of [[1.6,.4],[-1.5,.3],[.2,1.6],[.3,-1.6]]){
+    const {scene,hero,f,camera,play,beast}=deathSetup(t);
+    beast(3,1.7,-1);beast(4,3,2);beast(2,-4,2);
+    const {Hound,Position}=r, body=Position.at(f);
+    Hound.add(f,{yaw:0});
+    const dog=Hound.at.at(f);
+    dog.set(body.x+x,0,body.z+z);
+    const drag=DeathDrag.plan(f,camera), death=new DeathScene(hero,scene,undefined,drag);
+    let last=dog.clone(), pulled=0, far=0, over=0;
+    for(let i=1;i<=660 && !death.showReplay;i++){
+      play(death,i);
+      if(!death.procession)continue;
+      mournHounds(1/60,f,drag.heading);
+      assert.ok(dog.distanceTo(last)<=houndStats.speed/60+1e-6,"it never jumps");
+      last.copy(dog);
+      if(!drag.pulling)continue;
+      pulled++;
+      const gap=Math.hypot(dog.x-body.x,dog.z-body.z);
+      if(pulled>45)far=Math.max(far,gap);
+      if(gap<.55)over++;
+    }
+    assert.ok(death.showReplay && pulled>60);
+    assert.ok(far<4.2,"it keeps up: "+far);
+    assert.equal(over,0,"it walks over nobody");
+    // It is behind them, and looks where they went.
+    const {x:dx,z:dz}=drag.heading;
+    assert.ok((dog.x-body.x)*dx+(dog.z-body.z)*dz<-.9);
+    assert.ok(-Math.sin(Hound.yaw[f])*dx-Math.cos(Hound.yaw[f])*dz>.9);
+    const left=dog.clone();
+    for(let i=0;i<60;i++)mournHounds(1/60,f,drag.heading,true);
+    assert.ok((dog.x-left.x)*dx+(dog.z-left.z)*dz>4);
+    death.dispose();
+  }
+});
+
+test("a grafted point rusts and crumbles overnight, and the old blade under it stays bright",t=>{
+  const hero=new Figure(false,0);
+  t.after(()=>hero.dispose());
+  // Nothing to rust.
+  hero.rustPoint(.5);
+  hero.setSwordPoint(true);
+  const blade=hero.bladeHeel.parent.children[0], point=hero.pointCaster.bones[0].node;
+  const shot=new DawnReturn(hero,16.9,new PerspectiveCamera(),new Vector3(),()=>true);
+  let previous=-1;
+  for(const seconds of [0,1,3,5,5.85]){
+    shot.elapsed=seconds;
+    hero.rustPoint(shot.rusted);
+    assert.ok(point.material.uniforms.graftRust.value>=Math.max(0,previous) && shot.rusted>=previous);
+    previous=shot.rusted;
+    assert.equal(point.visible,true);
+  }
+  assert.ok(previous>.9);
+  assert.equal(blade.material.uniforms.graftRust.value,0);
+  // The same shader, and the same light on both.
+  assert.deepEqual(point.material.defines,blade.material.defines);
+  assert.equal(point.material.uniforms.daylight,blade.material.uniforms.daylight);
+  shot.elapsed=6.3;
+  assert.equal(shot.walking,false);
+  hero.rustPoint(shot.rusted);
+  assert.equal(point.visible,false);
+  // The next one to be grafted is new.
+  hero.setSwordPoint(false);
+  hero.setSwordPoint(true);
+  assert.equal(point.visible,true);
+  assert.equal(point.material,blade.material);
+});
+
 test("the drag deposits blood into water and breaks the land strip at both banks",async()=>{
   const {BloodTrail}=await server.ssrLoadModule("/src/blood.ts");
   const water=[];

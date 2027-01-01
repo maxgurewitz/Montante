@@ -23,7 +23,7 @@ import { seasonShader, yearShader } from "./season";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
-import { greatsword } from "./greatsword";
+import { greatsword, swordPoint } from "./greatsword";
 import steelFinishUrl from "./steel-finish.webp?url";
 
 let ironSampler: THREE.IUniform<THREE.Texture> | undefined;
@@ -1043,6 +1043,8 @@ ${rewardLampShader}
 #endif
 #ifdef SWORD_BLADE
 uniform float cuttingLength;
+// How far the steel that was added to the blade has rusted away.
+uniform float graftRust;
 #endif
 #ifdef SWORD_AMETHYST
 uniform float amethystPulse;
@@ -1417,6 +1419,20 @@ void main() {
     }
   #endif
   vec3 normalWorld = transpose(mat3(viewMatrix)) * normal;
+  #ifdef SWORD_BLADE
+    float rusty=0., flake=0.;
+    if(graftRust>0.){
+      // It spreads from pits until all of it is brown, and only then gives way,
+      // the thin tip first and the sleeve at last.
+      float pit=paintField(surface*vec3(95.,31.,95.)+4.3);
+      flake=paintField(surface*vec3(310.,170.,310.)+9.1);
+      float left=${(1/(swordPoint.tip-swordPoint.socket)).toFixed(5)}*(${swordPoint.tip.toFixed(5)}-surface.y);
+      float holds=.64*clamp(left,0.,1.)+.25*pit+.11*flake;
+      float eaten=1.04*smoothstep(.34,1.,graftRust)-.02;
+      if(holds<eaten)discard;
+      rusty=max(smoothstep(0.,.3,graftRust*5.2-.85*pit-.35*flake-.25*clamp(left,0.,1.)),step(0.,eaten)*(1.-smoothstep(0.,.10,holds-eaten)));
+    }
+  #endif
   #ifdef CUT_SECTION
   if (dot(vec4(surface,1.),cutPlane)<0.) discard;
   #endif
@@ -2611,6 +2627,8 @@ void main() {
     accent=1.;
   #endif
   #ifdef SWORD_BLADE
+    // Rust is dull. It only takes the light that falls on it.
+    lit=mix(lit,mix(vec3(.085,.026,.011),vec3(.33,.125,.036),flake)*illumination,.96*rusty);
     if(surface.y>=${greatsword.heel} && killPulse.x>.0001){
       float along=(surface.y-${greatsword.heel})/cuttingLength + surface.x*.34;
       float band=(along-mix(-.13,1.15,killPulse.y))/.081;
