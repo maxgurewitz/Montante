@@ -1,8 +1,9 @@
 import { url } from "virtual:body-shade";
-import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearShade } from "../bodyShade";
+import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearCast, wearShade } from "../bodyShade";
 import { dayNight } from "../dayNight";
-import type { Figure } from "../figures";
+import { Figure } from "../figures";
 import { gather } from "../modelPack";
+import type { FieldView } from "./fieldView";
 import type { Show } from "./show";
 import type { Stage } from "./stage";
 
@@ -25,11 +26,14 @@ export class BodyShades {
     castOnBodies({ ...shadows.refine(renderer), sun: dayNight.uniform.value.direction });
     this.shade = await this.coming;
   }
-  readonly wear = (fig: Figure) => { if (this.shade) wearShade(fig, this.shade); };
+  readonly wear = (body: Figure | NonNullable<FieldView["boss"]>) => {
+    if (body instanceof Figure) { if (this.shade) wearShade(body, this.shade); } else wearCast(body);
+  };
   // Whoever is there by now.
   update({ views, field }: Show) {
     bodyShade.value.diffusion = dayNight.uniform.value.diffusion;
     for (const { figure } of views) this.wear(figure);
     for (const { fig } of field.figures) this.wear(fig);
+    if (field.boss) this.wear(field.boss);
   }
 }

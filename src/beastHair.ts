@@ -1,5 +1,6 @@
 import * as T from "three";
 import { bullForm, isFolk, jackalForm } from "./bestiary";
+import { bodyShade, castShadeShader } from "./bodyShade";
 import { cloudShader, cloudUniforms } from "./cloudLight";
 import { folkCoats } from "./folkCoats";
 import { dayNight, daylightShader } from "./dayNight";
@@ -168,6 +169,7 @@ export function geometryOf(hairs: Hair[], follows: boolean, chance: () => number
 const vertexShader = /* glsl */`
 ${daylightShader}
 ${cloudShader}
+${castShadeShader}
 #include <fog_pars_vertex>
 attribute vec4 root;       // and how long the hair is
 attribute vec4 lie;        // the way it lies, and a number of its own
@@ -267,10 +269,12 @@ void main() {
   gl_Position=projectionMatrix*mvPosition;
   across=position.x;
   vec3 normal=normalize(mat3(modelMatrix)*off);
-  float cloud=cloudSun(worldAt.xyz);
+  vec2 shade=castShadeOnHair(worldAt.xyz,normal);
+  float cloud=cloudSun(worldAt.xyz)*shade.x;
   float sun=cloud*skyDiffuse(dot(normal,daylight.direction));
   // The hairs around it have taken most of the blue out of the light of the sky.
   vec3 fill=mix(vec3(dot(daylight.ambient,vec3(.35,.45,.2))),daylight.ambient,.45)*(.59+.68*smoothstep(-.8,.9,normal.y));
+  fill*=shade.y;
   // Kajiya and Kay, as on the Cyclops: light runs along a hair as along a wire.
   vec3 eye=normalize(cameraPosition-worldAt.xyz), halfway=normalize(eye+daylight.direction);
   float d1=dot(normalize(tangent+.10*normal),halfway), d2=dot(normalize(tangent-.16*normal),halfway);
@@ -351,7 +355,7 @@ export class BeastHair extends T.Mesh<T.InstancedBufferGeometry, T.ShaderMateria
 
   private constructor(geometry: T.InstancedBufferGeometry, private readonly probe: T.Vector3, private readonly wearer?: Wearer) {
     super(geometry, new T.ShaderMaterial({
-      uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), daylight: dayNight.uniform, ...cloudUniforms, viewportHeight: { value: 1 }, thicker: { value: 1 }, breeze: { value: 0 }, decay: { value: 0 },
+      uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), daylight: dayNight.uniform, ...cloudUniforms, bodyShade, viewportHeight: { value: 1 }, thicker: { value: 1 }, breeze: { value: 0 }, decay: { value: 0 },
         limp: { value: undefined }, stiff: { value: undefined }, hairDown: { value: undefined }, cutPlane: { value: new T.Vector4(0, 0, 0, 1) },
         ...Object.fromEntries(slashes.map(name => [name, { value: unhurt }])), ...wearer?.uniforms },
       defines: { WOUNDS: woundCapacity, ...wearer?.defines },

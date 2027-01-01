@@ -26,7 +26,7 @@ export class Remains {
   private readonly flying: { readonly spill: BloodSpill }[] = [];
   private readonly spare: BloodSpill[] = [];
   constructor(private readonly stage: Stage, private readonly dirt: GroundDirt, private readonly calm: () => boolean) {
-    this.store = new CorpseStore(stage.scene);
+    this.store = new CorpseStore(stage.scene, stage.shadows.others);
     this.reserve(spills);
   }
 

@@ -103,7 +103,7 @@ export const hornLighting = /* glsl */`
     vec3 amber=mix(vec3(1.,.52,.20),vec3(1.,.86,.68),tooth);
     float behind=pow(clamp(dot(viewDirection,-normalize(key+.35*n)),0.,1.),3.);
     float through=mix(.50,.42,tooth)*clear*(.80*behind+.26*smoothstep(.15,-.85,dot(n,key))+.20*edge*edge);
-    result+=amber*sqrt(max(hornPigment,vec3(0.)))*through*(cloud*daylight.direct+.35*daylight.ambient);
+    result+=amber*sqrt(max(hornPigment,vec3(0.)))*through*(cloud*daylight.direct+.35*skyHere);
     result+=amber*body*emberColor*clear*1.4*max(0.,-dot(n,emberLight.xyz));
     // A sheen across the fibres, and the glint of a polished skin over them.
     float bend=dot(way,halfway), silk=pow(sqrt(max(0.,1.-bend*bend)),26.);
@@ -111,7 +111,7 @@ export const hornLighting = /* glsl */`
     result+=struck*daylight.direct*mix(vec3(.90,.94,1.),vec3(1.),tooth)*silk*pow(shine,3.)*mix(.05,.035,horn)*(.55+.9*fibre);
     result+=struck*daylight.direct*(mix(.42,.62,tooth)*pow(shine,mix(120.,90.,tooth))+mix(.05,.34,tooth)*pow(shine,22.))*(.6+.4*tooth)*mix(1.,.25+1.7*fibre,horn);
     vec3 mirrored=reflect(-viewDirection,n);
-    result+=daylight.ambient*(.05+.15*tooth+mix(.85,.45,horn)*edge*edge*edge*edge)*smoothstep(-.25,.65,mirrored.y)*mix(.75,1.,tooth);
+    result+=skyHere*(.05+.15*tooth+mix(.85,.45,horn)*edge*edge*edge*edge)*smoothstep(-.25,.65,mirrored.y)*mix(.75,1.,tooth);
     lit=mix(lit,result*hornOpen,hornShine);
   }
   #endif

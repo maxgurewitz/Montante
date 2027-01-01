@@ -15,13 +15,14 @@ import { FighterBlood } from "../spatter";
 import { BeastHair, hasHair, newCoats, wearNewCoats } from "../beastHair";
 import { buildRigs } from "../rules/rigs";
 import { PoseHistory } from "../weightedRagdoll";
+import type { FieldView } from "./fieldView";
 import type { Show } from "./show";
 import type { Stage } from "./stage";
 
 // Build every shader that a run can ask for while the title is loading, and
 // draw each of them once, so that no first cut, shot or fall has to wait.
 // `dress` changes the surfaces of whoever is made for this.
-export async function prepareShaders(stage: Stage, show: Show, dress: (fig: Figure) => void = () => {}) {
+export async function prepareShaders(stage: Stage, show: Show, dress: (body: Figure | NonNullable<FieldView["boss"]>) => void = () => {}) {
   const { renderer, scene, camera, impacts, resolve, resolve: { pace }, atmosphere, shadows, trees, ponds } = stage, { mine, field, remains, lifts } = show;
   await paintLoadingProgress(60);
   const thaw = stage.rehearseWinter();
@@ -41,6 +42,7 @@ export async function prepareShaders(stage: Stage, show: Show, dress: (fig: Figu
   // A boss fixture already owns the staged one.
   const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof Centipede ? boss : field.prepareElder();
   const giant = field.prepareGiant(), bear = field.prepareBear();
+  for (const body of [lion, elder, giant, bear]) dress(body);
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
   const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...giant.bones.map(({ node }) => node), ...creatureSurfaces(bear.bones)], previews: Figure[] = [];
   // Every animal of a kind wears the same hair. The first one grows it a little

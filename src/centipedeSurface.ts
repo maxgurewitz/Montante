@@ -207,13 +207,13 @@ export const elderLighting = /* glsl */`
       // plate beneath it remains visible through the warm inner layer.
       float back=pow(max(0.,dot(-viewDirection,key)),3.);
       float through=clamp(.46-.54*dot(n,key),0.,1.);
-      lit+=vec3(.151,.043,.012)*thin*(daylight.direct*(.055+.65*through+.51*back)+fillLight*.26);
-      lit+=daylight.ambient*vec3(.014,.025,.056)*smoothstep(-.24,.78,ray.y)*gloss;
+      lit+=vec3(.151,.043,.012)*thin*(sunHere*(.055+.65*through+.51*back)+fillLight*.26);
+      lit+=skyHere*vec3(.014,.025,.056)*smoothstep(-.24,.78,ray.y)*gloss;
       float sheen=smoothstep(.46,.97,ray.y);
-      lit+=vec3(.025,.055,.126)*daylight.ambient*sheen*gloss;
+      lit+=vec3(.025,.055,.126)*skyHere*sheen*gloss;
     }
     vec3 reflection=skyReflection(ray,.18)*(.054+.25*edge)
-      +daylight.direct*.61*pow(shine,42.)+emberColor*.31*pow(max(0.,dot(ray,emberLight.xyz)),29.);
+      +sunHere*.61*pow(shine,42.)+emberColor*.31*pow(max(0.,dot(ray,emberLight.xyz)),29.);
     lit+=gloss*(.74+.35*wear)*reflection;
   }
 `;

@@ -1,5 +1,6 @@
 import * as T from "three";
 import { trunkPlate } from "./centipedeSculpt";
+import { bodyShade, castShadeShader } from "./bodyShade";
 import { daylightShader, dayNight } from "./dayNight";
 import type { Blow } from "./sever";
 
@@ -117,6 +118,7 @@ function fringeGeometry(face:boolean) {
 
 const vertexShader=/* glsl */`
 ${daylightShader}
+${castShadeShader}
 #include <fog_pars_vertex>
 attribute vec4 shaft, leftLag;
 attribute vec3 rightLag;
@@ -174,14 +176,16 @@ void main() {
   across=uv.x;
   float glint=dot(tangent,daylight.direction)-dot(axis,ray);
   float shine=exp(-12.*glint*glint);
+  vec2 shade=castShadeOnHair((frame*vec4(point,1.)).xyz,normalize(mat3(frame)*outward));
+  vec3 sunHere=shade.x*daylight.direct, skyHere=shade.y*daylight.ambient;
   vec3 bronze=mix(vec3(.093,.049,.029),vec3(.52,.34,.19),seed);
-  vec3 color=bronze*(daylight.ambient+daylight.direct*(.29+.28*shine))+
-    daylight.direct*shine*vec3(.27,.22,.18);
+  vec3 color=bronze*(skyHere+sunHere*(.29+.28*shine))+
+    sunHere*shine*vec3(.27,.22,.18);
   if(facial){
     float silver=fract(56.32*shaft.w+23.1*shaft.y+leftLag.w);
     vec3 ash=mix(vec3(.040,.025,.017),vec3(.46,.37,.28),silver*silver);
-    color=ash*(daylight.ambient+daylight.direct*(.31+.28*shine));
-    color+=daylight.direct*shine*silver*.082;
+    color=ash*(skyHere+sunHere*(.31+.28*shine));
+    color+=sunHere*shine*silver*.082;
   }
   float coverage=max(.90*taper,min(1.,1.6*radius/halfWidth));
   if(facial)coverage*=smoothstep(0.,.3,t);
@@ -238,7 +242,7 @@ export class CentipedeSetae {
     geometry.setAttribute("seamGap",this.gap);
     const viewport=new T.Vector4();
     const material=new T.ShaderMaterial({
-      uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),daylight:dayNight.uniform,viewportHeight:{value:1},facial:{value:this.face}},
+      uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),daylight:dayNight.uniform,bodyShade,viewportHeight:{value:1},facial:{value:this.face}},
       vertexShader,fragmentShader,transparent:true,depthWrite:false,fog:true,side:T.DoubleSide,forceSinglePass:true,
     });
     this.mesh=new T.InstancedMesh(geometry,material,parts.length);

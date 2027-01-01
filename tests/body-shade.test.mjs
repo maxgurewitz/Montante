@@ -23,7 +23,7 @@ test("a direction comes back from two small numbers as it was", () => {
 
 test("every shaded part of a dressed fighter and of a beast has a name of its own", () => {
   const hero = new Figure(false, 0);
-  for (const fig of [hero, ...["bull", "jackal", "turkey-vulture"].map(species => new Figure(true, bestiary.findIndex(beast => beast.species === species)))]) {
+  for (const fig of [hero, ...bestiary.map((_, form) => new Figure(true, form))]) {
     const parts = [...shade.shadedParts(fig)], keys = parts.map(({ key }) => key);
     assert.ok(parts.length > 12);
     assert.equal(new Set(keys).size, keys.length);
@@ -60,5 +60,18 @@ test("his nose and brow shade his face, his own skin does not, and the file keep
   assert.deepEqual(Object.keys(again), Object.keys(bake));
   for (const [key, { facing, low, high }] of Object.entries(bake)) {
     assert.deepEqual(again[key].facing, facing); assert.deepEqual(again[key].low, low); assert.deepEqual(again[key].high, high);
+  }
+});
+
+test("the numbers that the shader gets are those that were baked", () => {
+  const fig = new Figure(true, 0), { key, mesh } = [...shade.shadedParts(fig)][0], { count } = mesh.geometry.attributes.center;
+  const numbers = (size, from) => Uint8Array.from({ length: count * size }, (_, i) => (from + 37 * i) % 255 + 1);
+  const baked = { facing: numbers(2, 3), low: numbers(4, 90), high: numbers(4, 211) };
+  shade.wearShade(fig, { [key]: baked });
+  const { shadeFacing, shadeAround } = mesh.geometry.attributes;
+  assert.deepEqual(shadeFacing.array, baked.facing);
+  for (let i = 0; i < count; i++) for (let side = 0; side < 8; side++) {
+    const pair = shadeAround.array[4 * i + (side >> 1)], got = side & 1 ? pair >> 8 : pair & 255;
+    assert.equal(got, side < 4 ? baked.low[4 * i + side] : baked.high[4 * i + side - 4]);
   }
 });

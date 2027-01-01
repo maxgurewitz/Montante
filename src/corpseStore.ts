@@ -53,13 +53,14 @@ export class CorpseStore {
   private spans = 0;
   readonly blood: Shelf<BloodSpill>;
   readonly faces = new Shelf(() => new CutFaces(), faces => faces.sides.forEach(detach), faces => faces.dispose());
-  readonly skeletons = new Shelf(() => new Skeleton(this.spans), skeleton => skeleton.detach(), skeleton => skeleton.dispose());
+  readonly skeletons = new Shelf(() => new Skeleton(this.spans, this.casts), skeleton => skeleton.detach(), skeleton => skeleton.dispose());
   private readonly organs: Record<Organ, Shelf<OrganSpill>>;
   private readonly stumps = new Map<Stump, Shelf<T.Mesh>>();
   private readonly skins = new Map<string, T.ShaderMaterial[]>();
   private readonly keys = new WeakMap<T.Material, string>();
 
-  constructor(scene: T.Scene) {
+  // `casts` holds what throws a shadow without being seen.
+  constructor(scene: T.Scene, private readonly casts?: T.Object3D) {
     this.blood = new Shelf(() => new BloodSpill(scene), spill => spill.rest(), spill => spill.dispose());
     const organs = (type: Organ) => new Shelf(() => new OrganSpill(type), organ => organ.detach(), organ => organ.dispose());
     this.organs = { gut: organs("gut"), brain: organs("brain") };
