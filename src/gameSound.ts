@@ -157,6 +157,8 @@ export class GameSound {
   private loadingGiant?: Promise<void>;
   private giantVoice?: AudioBufferSourceNode;
   private scene: SoundScene = "silent";
+  // The rain, the wind and the thunder, once there is weather.
+  sky?: { hush(): void };
   private get active() { return this.scene === "game"; }
   private muted = false;
   creatureAirEnabled = true;
@@ -403,6 +405,7 @@ export class GameSound {
   }
 
   private stopEffects() {
+    this.sky?.hush();
     this.stopGlide();
     this.stopSlide();
     this.stopFairyVoice();
