@@ -128,9 +128,6 @@ export const Study = component("Study", group({
   straight: flag(true),
   // Whom to fight and how many of them, where that can be picked.
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
-  // The pistol is handled in a new way: bigger poses, no swing at the empty air,
-  // and a sign of what broke off the draw.
-  handling: flag(),
   // In the study of horns they stand and are looked at.
   still: flag(true),
   // The enemies have a temper, and act on it between their attacks.

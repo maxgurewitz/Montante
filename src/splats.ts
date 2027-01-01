@@ -1,4 +1,4 @@
-import { frontShader, frontUniforms } from "./fighterFront";
+import { frontShader, frontUniforms } from "./solidFront";
 import { baked } from "./baked";
 import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
@@ -7,7 +7,8 @@ import { fairyLight, fairyLightShader } from "./fairyLight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
 import { enemyAtlas } from "./enemyAtlases";
-import { woundShader } from "./woundShader";
+import { woundCapacity } from "./enemyWounds";
+import { nearWounds, woundShader } from "./woundShader";
 import { sleeveBendShader } from "./sleeveBend";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
@@ -109,8 +110,12 @@ ${liftLighting}
 #ifdef SWORD_BLADE
 uniform float bladeStretch;
 #endif
-#if defined(PLANAR_SHADOW) && defined(CUT_SECTION)
+#ifdef CUT_SECTION
 uniform vec4 cutPlane;
+#endif
+#if defined(ENEMY_WOUNDS) && !defined(PLANAR_SHADOW)
+uniform vec4 cutCenters[${woundCapacity}], cutAxes[${woundCapacity}], cutWidths[${woundCapacity}];
+flat varying int woundNear;
 #endif
 #ifdef TREE_FLEX
 uniform vec4 treeFlex;
@@ -893,6 +898,27 @@ void main() {
   #ifdef GRIZZLY_TONGUE
     splatRotation=posedRotation;
   #endif
+  #if defined(CUT_SECTION) || defined(ENEMY_WOUNDS)
+    // The fragments of a splat lie within 1.12 of its radii.
+    vec4 turnBack=vec4(-splatRotation.xyz,splatRotation.w);
+    #define across(d) (1.121*length(splatRadii*rotateBy(turnBack,d)))
+  #endif
+  #ifdef CUT_SECTION
+    // Both halves of a cut part have all of its splats. Whatever lies wholly in
+    // the other half is never drawn, and the fragments tell along the cut.
+    if (dot(vec4(splatCenter,1.),cutPlane) < -across(cutPlane.xyz)) { gl_Position=vec4(2.,2.,2.,1.); return; }
+  #endif
+  #ifdef ENEMY_WOUNDS
+    ${nearWounds}
+  #endif
+  #if defined(FRONT_ONLY) && defined(BEAST_SURFACE)
+    // Hair, feathers and eyes are full of gaps, and a wound goes inwards.
+    if ((finish.x<0. && (finish.x>-1.5 || finish.x<-5.5))
+      #ifdef ENEMY_WOUNDS
+        || woundNear!=0
+      #endif
+    ) { gl_Position=vec4(2.,2.,2.,1.); return; }
+  #endif
   centerDepth = -c.z;
 
   // The support radius includes the feathered shoulder of the Gaussian.
@@ -1307,7 +1333,7 @@ void main() {
   float surfaceOffset = sqrt(max(0., 1. - rr) / dd);
   float depth = centerDepth + closest - surfaceOffset;
   if (depth <= 0.) discard;
-  #if defined(BAKED_FIGHTER) && !defined(FRONT_ONLY)
+  #ifdef BEHIND_FRONT
     if (behindFront(depth)) discard;
   #endif
   #ifdef TREE_SIGHTLINE
@@ -1394,9 +1420,38 @@ void main() {
   #ifdef CUT_SECTION
   if (dot(vec4(surface,1.),cutPlane)<0.) discard;
   #endif
+  #ifdef CORPSE_DECAY
+    // A wound moves its surface inwards, and is asked again at the end.
+    vec2 withering=vec2(1.,0.);
+    #if !defined(ENEMY_WOUNDS)
+      bool settled=decay>0.;
+    #elif defined(SOLID_SKIN)
+      bool settled=false;
+    #else
+      bool settled=decay>0. && woundNear==0;
+    #endif
+    if (settled) {
+      withering=witherAt(cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
+      if (withering.x<0.) discard;
+    }
+  #endif
   #ifdef FRONT_ONLY
     float frontZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
-    if (opacity < FRONT_SOLID || abs(frontZ) > 1.) discard;
+    #ifdef BEAST_SURFACE
+      // Skin is solid or not there at all. Leave out all that may yet be
+      // discarded: its rim, and whatever gives way to an eye.
+      #if defined(JACKAL_COAT) || defined(HOUND_SKIN)
+        if (rr > .9) discard;
+      #else
+        if (rr >= 1.) discard;
+      #endif
+      #if defined(CHIMERA_GAZE) || defined(HOUND_SKIN)
+        if (length(orbitSpace(surface)) < 2.4) discard;
+      #endif
+    #else
+      if (opacity < FRONT_SOLID) discard;
+    #endif
+    if (abs(frontZ) > 1.) discard;
     gl_FragDepth = frontZ * .5 + .5;
     gl_FragColor = vec4(1.);
   #else
@@ -2324,7 +2379,7 @@ void main() {
     shadeFighterInjury(surface,normalWorld,viewDirection,key,lit,accent);
   #endif
   #ifdef ENEMY_WOUNDS
-    shadeWounds(surface,normalWorld,viewDirection,key,lit,depth,accent);
+    if (woundNear!=0) shadeWounds(surface,normalWorld,viewDirection,key,lit,depth,accent);
   #endif
   #ifdef BLOODIED_BONE
     vec3 fracture=(boneFromPart*vec4(surface,1.)).xyz;
@@ -2558,7 +2613,8 @@ void main() {
   #endif
   if(accent>.001 && killPulse.x>.0001)lit=mix(lit,gradeAccent(lit),clamp(accent,0.,1.));
   #ifdef CORPSE_DECAY
-    if(decay>0.) lit=wither(lit,cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
+    if(settled) lit=wither(lit,withering);
+    else if(decay>0.) lit=wither(lit,cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
   #endif
   gl_FragColor = vec4(lit, opacity);
   #include <tonemapping_fragment>

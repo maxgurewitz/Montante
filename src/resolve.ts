@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { HeatHaze, pulseRefraction } from "./heatHaze";
 import type { AirWake } from "./airWake";
 import type { Atmosphere } from "./atmosphere";
-import { FighterFront } from "./fighterFront";
+import { SolidFront } from "./solidFront";
 import { Pace } from "./pace";
 import { castOf, reveal, understudy } from "./rehearsal";
 
@@ -12,9 +12,9 @@ import { castOf, reveal, understudy } from "./rehearsal";
 export class SplatResolve {
   readonly heat = new HeatHaze();
   readonly pace: Pace;
-  // Everyone whose hidden layers are left out of the picture.
-  fighters: readonly THREE.Object3D[] = [];
-  private readonly front = new FighterFront();
+  // Every body whose hidden layers are left out of the picture.
+  bodies: () => Iterable<THREE.Object3D> = () => [];
+  private readonly front = new SolidFront();
   private readonly size = new THREE.Vector2();
   private readonly target: THREE.WebGLRenderTarget;
   private readonly screen = new THREE.Scene();
@@ -120,7 +120,7 @@ export class SplatResolve {
     this.screen.add(triangle);
   }
 
-  prepareFront(fighters: readonly THREE.Object3D[], camera: THREE.Camera) { return this.front.prepare(this.renderer, camera, fighters); }
+  prepareFront(bodies: readonly THREE.Object3D[], camera: THREE.Camera) { return this.front.prepare(this.renderer, camera, bodies); }
   rehearseFront(camera: THREE.Camera) { this.front.rehearse(this.renderer, camera); }
 
   // Have the shaders of all these objects built, a few objects at a time. The
@@ -191,7 +191,7 @@ export class SplatResolve {
     this.target.setSize(this.size.x, this.size.y);
     killFlash.project(this.fighter, camera, this.size);
     this.material.uniforms.clipRange.value.set(camera.near, camera.far);
-    this.front.draw(this.renderer, camera, this.size, this.fighters);
+    this.front.draw(this.renderer, camera, this.size, this.bodies());
     this.renderer.setRenderTarget(this.target);
     try { this.renderer.render(scene, camera); } finally { this.front.forget(); }
     this.atmosphere.render(this.renderer,camera,this.target.depthTexture!,this.size);

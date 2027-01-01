@@ -5,6 +5,7 @@ import { enableInjury, injuryDefines, slashes } from "./enemyWounds";
 import { stump, stumps, type Stump } from "./exposedBone";
 import { OrganSpill, type Organ } from "./organSpill";
 import { capCorners } from "./sever";
+import { frontUniforms } from "./solidFront";
 
 // Things of one kind that wait to be used again.
 class Shelf<Item> {
@@ -87,6 +88,8 @@ export class CorpseStore {
     }
     // Refill the same uniforms, since Three and the shadows hold on to them.
     for (const [name, uniform] of Object.entries(skin.uniforms)) {
+      // By now these may be the ones that everybody shares.
+      if (name in front) continue;
       const from = source.uniforms[name]?.value;
       if (cutsOf.has(name)) uniform.value.forEach((v: T.Vector4, i: number) => { if (from) v.copy(from[i]); else v.set(0, 0, 0, 0); });
       else if (name === "cutSlopes") { if (from) uniform.value.set(from); else uniform.value.fill(0); }
@@ -146,6 +149,7 @@ export class CorpseStore {
     this.skins.clear();
   }
 }
+const front = frontUniforms();
 const cutsOf = new Set<string>(slashes);
 const cutUniforms = new Set<string>([...slashes, "cutSlopes", "cutPlane", "tealBlood", "killPulse"]);
 // Six at once is a good swing, and most bodies leave fewer bones than this.
