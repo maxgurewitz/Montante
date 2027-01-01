@@ -10,7 +10,7 @@ export type Link = { a: Particle; b: Particle; length: number; minimum?: number 
 export type Pin = { point: Particle; target: THREE.Vector3 };
 export const ragdollStep = 1 / 60;
 
-export function stepRagdoll(points:Particle[], links:Link[], floor:number, iterations=5, pin?:Pin) {
+export function stepRagdoll(points:Particle[], links:Link[], floor:number, iterations=5, pin?:Pin, joints?:()=>void) {
   const h = ragdollStep;
   for (const pt of points) {
     if (pt===pin?.point) {
@@ -48,6 +48,7 @@ export function stepRagdoll(points:Particle[], links:Link[], floor:number, itera
       l.a.p.addScaledVector(delta, share);
       l.b.p.addScaledVector(delta, share-1);
     }
+    joints?.();
     for (const p of points)
       p.p.y = Math.max(floor + p.radius, p.p.y);
   }
