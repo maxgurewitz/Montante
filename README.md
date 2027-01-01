@@ -154,7 +154,7 @@ The rest of the loading screen builds the shaders and draws everything once. `sr
 
 ### Publishing
 
-Every push to `main` is tested, built and published by [one workflow](.github/workflows/pages.yml). The game lies at Cloudflare as plain files, at `montante.maxgurewitz.com`, and [wrangler.jsonc](wrangler.jsonc) is all there is to set there. The workflow needs two secrets in the repository's settings: `CLOUDFLARE_API_TOKEN`, made from Cloudflare's template “Edit Cloudflare Workers”, and `CLOUDFLARE_ACCOUNT_ID`. Without them it publishes the game to GitHub Pages instead.
+Every push to `main` is built and published by [one workflow](.github/workflows/pages.yml), while [another](.github/workflows/test.yml) runs the tests. Publishing does not wait for them: [CLAUDE.md](CLAUDE.md) says what to run before a push and what to do if they fail. The game lies at Cloudflare as plain files, at `montante.maxgurewitz.com`, and [wrangler.jsonc](wrangler.jsonc) is all there is to set there. The workflow needs two secrets in the repository's settings: `CLOUDFLARE_API_TOKEN`, made from Cloudflare's template “Edit Cloudflare Workers”, and `CLOUDFLARE_ACCOUNT_ID`. Without them it publishes the game to GitHub Pages instead.
 
 The game used to live at GitHub Pages. A browser keeps runs and settings for one address alone, so the old pages send visitors on with theirs in the link, and the game puts them away when it starts (`src/moving.ts`). That happens once. Whatever somebody has already played at the new address stays.
 
@@ -281,7 +281,7 @@ A jumping slam or a cinder bomb that connects staggers it and breaks off its att
 
 Turkey vultures can appear from wave eleven onward, after you defeat the Centipede for the first time that run. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless.
 
-Choose **Jackal greatbow** to face a lone wave-six archer with the Feather Cloak already equipped. Leap again in midair to double jump, or hold Leap to glide. The jackal tracks you throughout the draw and commits its aim as the arrow leaves the bow. You can dodge during the arrow’s flight or use a tree for cover. Closing the distance early in the draw can provoke a stomp or a backhand. In this fixture, pause and open **Settings → Jackal aim lead** to try values from 0 (current position) to 1 (full predicted lead). The game default is `greatbow.aimLead` in `src/bestiary.ts`. [Open the jackal fixture](https://montante.maxgurewitz.com/qa/?fixture=jackal).
+Choose **Jackal greatbow** to face a lone wave-six archer with the Feather Cloak already equipped. Leap again in midair to double jump, or hold Leap to glide. The jackal tracks you throughout the draw and commits its aim as the arrow leaves the bow. You can dodge during the arrow’s flight or use a tree for cover. Closing the distance early in the draw can provoke a stomp or a backhand. In this fixture, pause and open **Settings → Jackal aim lead** to try values from 0 (current position) to 1 (full predicted lead). The game default is `greatbow.aimLead` in `src/bestiary.ts`. [Open the jackal fixture](https://montante.maxgurewitz.com/qa/?fixture=jackal). The bow is two horns set root to root, with sinew down the far side and cord over the joints (`src/hornBow.ts`). At night its tips warm a little as it is drawn.
 
 The [Wheellock pistol fixture](https://montante.maxgurewitz.com/qa/?fixture=wheellock) puts the pistol on the canvas and lines up targets for piercing shots. Clear the group to repeat the drill.
 
