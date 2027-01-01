@@ -565,6 +565,7 @@ small {
 .game-dialog p { margin:12px 0 18px; }
 
 #scenario-options { display:grid; margin:16px 0 10px; }
+#scenario-options button[aria-current=true] { background:#8a5f2f; border-color:#ffdea2; }
 .menu-preferences button[hidden] { display:none; }
 @media (orientation:landscape) and (max-height:520px) {
   #scenario-dialog { width: min(540px,92vw); max-width: 92vw; padding: 14px; }

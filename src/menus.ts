@@ -81,7 +81,11 @@ export class Menus {
     if (dialog?.is !== "encyclopedia") this.encyclopedia?.dialog.close();
     switch (dialog?.is) {
       case "scenes":
-        for (const [i, button] of el("scenario-options").querySelectorAll("button").entries()) button.autofocus = scenarioIds[i] === ux.scene;
+        // The one that the page is on, whether it was picked or came with the address.
+        for (const [i, button] of el("scenario-options").querySelectorAll("button").entries()) {
+          button.autofocus = scenarioIds[i] === ux.scene;
+          button.setAttribute("aria-current", String(button.autofocus));
+        }
         break;
       case "replace": {
         const { heading, line, confirm } = dialogWords(ux, kept, tally)!;

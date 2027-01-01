@@ -160,6 +160,9 @@
   #scenario-options { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:0 18px; clear:both; margin:10px 0 4px; align-items:stretch; }
   #scenario-options button { min-height:38px; padding:5px 6px; font-size:18px; text-align:left; border-bottom:1px dotted #5b463699; }
   #scenario-options button::before { display:none; }
+  /* The one that the page is on. */
+  #scenario-options button[aria-current="true"] { background:#97281a1f; color:var(--red); font-style:italic; border-bottom:1.5px solid var(--red); }
+  #scenario-options button[aria-current="true"]::after { opacity:1; }
 
   /* ---- The encyclopedia lies open: the plate on the left, the text on the right */
   #encyclopedia {
