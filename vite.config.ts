@@ -54,7 +54,8 @@ export default defineConfig({
   build: { copyPublicDir: !game },
   experimental: game ? {
     renderBuiltUrl(file, { type, hostType, hostId }) {
-      if (type === "public") throw Error(`${hostId} asks for ${file}, which is not shared yet.`);
+      // The page itself asks for no more than its icons. Code goes by __PUBLIC__.
+      if (type === "public" && !(hostType === "html" && shared(file))) throw Error(`${hostId} asks for ${file}, which is not shared yet.`);
       if (!shared(file)) return { relative: true };
       const path = posix.relative(posix.dirname(posix.join(toGame, hostId)), file);
       return hostType === "js" ? { runtime: `new URL(${JSON.stringify(path)},import.meta.url).href` } : path;

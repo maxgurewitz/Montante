@@ -12,7 +12,7 @@ import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { felled } from "./flow";
 import { carryPast, cutInto } from "./into";
-import { bossKinds, type Foe, eyed, formOf, horned, hornsYaw, isBoss } from "./fixtures";
+import { bossKinds, type Foe, formOf, horned, hornsYaw, isBoss } from "./fixtures";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
 import { drawBlood } from "./gifts";
@@ -196,7 +196,7 @@ export const heldStill = () => Study.still[arena] === 1 && !!fixture().horns;
 export function spawnHorned() {
   const at = Position.at(fighterAt(0)), foe = Study.foe.of(arena), asked = isBoss(foe) ? undefined : foe;
   const kind = asked && bestiary[formOf(asked)], many = kind && "liveLimit" in kind ? Math.min(3, kind.liveLimit) : 3;
-  const cast: readonly Foe[] = asked ? Array<Foe>(many).fill(asked) : fixture().eyes ? eyed : horned, middle = (cast.length - 1) / 2, away = asked ? 4.6 : 6.2;
+  const cast: readonly Foe[] = asked ? Array<Foe>(many).fill(asked) : horned, middle = (cast.length - 1) / 2, away = asked ? 4.6 : 6.2;
   return cast.filter((kind, i) => {
     const bearing = hornsYaw - (i - middle) * (asked ? .42 : .33), e = addEnemy(formOf(kind), at.x - away * Math.sin(bearing), at.z - away * Math.cos(bearing));
     if (e) Facing.yaw[e] += asked && many > 1 ? [.35, Math.PI / 2, Math.PI - .35][i] : .55 * Math.sign(i - middle);
@@ -215,10 +215,11 @@ export function woundEnemies() {
 }
 const down = new Vector3(0, -1, 0), away = new Vector2(), outward = new Vector2();
 function wound(e: Entity, i: number) {
-  const by = Hits.by[i], carry = Hits.carry[i], source = Hits.source.of(i), ranged = source === "shot" || source === "blast" || source === "bite";
+  const by = Hits.by[i], carry = Hits.carry[i], source = Hits.source.of(i), ranged = source === "shot" || source === "blast" || source === "bite" || source === "pommel";
   const blow = blowIn(Hits, i), [a, b] = Hits.patched[i] ? trianglesOf(i) : [], depth = a && Hits.depth[i];
   const told: Struck = { skin: Hits.joint[i], carry, strike: Hits.strike[i], source, ranged, depth, a, b };
   const past = source === "sword" ? cutInto(by, e) : undefined;
+  if (source === "pommel") fx.pommel(by, e, blow.point, outward.set(blow.travel.x, blow.travel.z).normalize());
   const left = Health.left[e] = Math.max(0, Health.left[e] - Hits.damage[i]);
   if (left <= 0) {
     Run.kills[arena]++;
@@ -246,7 +247,8 @@ function wound(e: Entity, i: number) {
   away.multiplyScalar(lateral).addScaledVector(outward.normalize(), .28 + .72 * (1 - lateral)).normalize();
   if (past) away.multiplyScalar(.35).add(past).normalize();
   stagger(e, away, force / Math.pow(bestiary[Enemy.form[e]].mass, .78), lateral, Math.max(0, -reaction.y));
-  if (past) carryPast(e);
+  // The pommel makes room.
+  if (past || source === "pommel") carryPast(e);
 }
 
 function stagger(e: Entity, direction: Vector2, response: number, lateral: number, drop: number) {

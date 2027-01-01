@@ -180,3 +180,19 @@ export class SwordHitbox extends BladeVolume {
     this.build();
   }
 }
+
+// The other end. In the frame of the heel of the blade, like the sword's.
+const knobSize = .17, knobY = greatsword.pommel - greatsword.heel;
+export class PommelHitbox extends BladeVolume {
+  readonly grip = new Vector3(0, knobY + .22, 0);
+  readonly end = new Vector3(0, knobY - .06, 0);
+  private readonly knob = [-1, 1].flatMap(x => [-1, 1].flatMap(z => [.10, -.16].map(y => new Vector3(x * knobSize, knobY + y, z * knobSize))));
+  sweep(from: Matrix4, to: Matrix4) {
+    this.sizeCorners(2 * this.knob.length);
+    this.knob.forEach((p, i) => {
+      this.corners[i].copy(p).applyMatrix4(from);
+      this.corners[i + this.knob.length].copy(p).applyMatrix4(to);
+    });
+    this.build();
+  }
+}

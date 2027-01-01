@@ -135,12 +135,24 @@ export const Study = component("Study", group({
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of horns they stand and are looked at.
   still: flag(true),
+  // Whoever is right up against him gets the pommel.
+  pommel: flag(),
+  // That is set up and shown, over and over. It can wait for the player.
+  drill: flag(), drillAuto: flag(true),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // How long it stays quiet between two packs, in seconds.
   quiet: num(2.8),
   // The keeper is sure to bring this one after a boss.
   gift: maybeName(...giftIds),
+}), arenas);
+
+// One strike, set up so that it has to happen (src/rules/drill.ts).
+export const Drill = component("Drill", group({
+  stage: name("set", "ready", "on", "after"), age: num(),
+  // Which guard it begins from, and who stands there.
+  side: sign(), foe: entity(), strike: int(),
+  x: num(), z: num(), yaw: num(),
 }), arenas);
 
 // ---- A fighter: moving
@@ -215,6 +227,8 @@ export const LeapMemory = component("LeapMemory", group({
 export const Sword = component("Sword", group({
   side: sign(), aim: num(), stroke: group(strokeAim), turn: group(bladeTurn), strike: int(),
   struck: members(enemies.size), jostled: members(heads.size), headsHit: members(heads.size), bossHit: flag(), trees: members(trees.size),
+  // The pommel has met its one enemy, who may be gone by now.
+  spent: flag(),
   carry: num(), brace: num(), damage: num(), windup: num(1), cut: num(), follow: num(), time: num(),
   spinStart: num(), spinTravel: num(), entry: vec2(), lunge: vec2(), slamImpact: flag(), live: flag(),
   // The gesture that began this stroke may still steer it.

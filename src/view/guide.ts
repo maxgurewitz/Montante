@@ -17,7 +17,7 @@ import type { Entity } from "../rules/ecs";
 import { isHere, liftOf } from "../rules/fighter";
 import { reviveReach } from "../rules/harm";
 import { held } from "../rules/presence";
-import { arena, Away, BossStory, Downed, GiftWalk, Knocked, Leaping, Lift, Position, Run, Runner, Staggered, Wave } from "../rules/schema";
+import { arena, Away, BossStory, Downed, GiftWalk, Knocked, Leaping, Lift, Position, Run, Runner, Staggered, Study, Wave } from "../rules/schema";
 import { fixture } from "../rules/waves";
 import { isBossWave } from "../waves";
 import type { FighterView } from "./fighterView";
@@ -73,6 +73,8 @@ export class Guide {
     return true;
   }
   wave(number: number) {
+    // She would stand in front of what is being shown.
+    if (Study.drill[arena]) return this.dialogue.reset();
     this.tutorial.enterWave(number, !!fixture().campaign);
     const elder = centipedeLives(), giant = cyclopsLives();
     // The bear speaks as soon as it comes, so its voice is fetched a wave early.

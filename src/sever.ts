@@ -10,6 +10,8 @@ export interface Blow {
   speed: number;
   edgeFraction: number;
   edgeSide: number;
+  // It broke something, and opened nothing.
+  blunt?: boolean;
 }
 
 export function bladeBlow(
@@ -76,6 +78,7 @@ const rimSlots = 24, rimDepth = .055;
 // with that much room, once it is certain that the part is cut through.
 export const capCorners = 3 * rimSlots;
 export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: () => T.BufferGeometry) {
+  if (blow.blunt) return;
   const plane = blow.plane
     .clone()
     .applyMatrix4(mesh.matrixWorld.clone().invert());

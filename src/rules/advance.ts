@@ -13,6 +13,7 @@ import { finishCuts, sweepBlades } from "./contact";
 import { buryCyclops, cyclopsWaking, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
 import { fx } from "./effects";
 import { gather, sayReady } from "./gathering";
+import { stepDrill } from "./drill";
 import { heldStill, stepEnemies, woundEnemies } from "./enemies";
 import { everyFighter, isStanding, recallStance, rigOf } from "./fighter";
 import { sharingGifts, stepGifts, stepRefill } from "./gifts";
@@ -71,6 +72,7 @@ function play(dt: number) {
   clearHits();
 
   // The fighters answer their players: Input -> Runner, Sword -> Position -> Joints.
+  stepDrill();
   followInputs();
   turnBack(dt);
   settleSwords(dt);

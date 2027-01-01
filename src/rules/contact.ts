@@ -3,7 +3,7 @@ import { bestiary } from "../bestiary";
 import { slamDamageFraction, slamRadius } from "../leapArc";
 import { bladeBlow, type Blow } from "../sever";
 import { bladeContact } from "../skin";
-import { BladeSweepPath, SwordHitbox } from "../swordHitbox";
+import { BladeSweepPath, PommelHitbox, SwordHitbox } from "../swordHitbox";
 import { groundY } from "../world";
 import { startSlamWave } from "./arsenal";
 import { bodyOf, isPosed, poseEnemy } from "./bodies";
@@ -16,7 +16,8 @@ import { cutGrizzly } from "./grizzlyWounds";
 import { everyFighter, owns, rigOf } from "./fighter";
 import { strike } from "./hits";
 import { lastArc, withinArmReach } from "./moves";
-import { Enemy, Facing, Gait, Health, living, Position, SlamWave, Sword, Whirling, Wounded } from "./schema";
+import { wheelPommel } from "../wheelingStroke";
+import { Enemy, Facing, Gait, Health, living, Position, SlamWave, Sword, Whirling, Wheeling, Wounded } from "./schema";
 import { Stepping } from "./stride";
 import { openness } from "./ways";
 import { wood } from "./wood";
@@ -37,7 +38,7 @@ const across = new Vector3(), edgeAxis = new Vector3(), landing = new Vector3();
 
 export function sweepBlades(dt: number) {
   for (const f of everyFighter()) if (Stepping.cutting[f])
-    path.trace(Stepping.from.at(f), Stepping.to.at(f), Stepping.interval.at(f), dt, (from, to, time) => sweepStep(f, from, to, time));
+    path.trace(Stepping.from.at(f), Stepping.to.at(f), Stepping.interval.at(f), dt, (from, to, time) => Wheeling.has(f) && wheelPommel(Wheeling, f) ? drivePommel(f, from, to, time) : sweepStep(f, from, to, time));
 }
 
 // A blade takes a few ticks to go through a body, and one that has stopped is
@@ -53,6 +54,36 @@ function swordBlow(f: Entity, point: Vector3, dt: number): Blow {
     blow.plane = new Plane().setFromNormalAndCoplanarPoint(across.set(Math.cos(yaw), 0, -Math.sin(yaw)), point);
   }
   return blow;
+}
+
+// The blunt end goes into one of them, whoever it meets first.
+const knob = new PommelHitbox();
+function drivePommel(f: Entity, from: Matrix4, to: Matrix4, dt: number) {
+  if (Sword.spent[f]) return;
+  start.a.copy(knob.grip).applyMatrix4(from);
+  start.b.copy(knob.end).applyMatrix4(from);
+  start.c.copy(knob.end).applyMatrix4(to);
+  finish.a.copy(start.a);
+  finish.b.copy(start.c);
+  finish.c.copy(knob.grip).applyMatrix4(to);
+  knob.sweep(from, to);
+  const near = [...living.enemies.list()].sort((a, b) => Position.at(a).distanceTo(Position.at(f)) - Position.at(b).distanceTo(Position.at(f)));
+  for (const e of near) {
+    if (knob.bounds.distanceToPoint(Position.at(e)) > 3 * bestiary[Enemy.form[e]].size) continue;
+    if (!isPosed(e)) poseEnemy(e);
+    // The head, if it gets there.
+    const { joints } = bodyOf(e).bones, order = [...joints.entries()].sort(([, a], [, b]) => Number(b.name === "head") - Number(a.name === "head"));
+    for (const [i, joint] of order) {
+      const hit = joint.skin && bladeContact(joint, start, finish, knob);
+      if (!hit) continue;
+      const blow = bladeBlow(start, finish, hit.point, dt);
+      Sword.struck.add(f, e);
+      Sword.spent[f] = 1;
+      strike(e, f, openness(e), blow, { source: "pommel", strike: Sword.strike[f], joint: i, carry: Sword.carry[f],
+        push: { x: Position.x[e] - Position.x[f], y: Position.z[e] - Position.z[f] } });
+      return;
+    }
+  }
 }
 
 function sweepStep(f: Entity, from: Matrix4, to: Matrix4, dt: number) {

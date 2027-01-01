@@ -179,7 +179,7 @@ test("pond recordings only load for water and vary with contact, force and slide
   const {pondFoley}=await server.ssrLoadModule("/src/ponds.ts");
   const at={x:8,z:1},heard=[],decoded=[],bank={};
   const sound=new GameSound(at,()=>0,()=>{});
-  sound.bank=sound.fieldWind=sound.fairyBank={};
+  sound.bank=sound.creatureBank=sound.fieldWind=sound.fairyBank={};
   sound.decode=async url=>{decoded.push(url);return bank;};
   sound.prepare();
   assert.deepEqual(decoded,[]);

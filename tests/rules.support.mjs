@@ -12,7 +12,7 @@ export async function openRules() {
   const modules = {};
   for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "cyclops", "effects", "waves", "harm", "gifts", "wood",
     "presence", "luck", "moves", "enemies", "bodies", "attacks", "hits", "stride", "chimeraPose", "chimeraWounds",
-    "grizzly", "grizzlyPose", "grizzlyWounds", "tether", "gathering", "flow", "into"])
+    "grizzly", "grizzlyPose", "grizzlyWounds", "tether", "gathering", "flow", "into", "drill"])
     Object.assign(modules, await load(`/src/rules/${name}.ts`));
   const time = await load("/src/rules/time.ts");
   const { liftOpening, liftSelectable } = await load("/src/keeperVisit.ts"), { Lift, GiftWalk, Belongings } = modules;

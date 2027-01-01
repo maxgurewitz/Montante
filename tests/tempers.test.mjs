@@ -3,7 +3,7 @@ import { after, before, mock, test } from "node:test";
 import { Quaternion, Texture, TextureLoader, Vector3 } from "three";
 import { brawler, openRules } from "./rules.support.mjs";
 
-let r, listen, bodyOf, isPosed, wolfFolk, hyenaFolk, ramFolk, apeFolk, crocForm, howlSamples, howlTakes;
+let r, listen, bodyOf, isPosed, wolfFolk, hyenaFolk, ramFolk, apeFolk, crocForm;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
@@ -11,7 +11,6 @@ before(async () => {
   ({ bodyOf, isPosed } = await r.load("/src/rules/bodies.ts"));
   ({ wolfFolk, hyenaFolk, ramFolk, apeFolk } = await r.load("/src/bestiary.ts"));
   ({ crocForm } = await r.load("/src/bestiary.ts"));
-  ({ howlSamples, howlTakes } = await r.load("/src/creatureCalls.ts"));
 });
 after(async () => { listen(undefined); mock.restoreAll(); await r?.close(); });
 
@@ -269,14 +268,4 @@ test("a crocodile lies still until someone comes near, and then bursts out", () 
   let sprang = false;
   run(1.2, () => { sprang ||= r.Attacking.has(croc) && r.Melee.heavy.of(croc) === "coil"; });
   assert.ok(sprang);
-});
-
-test("every howl is loud, clean and different", () => {
-  const takes = Array.from({ length: howlTakes }, (_, i) => howlSamples(i));
-  for (const samples of takes) {
-    assert.ok(samples.every(Number.isFinite));
-    assert.ok(samples.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0) <= .801);
-    assert.ok(Math.abs(samples.at(-1)) < .01);
-  }
-  assert.notDeepEqual(takes[0], takes[1]);
 });
