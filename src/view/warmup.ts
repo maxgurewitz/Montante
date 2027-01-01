@@ -20,7 +20,8 @@ import type { Stage } from "./stage";
 
 // Build every shader that a run can ask for while the title is loading, and
 // draw each of them once, so that no first cut, shot or fall has to wait.
-export async function prepareShaders(stage: Stage, show: Show) {
+// `dress` changes the surfaces of whoever is made for this.
+export async function prepareShaders(stage: Stage, show: Show, dress: (fig: Figure) => void = () => {}) {
   const { renderer, scene, camera, impacts, resolve, resolve: { pace }, atmosphere, shadows, trees, ponds } = stage, { mine, field, remains, lifts } = show;
   await paintLoadingProgress(60);
   const thaw = stage.rehearseWinter();
@@ -48,6 +49,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   wearNewCoats(false);
   for (const form of bestiary.keys()) {
     const fig = new Figure(true, form);
+    dress(fig);
     if (hasHair(form)) for (const _ of fig.growCoat()) await pace.breathe();
     previews.push(fig);
     surfaces.push(...creatureSurfaces(fig.bones));

@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 
+// Leads from the page to the files of public/. See vite.config.ts.
+declare const __PUBLIC__: string;
+
 declare module "virtual:grizzly-speech" {
   export const url: string;
   export const cues: Readonly<Record<string, readonly [offset: number, duration: number]>>;
@@ -18,7 +21,8 @@ declare module "virtual:cyclops-speech" {
 
 // The finished models, if a build has made them. See baked.ts.
 declare module "virtual:models" {
-  export const url: string | undefined;
+  // The parts of one file, in order.
+  export const urls: readonly string[];
   export const size: number;
 }
 declare module "virtual:hero-face" {

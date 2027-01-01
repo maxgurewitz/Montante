@@ -1,8 +1,9 @@
-import { MathUtils, Triangle, type Vector3 } from "three";
+import { MathUtils, type Object3D, Triangle, type Vector3 } from "three";
 import type { Undo } from "../cueLog";
 import { Beacon, fairyLight, Vigil } from "../fairyLight";
 import type { Hands } from "../hands";
 import type { HeatHaze } from "../heatHaze";
+import { type Threat, soonest, threats } from "../rules/counter";
 import { killFlash } from "../killFlash";
 import type { Input } from "../rules/input";
 import { recallCyclops, showCyclops } from "../rules/cyclops";
@@ -10,16 +11,17 @@ import { recallCentipede, showCentipede } from "../rules/centipede";
 import { recallChimera, showChimera } from "../rules/chimera";
 import { recallGrizzly, showGrizzly } from "../rules/grizzly";
 import { watchPoses } from "../rules/posing";
-import { arena, Away, chimera, Downed, fighterAt, grizzly, GrizzlyMind, Hound, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
+import { arena, Away, chimera, Downed, fighterAt, grizzly, GrizzlyMind, Hound, Mind, Position, Runner, seatOf, Study, Wave, type Seat } from "../rules/schema";
 import { now } from "../rules/time";
 import type { CueName, Effects } from "../rules/effects";
 import { partnersPlace, ringClosed } from "../rules/gathering";
-import { everyFighter, isHere, recallStance } from "../rules/fighter";
+import { everyFighter, isHere, isStanding, recallStance } from "../rules/fighter";
 import type { Entity } from "../rules/ecs";
 import type { Controls } from "../input";
 import type { Checkpoint } from "../checkpoint";
 import type { Screen } from "../session";
 import type { AirWake } from "../airWake";
+import { Clash, StrikeRing } from "./clash";
 import { FieldView } from "./fieldView";
 import { FighterView, type Moment } from "./fighterView";
 import type { Guide } from "./guide";
@@ -65,6 +67,10 @@ export class Show implements Screen {
     [new Triangle(heel, tip, nextTip), new Triangle(heel, nextTip, nextHeel)]);
   private readonly vigil = new Vigil();
   private readonly beacon = new Beacon();
+  // Only where cuts can meet a blow.
+  private clash?: Clash;
+  private strikeRing?: StrikeRing;
+  private add<Part extends { mesh: Object3D }>(part: Part) { this.stage.scene.add(part.mesh); return part; }
 
   constructor(private readonly stage: Stage, private readonly guide: Guide, private readonly hud: Hud, private readonly hands: Hands,
     private readonly controls: Controls, private readonly host: Host) {
@@ -190,12 +196,21 @@ export class Show implements Screen {
     const { dt } = moment, { stage, mourning } = this;
     for (const [view, f] of this.bodies()) view.draw(f, moment);
     this.remains.age(dt);
+    this.clash?.update(dt);
     this.field.draw(moment, !mourning && !this.handsOff);
     stage.flash = Math.max(0, stage.flash - dt * 1.8);
     stage.shake = Math.max(0, stage.shake - dt * .55);
     stage.quake = Math.max(0, stage.quake - dt * 1.25);
     this.lifts.draw(everyFighter(), moment);
     stage.ears.copy(this.mine.at);
+  }
+  // How long before a blow the ring around its owner begins to close.
+  ringAround(shown: boolean) {
+    const f = this.me, lead = .7;
+    let first: Threat | undefined;
+    if (shown && f !== undefined && isStanding(f)) for (const threat of threats(f, lead)) if (!first || threat.landsIn < first.landsIn) first = threat;
+    if (!first && !this.strikeRing) return;
+    (this.strikeRing ??= this.add(new StrikeRing())).show(first && Position.at(first.id), first && (first.landsIn - soonest - Study.window[arena]) / lead);
   }
   // The fairies fly by the camera's side of things, after it has moved.
   // How far the ring around the partner's place has closed on this screen.
@@ -279,6 +294,12 @@ export class Show implements Screen {
     rage: (who, tier, velocity) => {
       this.stage.sound.rage(tier, this.from(who));
       this.view(who).steam?.burst(tier, this.stage.clock, velocity);
+    },
+    flourish: (who, move, side) => { this.stage.sound.flourish(move === "shoulder" || move === "salute", side, this.from(who)); },
+    parried: (_who, _by, at, way) => {
+      this.clash ??= this.add(new Clash());
+      this.clash.burst(at, way);
+      this.stage.sound.clang(at);
     },
     cut: (who, blow, lethal, first) => {
       if (first) this.stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), lethal);

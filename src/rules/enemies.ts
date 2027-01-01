@@ -9,7 +9,10 @@ import { advanceAttacks, dropAttack, releaseAttacks } from "./attacks";
 import { bodyOf, isPosed, poseEnemies, poseEnemy, spitYawOf } from "./bodies";
 import { push } from "./columns";
 import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
+import { stepParried } from "./counter";
+import { drilling, stepDrilled } from "./drill";
 import { fx } from "./effects";
+import { felled } from "./flow";
 import { bossKinds, type Foe, formOf, horned, hornsYaw, isBoss } from "./fixtures";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
@@ -72,7 +75,8 @@ export interface EnemyCues extends ShotCues, AcidCues {
 // ---- A tick
 export function stepEnemies(dt: number) {
   // The ranks that a pistol is tried on hold still until they are shaken.
-  if (now >= Wave.ranksHoldUntil[arena] && !heldStill()) {
+  if (drilling()) stepDrilled(dt);
+  else if (now >= Wave.ranksHoldUntil[arena] && !heldStill()) {
     chooseTargets(dt);
     stepTempers(dt);
     sizeUp(dt);
@@ -80,6 +84,7 @@ export function stepEnemies(dt: number) {
     steer(dt);
     advanceAttacks(dt);
   }
+  stepParried(dt);
   slideBack(dt);
   moveEnemies(dt);
   collide(dt);
@@ -226,6 +231,7 @@ function wound(e: Entity, i: number) {
   if (left <= 0) {
     Run.kills[arena]++;
     drawBlood(by);
+    felled(by, source);
     fx.enemyKilled(e, serial(e), by, blow, told);
     witness(Position.x[e], Position.z[e], e);
     destroy(e);
@@ -249,7 +255,7 @@ function wound(e: Entity, i: number) {
   stagger(e, away, force / Math.pow(bestiary[Enemy.form[e]].mass, .78), lateral, Math.max(0, -reaction.y));
 }
 
-function stagger(e: Entity, direction: Vector2, response: number, lateral: number, drop: number) {
+export function stagger(e: Entity, direction: Vector2, response: number, lateral: number, drop: number) {
   const yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), duration = .12 + .4 * response, spitting = Spit.has(e);
   // A hit in mid-leap brings the hips down from wherever they were.
   const air = isPosed(e) ? Math.max(0, bodyOf(e).hip.position.y - bestiary[Enemy.form[e]].hip) : 0;

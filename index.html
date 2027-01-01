@@ -85,6 +85,15 @@
         <label class="for-horns"><input id="horns-close" type="checkbox" checked> Look closer</label>
         <label class="for-horns"><input id="horns-still" type="checkbox" checked> Hold still</label>
         <label class="for-horns">Hour <input id="horns-hour" type="range" min="6" max="21" step="0.1"></label>
+        <div id="flow-tools">
+          <label>Show <select id="flow-move"></select></label>
+          <label id="flow-plays"><input id="flow-auto" type="checkbox" checked> Plays by itself</label>
+          <label>Speed <select id="flow-speed"><option value="1">Full</option><option value="0.5">Half</option><option value="0.25">Quarter</option></select></label>
+          <label><input id="flow-kills" type="checkbox" checked> Kills flow on</label>
+          <label><input id="flow-cuts" type="checkbox" checked> Cuts into attacks</label>
+          <label>Timing <input id="flow-window" type="range" min="0.1" max="0.6" step="0.05" value="0.3"> <output id="flow-seconds" for="flow-window"></output></label>
+          <label><input id="flow-ring" type="checkbox" checked> Show when to strike</label>
+        </div>
         <button id="fight-again" type="button">Start over</button>
       </section>
       <div id="combat-footer">

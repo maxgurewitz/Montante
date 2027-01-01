@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -291,7 +291,8 @@ function swordsmanPose(
   const skid = gait?.skid ?? 0;
   const whirl=gait?.whirl, orbit=whirl ? whirlStance(whirl, e) : 0;
   setWhirlwindBlade(rig, whirl ? whirlWeight(whirl, e) : 0);
-  const entry=gait?.galeEntry;
+  const entry=gait?.galeEntry, ease=entry ? undefined : gait?.ease?.entry, upper=entry ?? ease;
+  if (ease) frameEntry(ease, e, time, rig.root.rotation.y, gait!.ease!.age);
   if (entry) frameEntry(entry, e, time, rig.root.rotation.y, whirl && whirlEntryAge(whirl, e));
   if (whirl) updateFeet(whirl.feet, e, rig.root,whirl.age[e],whirl.angle[e],whirl.direction[e]);
   const stepAngle=whirl ? whirl.feet.phase[e]*2*Math.PI : 0;
@@ -471,6 +472,14 @@ function swordsmanPose(
     hip.position.z -= weight * (.10 * tip + .09 * lunge);
     hip.rotation.x -= weight * (.05 * lunge + .22 * tip);
     rig.spine.rotation.x -= weight * (.14 * lunge + .34 * tip);
+    // Done. He straightens up.
+    const tall = wheelTall(wheel, e);
+    hip.position.y += .13 * tall;
+    hip.rotation.x += .05 * tall;
+    rig.spine.rotation.x += .17 * tall;
+    rig.head.rotation.x += .06 * tall;
+    // The looser he is, the more the whole trunk goes along.
+    rig.spine.rotation.z += wheel.size[e] * turn * .16 * wheelReach(wheel, e);
   }
   // Lower the pelvis before the planted-foot solve so the knees flex
   // while the boots stay planted. Keep the gaze up as the trunk folds.
@@ -712,11 +721,11 @@ function swordsmanPose(
       rig.spine.rotation.y-=.17*rock;
     }
   }
-  if (entry) {
-    trackPoint(entry, e, entry.pelvis, e, hip.position);
-    trackRotation(entry, e, entry.hips, e, hip.quaternion);
-    trackRotation(entry, e, entry.chest, e, rig.spine.quaternion);
-    trackRotation(entry, e, entry.head, e, rig.head.quaternion);
+  if (upper) {
+    trackPoint(upper, e, upper.pelvis, e, hip.position);
+    trackRotation(upper, e, upper.hips, e, hip.quaternion);
+    trackRotation(upper, e, upper.chest, e, rig.spine.quaternion);
+    trackRotation(upper, e, upper.head, e, rig.head.quaternion);
   }
   const feet = walk?.feet ?? rig.thighs.map((_, i) =>
     runningFoot(phase / (Math.PI * 2) + i * 0.5, speed),
@@ -1179,7 +1188,7 @@ function swordsmanPose(
   }
   if (fitGem) wrist.lerp(new Vector3(.095,.12,-.21),fitGem);
   if(dock)wrist.lerp(rig.spine.worldToLocal(dock.grip.clone()),dockWeight);
-  if (entry) trackPoint(entry, e, entry.grip, e, wrist);
+  if (upper) trackPoint(upper, e, upper.grip, e, wrist);
   // In a two-hand grip the hilt has to sit inside both arm reach spheres.
   for (let i = 0; i < 3; i++) {
     const supportDelta = wrist.clone().sub(leftReach);
@@ -1319,7 +1328,7 @@ function swordsmanPose(
   // right elbow into the ribs.
   const jog = smootherstep(speed,.1,.3)*(1-smootherstep(speed,.6,.8));
   solveLimb(rig.arms[1], rig.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight*(1-jog)*(1-aroundRight)*(1-Math.min(1,alone)),
-    entry ? p=>trackPoint(entry, e, entry.elbow, e, p) : undefined,swivel(1));
+    upper ? p=>trackPoint(upper, e, upper.elbow, e, p) : undefined,swivel(1));
   const support = wrist.clone().addScaledVector(bladeInChest, -handSpacing);
   if(pistol){
     const {draw,reach,kick,aim,sightPitch,sightHeight}=pistol;
@@ -1378,7 +1387,7 @@ function swordsmanPose(
     hand,
     support,
     leftElbow,
-    bladeInChest,guardWeight*(1-aroundLeft)*(1-under),entry ? p=>trackPoint(entry, e, entry.supportElbow, e, p) : undefined,swivel(0),
+    bladeInChest,guardWeight*(1-aroundLeft)*(1-under),upper ? p=>trackPoint(upper, e, upper.supportElbow, e, p) : undefined,swivel(0),
   );
   const native = torso
     .multiply(rig.arms[1].quaternion)

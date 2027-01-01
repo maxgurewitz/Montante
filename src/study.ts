@@ -2,17 +2,20 @@ import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame, measureSwitches } from "./frameCost";
 import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearShade } from "./bodyShade";
+import type { Figure } from "./figures";
 import { dayNight, waveHour } from "./dayNight";
 import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
-import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { drillAgain } from "./rules/drill";
+import { type DrillMove, drillMoves, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, Facing, flying, living, Study, Wave } from "./rules/schema";
 import { nextWave, pickFight } from "./rules/waves";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
+import { flows, masterCuts } from "./wheelingStroke";
 import type { SeasonMusic } from "./seasonMusic";
 import type { Cameraman, outlooks } from "./view/cameraman";
 import type { Show } from "./view/show";
@@ -22,10 +25,17 @@ const el = (id: string) => document.getElementById(id)!, game = el("game");
 const button = (id: string) => el(id) as HTMLButtonElement, input = (id: string) => el(id) as HTMLInputElement;
 export const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 export const query = new URLSearchParams(location.search);
+const openedForShades = !!fixtureOf(query.get("fixture") as FixtureId).shades;
 const foeNames: Record<Foe, string> = {
   bull: "Minotaur", crocodile: "Crocodile", goat: "Ram", wolf: "Wolf", hyena: "Hyena", monkey: "Macaque", jackal: "Jackal archer",
   "turkey-vulture": "Turkey vulture", chimera: "The Hollow Chimera", centipede: "The Contankerous Centipede",
   cyclops: "The Mistaken Cyclops", grizzly: "The Hungry Bear",
+};
+
+const moveNames: Record<DrillMove, string> = {
+  carryOn: "Carry on round", rollOver: "Roll over the head", rebound: "Rebound from overhead", walkThrough: "Walk through a thrust",
+  turnOut: "Turn about", stride: "Keep striding", windOut: "Wind out of a spin", shoulder: "Rest on the shoulder", salute: "Last of the wave",
+  chain: "Four kills in a row", thwart: "From above: a wolf's pounce", wrath: "From the side: a hyena's claws", crooked: "Low and ahead: a ram's horns",
 };
 
 // The switches and sliders that come with some of the fixtures. What the rules
@@ -50,6 +60,13 @@ export class StudyTools {
   private readonly foe = el("fight-foe") as HTMLSelectElement;
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
+  private readonly move = el("flow-move") as HTMLSelectElement;
+  private readonly auto = input("flow-auto");
+  private readonly speed = el("flow-speed") as HTMLSelectElement;
+  private readonly kills = input("flow-kills");
+  private readonly cuts = input("flow-cuts");
+  private readonly window = input("flow-window");
+  private readonly ring = input("flow-ring");
   private readonly newHorns = input("horns-new");
   private readonly closer = input("horns-close");
   private readonly still = input("horns-still");
@@ -131,9 +148,23 @@ export class StudyTools {
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
     this.count.value = String(Number.isInteger(many) && many >= 1 && many <= mostFoes ? many : usualFoes);
-    const fight = () => { this.showFight(); change(() => { const settings = this.settings(); putRow(Study, arena, settings); pickFight(settings.foe, settings.foeCount); }); };
+    const fight = () => { this.showFight(); change(() => { const settings = this.settings(); putRow(Study, arena, settings); drillAgain(); pickFight(settings.foe, settings.foeCount); }); };
     for (const choice of [this.foe, this.count]) choice.onchange = () => { choice.blur(); fight(); };
     on(button("fight-again"), fight);
+    const moves = (label: string, ...list: DrillMove[]) => {
+      const node = document.createElement("optgroup");
+      node.label = label;
+      node.append(...list.map(move => new Option(moveNames[move], move)));
+      return node;
+    };
+    this.move.replaceChildren(new Option("Free play", ""), moves("After a kill", ...flows, "chain"), moves("Cuts into an attack", ...masterCuts));
+    this.move.value = drillMoves.find(move => move === query.get("show")) ?? "";
+    this.move.onchange = () => { this.move.blur(); fight(); };
+    this.speed.onchange = () => this.speed.blur();
+    for (const box of [this.auto, this.kills, this.cuts, this.ring]) box.onchange = () => { box.blur(); this.tell(); };
+    this.window.oninput = () => { this.showWindow(); this.tell(); };
+    this.window.onpointerup = () => this.window.blur();
+    this.showWindow();
     // The fight goes on with the other sword.
     this.point.checked = query.get("point") === "1";
     this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) graftPoint(me, this.point.checked); }); };
@@ -142,11 +173,14 @@ export class StudyTools {
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
     const { foe, count, point } = this, asks = new URL(location.href);
-    el("fight-many").hidden = !!this.scene.horns || isBoss(foe.value as Foe);
+    const shown = this.shows;
+    foe.closest("label")!.hidden = !!shown;
+    el("flow-tools").hidden = !this.scene.flows;
+    el("flow-plays").hidden = !shown;
+    el("fight-many").hidden = !!this.scene.horns || !!shown || isBoss(foe.value as Foe);
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
-    // These five can be seen in either skin, and only here.
     foe.options[0].textContent = this.scene.horns ? "One of each" : "A mix of enemies";
-    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["show", shown ?? ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
@@ -276,7 +310,9 @@ export class StudyTools {
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || !!this.shows,
+      flow: !!this.scene.flows && this.kills.checked, counter: !!this.scene.flows && this.cuts.checked, window: this.window.valueAsNumber,
+      drill: this.shows, drillAuto: this.auto.checked,
       still: (this.scene.shades ? this.shadeStill : this.still).checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
@@ -287,6 +323,11 @@ export class StudyTools {
     const gloves = query.get("gloves") === "1" && this.pistol, point = this.picksFoe && this.point.checked;
     return { fixture, study: this.settings(), ...((gloves || point) && { gifts: [...this.scene.gifts ?? [], ...gloves ? ["gale-gloves"] as const : [], ...point ? ["grafted-point"] as const : []] }) };
   }
+  // The move that is played by itself, and how fast the whole game goes.
+  private get shows() { return this.scene.flows && this.move.value ? this.move.value as DrillMove : undefined; }
+  get pace() { return devFixtures && this.scene.flows ? Number(this.speed.value) : 1; }
+  get showsRing() { return devFixtures && !!this.scene.flows && this.cuts.checked && this.ring.checked; }
+  private showWindow() { (el("flow-seconds") as HTMLOutputElement).value = this.window.valueAsNumber.toFixed(2) + " s"; }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 
   // ---- What the player sees
@@ -314,7 +355,7 @@ export class StudyTools {
     this.cameraman.range = devFixtures && this.pistol;
     this.lookOn();
     this.shadeBodies();
-    if (scene.shades) void this.openShades();
+    if (scene.shades) this.openShades();
   }
   private lookOn() {
     const from = this.scene.shades ? this.shadeView.value : "";
@@ -323,7 +364,6 @@ export class StudyTools {
 
   // ---- Shadows on bodies
   private shade?: ShadeBake;
-  private shadeComing?: Promise<void>;
   private shadeBodies(on = !!this.scene.shades) {
     const look = bodyShade.value;
     look.live = Number(on && this.liveShade.checked);
@@ -339,23 +379,30 @@ export class StudyTools {
       return measureSwitches(this.stage, { "both kinds of shadow": off("live", "baked"), "shadows from others": off("live"), "own shade": off("baked") });
     } finally { this.shadeBodies(); }
   }
-  private async openShades() {
-    if (!devFixtures) return;
-    this.shadeBodies();
-    await (this.shadeComing ??= (async () => {
-      castOnBodies({ ...this.stage.shadows.refine(this.stage.renderer), sun: dayNight.uniform.value.direction });
+  // A body needs other shaders to take shadows, and more of them for each wound.
+  // All of those are built with the rest while the page loads, so that no blow
+  // has to wait. That takes a page which was opened for this.
+  async loadShades() {
+    if (!devFixtures || !openedForShades) return;
+    castOnBodies({ ...this.stage.shadows.refine(this.stage.renderer), sun: dayNight.uniform.value.direction });
+    try {
       const { url } = await import("virtual:body-shade");
       if (!url) throw Error("The shade of the bodies has not been baked.");
       const { body } = await fetch(url);
       this.shade = unpackShade(new Uint8Array(await new Response(body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
-    })().catch(error => { this.shadeComing = undefined; console.error(error); }));
+    } catch (error) { console.error(error); }
   }
-  // Whoever is there by now. Outside of the fixture nobody gets any.
+  readonly shadeFigure = (fig: Figure) => { if (devFixtures && this.shade) wearShade(fig, this.shade); };
+  private openShades() {
+    this.shadeBodies();
+    if (!openedForShades) location.search = "?fixture=body-shadows";
+  }
+  // Whoever is there by now. Only a page that was opened for it has any shade.
   shadeCast() {
-    if (!devFixtures || !this.shade || !this.scene.shades) return;
+    if (!devFixtures || !this.shade) return;
     bodyShade.value.diffusion = dayNight.uniform.value.diffusion;
-    for (const { figure } of this.show.views) wearShade(figure, this.shade);
-    for (const { fig } of this.show.field.figures) wearShade(fig, this.shade);
+    for (const { figure } of this.show.views) this.shadeFigure(figure);
+    for (const { fig } of this.show.field.figures) this.shadeFigure(fig);
   }
   private lookAtHorns() {
     const { horns } = this.scene;

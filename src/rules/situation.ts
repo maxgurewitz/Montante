@@ -103,6 +103,7 @@ export function exposeBosses(dt: number) {
     if (landsIn !== undefined) Exposed.left[id] = openSeconds;
     else Exposed.left[id] = Math.max(0, Exposed.left[id] - dt);
     Exposed.striking[id] = Number(landsIn !== undefined);
+    Exposed.turned[id] = Math.max(0, Exposed.turned[id] - dt);
   }
 }
 
@@ -128,7 +129,7 @@ function targetOf(f: Entity, toward: number): Target | undefined {
   const boss = bosses.reduce((a, b) => Math.hypot(b.x - spot.x, b.z - spot.z) < Math.hypot(a.x - spot.x, a.z - spot.z) ? b : a);
   const round = Math.abs(turnTo(Facing.yaw[boss.body], heading(at.x - boss.x, at.z - boss.z)));
   return { gap, height: part ? part.y - at.y : shoulderHigh, boss: true, beside: round > .9 && round < 2.4,
-    open: Exposed.has(boss.id) && !Exposed.striking[boss.id] && Exposed.left[boss.id] > 0, alone: aloneAt(at, toward, spot, room) };
+    open: Exposed.has(boss.id) && (Exposed.turned[boss.id] > 0 || !Exposed.striking[boss.id] && Exposed.left[boss.id] > 0), alone: aloneAt(at, toward, spot, room) };
 }
 const closing = (f: Entity, toward: number) => {
   const velocity = Runner.velocity.at(f);

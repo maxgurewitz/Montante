@@ -42,11 +42,15 @@ jobs:
       - name: Build QA fixtures
         run: pnpm exec vite build --mode qa --base=./ --outDir dist/qa
         env:
+          # Models, music and pictures come from the game, which is the same build.
+          SHARES_WITH: dist
           # Where the rooms are, and how to reach them: webtransport or websocket.
           # Set under Settings, Secrets and variables, Actions, Variables. Without
           # an address the page offers only the companion.
           VITE_ROOMS_URL: ${{ vars.ROOMS_URL }}
           VITE_ROOMS_TRANSPORT: ${{ vars.ROOMS_TRANSPORT }}
+      - name: Check that no file is too big to host
+        run: node tools/file_sizes.mjs dist
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist

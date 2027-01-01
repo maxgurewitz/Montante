@@ -120,6 +120,8 @@ The title, menus, settings, encyclopedia, clearing, invites and saved runs are o
 
 The code in `src` carves every creature, garment, tree and gift. That takes seconds, so a build does it once and packs the finished shapes into one file, which the loading screen downloads. [The publishing workflow](.github/workflows/pages.yml) has a step for it and keeps the file until a source changes. Nothing baked is checked in.
 
+Cloudflare takes no file of more than 25 MiB. So the build cuts the finished file into parts of up to 8 MiB, which the game fetches together and joins again. `node tools/file_sizes.mjs dist` looks at every file of a build. It warns from 20 MiB and fails above 25, and nothing is published then.
+
 ```ts
 const shape = baked("hound", sculptHound);  // from the file, or carved here if there is none
 ```
@@ -184,6 +186,26 @@ The Grafted point moves every one of these distances 0.85 m out. The steps stay 
 The crossing, the overhead cut, the turn and the stab each have a tempo (`tempos` in `src/wheelingStroke.ts`): the blade goes up quickly, nearly stops with the hips already open, and then comes all at once. The tempo leaves the length of the strike and the moment of contact alone.
 
 The wide answers come in a form for a high target and one for a low target. `src/rules/situation.ts` asks every boss the same questions, so a new one needs no strikes of its own. The wide strikes come from the composed rule of the montante, taken apart. The stab and the overhead cut have motion studies of their own in `tools/studies`, with plots in `docs/motion-studies`. [Open the fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=answers), or [the Chimera's](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera).
+
+Choose **Kills that flow · master cuts** to try what follows from a strike. Only this fixture has any of it. **Show** picks a single move, sets it up and plays it over and over, from either guard in turn. Without **Plays by itself** everyone waits for your strike, and any click will do. An attack then hangs in the air at the moment to meet it. **Free play** is an ordinary fight, with the enemies you pick. **Speed** slows the whole game down.
+
+A kill doesn't stop him. The swing runs on into a move towards the next enemy within 7.5 m (`src/rules/flow.ts`):
+
+| He killed with | Next enemy | What he does |
+| --- | --- | --- |
+| a cut | on the side that the blade goes to | it carries on round to them |
+| a cut | on the other side | it rolls over his head to them |
+| a cut from overhead, or a slam | in front | it rebounds, and he steps past the body |
+| a stab | in front | he walks through, with the point on them |
+| a driving step | more than 3.4 m away | another step |
+| the spin | two or more | the turning runs out towards most of them |
+| anything | 125° or more to the side | he turns about |
+| anything | none near, but more to come | the sword goes up on his shoulder |
+| anything | none | one slow circle, and he stands up straight |
+
+Nobody is cut by these. A strike, a leap or the pistol ends one at once. His legs stay yours: if you walk, the sword finishes alone, and the last two stop. Kills within 3 seconds of each other make the next move a little larger, until a blow lands on him.
+
+A strike from .15 to .45 seconds before a blow lands, and within 45° of who deals it, meets the blow (`src/rules/counter.ts`). He takes no damage from it, the two of them stop for an instant, and the same sword goes on into an ordinary cut. Which cut depends on the attack, after the master cuts of the German long sword: a Zwerchhau above the head against a wolf's pounce, a macaque's leap and a stomp, a Zornhau through claws, tails and backhands, and a Krumphau with a step off the line against horns and the crocodile's bite. Rushes, grabs, slams, the blows that are roared first and everything that flies can't be met. Of the bosses, only the Chimera's two swipes and the bear's rake can. They aren't thrown back, but stand open for a second and a half. **Timing** sets how long the chance lasts, and **Show when to strike** draws a ring that closes round the attacker and turns gold. [Open the fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=flow), or [one move of it](https://maxgurewitz.github.io/Montante/qa/?fixture=flow&show=thwart).
 
 Choose **Shadows on bodies** to stand in the morning shadow of a Minotaur. Only this fixture has them so far. **Shadows from others** lets whoever stands between a body and the sun darken it, by the same map of shadows that the ground uses. **Own shade (baked)** is what a body hides from itself: eye sockets, the underside of a chin, the gaps between plates. `tools/shade_bake.mjs` looks at every dab from 256 directions before the page is built, and keeps how high its own part of the body stands around it on eight sides, in ten bytes. `src/bodyShade.ts` compares that with the sun. Parts that move on their own are baked on their own, so an arm doesn't shade the chest this way. **Depth** sets how dark it gets, and **Measure** tells what the shadows cost on your device. [Open the fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=body-shadows).
 
@@ -280,7 +302,7 @@ In winter, picked under **Season** or opened [directly](https://maxgurewitz.gith
 
 Run `pnpm bake:lighting` after changing the ground height generators or the geometry and spacing of either grass. It rebuilds the ground horizons and grass lighting in `src/light-bakes/`.
 
-For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
+For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there. The published QA page lies inside the game's folder and takes its models, music and pictures from there, so only the scripts exist twice. To build it like that, run `pnpm build --base=./` and then `SHARES_WITH=dist pnpm exec vite build --mode qa --base=./ --outDir dist/qa`.
 
 ### Adding to the encyclopedia
 
