@@ -10,7 +10,7 @@
 #book-tools label { display:flex; gap:6px; align-items:center; min-height:28px; cursor:pointer; }
 #book-tools input { margin:0; accent-color:#d8b77b; }
 #book-tools button { padding:4px 8px; border:1px solid #ad916d; background:#3b2f27; color:inherit; font:inherit; letter-spacing:0; text-transform:none; cursor:pointer; }
-#game:not([data-book]) :is(.book-cover,.book-claim,.book-imprint), #game:not([data-book]) #book-tools button, #game:not([data-mode="ready"]) #book-tools button { display:none; }
+#game:not([data-book]) .book, #game:not([data-book]) #book-tools button, #game:not([data-mode="ready"]) #book-tools button { display:none; }
 #game[data-controls="touch"] #book-tools { bottom:auto; top:calc(max(12px,env(safe-area-inset-top)) + 58px); }
 #game[data-controls="touch"]:is([data-mode="ready"],[data-mode="menu"]) #book-tools { top:max(6px,env(safe-area-inset-top)); left:max(6px,env(safe-area-inset-left)); }
 
@@ -55,71 +55,70 @@
   .menu h1 { margin:0 0 4px; font:36px/1.05 var(--type); font-variant:normal; }
   .menu #subtitle { margin:0 0 12px; font:italic 20px/1.25 var(--type); }
   .menu #hint { position:static; width:auto; max-width:none; margin:10px auto 0; padding-top:10px; border-top:1px solid var(--ink); font:15px/1.3 var(--small); font-variant:normal; color:var(--faint); }
-  .book-claim, .book-imprint { display:none; }
   /* Books say so when they are over. */
   &[data-mode="dead"]:not([data-company]) .menu::after { content:"Finis."; order:-1; display:block; margin-top:14px; padding-top:78px; background:url("./tail.webp") top / 190px auto no-repeat; font:italic 24px/1 var(--type); }
 
-  /* ---- The title page */
+  /* ---- Before a game: only lettering, low over the clearing */
   &:is([data-boot],[data-mode="ready"],[data-mode="menu"]):not([data-company]) {
     :is(header,#pads,#desktop-controls) { visibility:hidden; }
+    #overlay { align-items:end; background:linear-gradient(#0000 52%,#120a0666 76%,#120a06b8); }
     .menu {
-      --high:min(97cqh - 14px,(97cqw - 22px) * 4 / 3); --wide:calc(var(--high) * .75);
-      width:var(--wide); height:var(--high); max-height:none; margin:0; padding:calc(var(--high) * .318) calc(var(--wide) * .262) calc(var(--high) * .145);
-      display:flex; flex-direction:column; align-items:center; justify-content:space-between;
-      background:radial-gradient(ellipse at 52% 46%,#fff0 60%,#a9803f3d 100%), linear-gradient(90deg,#7a5b3270,#fff0 4%), url("./title.webp") center / 100% 100%, url("./paper.webp") #fffaf0;
-      background-blend-mode:multiply; font-size:calc(var(--wide) * .034);
+      --ink:var(--cream); --faint:var(--cream); --red:#ffd9a0;
+      width:auto; max-width:94cqw; margin:0 0 max(20px,env(safe-area-inset-bottom)); padding:0; background:none; box-shadow:none; text-align:center; overflow:visible;
+      &, & :is(h1,p,button,small) { text-shadow:0 1px 2px #120a06,0 2px 14px #120a06cc; }
+      &::before { display:none; }
+      h1 { display:flex; align-items:center; justify-content:center; gap:.28em; margin:0 0 12px; font-size:clamp(38px,6.4cqw,68px); line-height:1; letter-spacing:.05em; text-transform:uppercase; }
+      h1::before, h1::after { content:""; width:.95em; aspect-ratio:72 / 56; background:var(--cream); -webkit-mask:url("./finial.webp") center / 100% 100%; mask:url("./finial.webp") center / 100% 100%; filter:drop-shadow(0 1px 2px #120a06); }
+      h1::after { scale:-1 1; }
+      #subtitle:empty { display:none; }
+      .menu-actions { flex-direction:row; flex-wrap:wrap; justify-content:center; gap:10px; max-width:none; }
+      .menu-actions button { width:auto; min-height:46px; padding:6px 32px; border:1px solid var(--cream); outline:1px solid #f7ead066; outline-offset:-5px; background:#1d0f0a9c; font-size:24px; }
+      #together { flex:none; width:auto; margin:0; white-space:nowrap; }
+      .menu-actions button:hover:enabled { background:#3a1a10c4; }
+      .menu-actions button:focus-visible { outline:2px solid var(--red); }
+      .menu-preferences { margin-top:6px; }
+      .menu-preferences button { min-height:40px; font-size:20px; }
+      #hint { margin-top:2px; padding:0; border:0; }
     }
-    .menu::before { display:none; }
-    .menu > * { animation:none; }
-    .menu h1 { margin:0; font-size:calc(var(--wide) * .068); line-height:1; letter-spacing:.03em; text-transform:uppercase; color:var(--red); white-space:nowrap; }
-    .book-claim { display:block; margin:0; font:1em/1.22 var(--type); text-transform:none; }
-    .book-claim b { display:block; font-weight:400; text-transform:uppercase; letter-spacing:.06em; }
-    .book-claim b + b { font-size:1.32em; }
-    .menu #subtitle { margin:0; font-size:1.1em; }
-    .menu #subtitle:empty { display:none; }
-    .menu > .menu-actions { flex-wrap:nowrap; max-width:none; border-top:1px solid var(--ink); padding-top:.3em; width:86%; }
-    .menu .menu-actions button { min-height:max(34px,2.2em); padding:2px 30px; font-size:1.34em; }
-    .menu .menu-actions #action { font-size:1.7em; }
-    #together { flex:none; width:auto; margin:0; }
-    .menu .menu-preferences button { font-size:max(16px,1.08em); min-height:max(28px,1.8em); padding:2px .5em; }
-    .menu #hint {
-      position:absolute; inset:88.9% 24.6% 4.9%; display:grid; place-content:center; margin:0; padding:0; border:0; font-size:clamp(10.5px,calc(var(--wide) * .0245),16px); line-height:1.15; color:var(--ink);
-    }
-    .book-imprint { display:block; margin:0; font:italic .84em/1.2 var(--type); }
-    #boot-progress {
-      z-index:4; inset:auto 38% 19.5%; width:auto; height:6px; margin:0; background:#1c0b05; box-shadow:0 0 0 1px #b98a3c;
-    }
+  }
+  /* While the game loads there is nothing to see but the book. */
+  &[data-boot="loading"] {
+    .menu > :not(#boot-progress) { visibility:hidden; }
+    #boot-progress { position:fixed; z-index:4; inset:auto calc(50% - 90px) 14px; width:auto; height:6px; margin:0; background:#1c0b05; box-shadow:0 0 0 1px #b98a3c; }
     #boot-progress::before { background:linear-gradient(#f0cd7c,#a77429); }
   }
-  /* The fixture's own switches would lie over a narrow page. */
-  @media (max-height:760px) { .book-imprint { display:none !important; } }
-  @container (max-height:560px) { .book-claim i { display:none; } }
+
+  /* ---- The book: its cover opens on the title page, and then it is put away */
+  .book {
+    position:absolute; z-index:3; inset:0; container-type:size; display:grid; place-items:center; padding-bottom:34px; pointer-events:none;
+    visibility:hidden; opacity:0; translate:0 46px; scale:.94; transition:opacity .7s,translate .7s ease-in,scale .7s ease-in,visibility 0s .7s;
+  }
+  &[data-boot="loading"] .book, .book.shown { visibility:visible !important; opacity:1; translate:0 0; scale:1; transition:none; }
+  &:not([data-boot],[data-mode="ready"]) .book { display:none; }
+  .book-page {
+    --high:min(94cqh,(97cqw - 22px) * 4 / 3); --wide:calc(var(--high) * .75);
+    position:relative; box-sizing:border-box; width:var(--wide); height:var(--high); padding:calc(var(--high) * .33) calc(var(--wide) * .25) calc(var(--high) * .17);
+    display:flex; flex-direction:column; align-items:center; justify-content:space-between; color:var(--ink); font:calc(var(--wide) * .042)/1.22 var(--type); text-align:center; box-shadow:var(--leaves),var(--board);
+    background:radial-gradient(ellipse at 52% 46%,#fff0 60%,#a9803f3d 100%), linear-gradient(90deg,#7a5b3270,#fff0 4%), url("./title.webp") center / 100% 100%, url("./paper.webp") #fffaf0; background-blend-mode:multiply;
+    p { margin:0; }
+    b { display:block; font-weight:400; text-transform:uppercase; letter-spacing:.06em; }
+    b + b { font-size:1.3em; }
+  }
+  .book-name { color:var(--red); font-size:1.72em; line-height:1; letter-spacing:.03em; text-transform:uppercase; }
+  .book-imprint { font-style:italic; }
   @media (max-aspect-ratio:2/3) {
-    &:is([data-boot],[data-mode="ready"],[data-mode="menu"]):not([data-company]) .menu {
-      --high:min(98cqh - 12px,(98cqw - 16px) * 1.94); --wide:calc(var(--high) / 1.94);
-      padding:calc(var(--high) * .24) calc(var(--wide) * .25) calc(var(--high) * .115); font-size:calc(var(--wide) * .043); justify-content:space-evenly;
-      background-image:radial-gradient(ellipse at 52% 46%,#fff0 60%,#a9803f3d 100%), linear-gradient(90deg,#7a5b3270,#fff0 4%), url("./title-tall.webp"), url("./paper.webp");
-      h1 { font-size:calc(var(--wide) * .071); }
-      .menu-actions { width:100%; }
-      .menu-actions button { min-height:46px; padding-inline:16px; }
-      .menu-preferences { flex-direction:column; }
-      .menu-preferences button { min-height:42px; font-size:19px; }
-      #hint { inset:91.9% 23.4% 4%; font-size:10.5px; }
-    }
+    .book-page { --high:min(96cqh,(97cqw - 16px) * 1.94); --wide:calc(var(--high) / 1.94); font-size:calc(var(--wide) * .046); background-image:radial-gradient(ellipse at 52% 46%,#fff0 60%,#a9803f3d 100%), linear-gradient(90deg,#7a5b3270,#fff0 4%), url("./title-tall.webp"), url("./paper.webp"); }
     .book-cover { background-image:url("./cover-tall.webp"); }
   }
-
-  /* ---- The cover. It is shut while the game loads. */
   .book-cover {
-    position:absolute; z-index:3; inset:-8px -14px -14px -6px; visibility:hidden !important; pointer-events:none; animation:none;
+    position:absolute; inset:-8px -14px -14px -6px;
     background:url("./cover.webp") center / 100% 100%; border-radius:3px 6px 6px 3px; box-shadow:0 18px 50px #000a;
-    transform-origin:0 50%; transform:perspective(2600px) rotateY(-172deg); transform-style:preserve-3d; transition:transform 1.5s cubic-bezier(.45,.05,.3,1), visibility 0s 1.5s;
+    transform-origin:0 50%; transform:perspective(2600px) rotateY(-178deg); opacity:0; transform-style:preserve-3d; transition:transform 1.6s cubic-bezier(.45,.05,.3,1), opacity .3s 1.5s;
   }
   /* Its inside is lined with paper. */
   .book-cover i { position:absolute; inset:0; background:linear-gradient(270deg,#5a3c1c80,#fff0 12%), url("./paper.webp") #e2d3ae; border:9px solid #4b2212; border-radius:inherit; box-sizing:border-box; transform:rotateY(180deg); backface-visibility:hidden; }
-  &[data-boot="loading"] .book-cover, .book-cover.shut { visibility:visible !important; transform:perspective(2600px) rotateY(0); transition:transform .5s ease-in; }
-  &:not([data-boot],[data-mode="ready"]) .book-cover { display:none; }
-  @media (prefers-reduced-motion:reduce) { .book-cover { transition:none !important; } }
+  .book.shut .book-cover { transform:perspective(2600px) rotateY(0); opacity:1; transition:none; }
+  @media (prefers-reduced-motion:reduce) { .book, .book-cover { transition:none !important; } }
 
   /* ---- Settings, and every other dialog: a page with a woodcut at its head */
   .game-dialog {
@@ -297,21 +296,16 @@
     /* And the boss stands where the sticks are named. */
     &:has(#boss-hud:not([hidden])) .control span { visibility:hidden; }
   }
-  /* ---- A phone on its side has no room for an arch */
+  /* ---- A phone on its side has little height */
   @media (orientation:landscape) and (max-height:520px) {
     &[data-controls="touch"]:is([data-mode="ready"],[data-mode="menu"]) #book-tools { display:grid; gap:4px; width:84px; padding:4px 6px; font-size:12px; }
-    &:is([data-boot],[data-mode="ready"],[data-mode="menu"]):not([data-company]) .menu {
-      --wide:min(600px,96cqw); width:var(--wide); height:94cqh; padding:12px 30px; font-size:16px; justify-content:space-between;
-      background:var(--paper); background-blend-mode:normal;
-      &::before { display:block; flex:none; width:100%; margin:0; aspect-ratio:auto; height:42px; background:url("./band.webp") center / 100% 100%; }
-      h1 { font-size:42px; }
-      .book-claim { display:none; }
-      .menu-actions { flex-direction:row; justify-content:center; gap:6px; }
-      .menu-actions button { min-height:46px; font-size:24px; padding-inline:22px; }
-      .menu-preferences button { min-height:40px; font-size:18px; }
-      #hint { position:static; display:block; font-size:14px; padding-top:6px; border-top:1px solid var(--ink); }
+    &:is([data-mode="ready"],[data-mode="menu"]):not([data-company]) .menu {
+      margin-bottom:10px;
+      h1 { margin-bottom:8px; font-size:38px; }
+      .menu-actions button { min-height:44px; font-size:21px; }
+      #hint { font-size:13px; }
     }
-    .menu { padding:12px 22px; width:min(400px,48cqw); overflow-y:auto; }
+    &:not([data-boot],[data-mode="ready"],[data-mode="menu"]) .menu { padding:12px 22px; width:min(400px,48cqw); overflow-y:auto; }
     .menu::before { margin-bottom:8px; height:34px; aspect-ratio:auto; }
     .menu h1 { font-size:28px; }
     .menu-actions { flex-direction:row; flex-wrap:wrap; justify-content:center; }
