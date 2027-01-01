@@ -146,6 +146,7 @@ export class FighterView {
     for (const plate of plates) bind(plate);
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
+    this.dirt.stone = (x, z) => stage.wilds?.stone(x, z);
     this.kit = new Kit(figure, stage, this.livery, bind);
     // Cut it while the game loads, not in the first picture.
     this.wearCape(true);
@@ -357,7 +358,7 @@ export class FighterView {
       return;
     }
     const boot = dirt.boots[TurnPlant.foot[f]];
-    this.slide.drag(boot, clock, skid);
+    this.slide.drag(boot, clock, skid, stage.wilds?.liftOf(at));
   }
   // Boots leave a trail between their prints wherever they don't clear the snow.
   private plough(f: Entity, dt: number, walking: boolean) {
@@ -453,9 +454,9 @@ export class FighterView {
   step(foot: number, load: number, at: T.Vector3, velocity: T.Vector2) {
     const { stage, dirt, clock } = this, { ponds, sound, footprints } = stage;
     sound.brushGrass(at, stage.press(at, velocity.x, velocity.y, .32, .99), load);
-    if (ponds?.impact(at, .35 + .49 * load, .22 + .12 * load, -velocity.x, -velocity.y)) { sound.splash(at, .2 + .5 * load); return; }
+    if (ponds?.impact(at, .35 + .49 * load, .22 + .12 * load, -velocity.x, -velocity.y)) { sound.splash(at, .2 + .5 * load); stage.wilds?.soak(dirt.boots[foot]); return; }
     sound.step(load, foot, at);
-    footprints.plant(dirt.boots[foot], foot === 1, clock, load);
+    footprints.plant(dirt.boots[foot], foot === 1, clock, load, stage.wilds?.liftOf(this.at));
   }
   rollPlant(at: T.Vector3) { this.dirt.pawContact(at, "step", this.figure.root.rotation.y, 4); }
   takeoff(foot: number, forward: boolean, travel: T.Vector2) {
@@ -465,7 +466,7 @@ export class FighterView {
   }
   landed(travel: T.Vector2) {
     const { stage, dirt, clock, at } = this, { ponds, sound, footprints } = stage;
-    for (const [i, boot] of dirt.boots.entries()) footprints.plant(boot, i === 1, clock, 1);
+    for (const [i, boot] of dirt.boots.entries()) footprints.plant(boot, i === 1, clock, 1, stage.wilds?.liftOf(at));
     stage.press(at, 0, 0, 1.28, 1.14, 1);
     const contact = dirt.land(travel.x, travel.y);
     if (ponds?.impact(contact, 1.24, .73)) sound.splash(contact, 1.23);

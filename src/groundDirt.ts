@@ -13,6 +13,8 @@ export type PawContact = "step" | "push" | "land";
 
 export class GroundDirt {
   wet?: (x:number,z:number)=>boolean;
+  // How high a stone stands here, and whether snow lies on it.
+  stone?: (x:number,z:number)=>{high:number;snowy:boolean}|undefined;
   readonly mesh: T.Mesh;
   private launch = new T.InstancedBufferAttribute(
     new Float32Array(capacity * 4),
@@ -138,7 +140,7 @@ export class GroundDirt {
   }
   private burst(foot: number, dir: T.Vector2, strength: number, skid: boolean) {
     this.bootContact(foot);
-    if (this.toe.y > groundY + 0.22) return false;
+    if (this.toe.y > groundY + 0.22 + (this.stone?.(this.toe.x, this.toe.z)?.high ?? 0)) return false;
     this.stepDust(dir,strength,skid);
     return true;
   }
@@ -360,6 +362,9 @@ export class GroundDirt {
     kind: number,
     curl = 0,
   ) {
+    const stone=this.stone?.(x,z), high=stone?.high ?? 0;
+    // A bare stone gives little but what the sole brought along.
+    if(high>.03 && !stone!.snowy && seed>.3)return;
     const i = this.index;
     this.index = (i + 1) % capacity;
     if(this.wet?.(x,z)){
@@ -367,8 +372,8 @@ export class GroundDirt {
       vy=Math.max(1,vy*1.15);
       kind=-1;
     }
-    this.launch.setXYZW(i, x, groundY + (kind<0 ? .112 : .03), z, this.time);
-    this.velocity.setXYZW(i, vx, vy, vz, Number(snowCovers(x, z)));
+    this.launch.setXYZW(i, x, groundY + high + (kind<0 ? .112 : .03), z, this.time);
+    this.velocity.setXYZW(i, vx, vy, vz, Number(high>.03 ? stone!.snowy : snowCovers(x, z)));
     this.shape.setXYZW(i, size, seed, kind, curl);
     this.launch.needsUpdate =
       this.velocity.needsUpdate =

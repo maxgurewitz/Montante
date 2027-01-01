@@ -22,6 +22,8 @@ export class Footprints {
   // While snow lies it takes the marks too, and keeps them. Those in the soil
   // below show through its gaps.
   snow?:Snow;
+  // Told of every foot that comes down, whatever lies there.
+  trod?:(boot:T.Object3D,x:number,z:number,yaw:number,right:boolean,load:number,soil:GroundMix)=>void;
   private readonly time={value:0};
   next=0;
   private expires=0;
@@ -76,19 +78,22 @@ export class Footprints {
     this.reset();
   }
 
-  plant(foot:T.Object3D,right:boolean,now:number,load:number){
+  // `raised` is how high a stone lifts whoever this foot belongs to.
+  plant(foot:T.Object3D,right:boolean,now:number,load:number,raised=0){
     foot.updateWorldMatrix(true,false);
     const center=this.pose.position.set(0,-.07,-.082).applyMatrix4(foot.matrixWorld);
     this.forward.set(0,0,-1).transformDirection(foot.matrixWorld);
     // A lifted heel can touch at the toe, and vice versa. A foot still in
     // its flight phase leaves no mark.
-    if(center.y-.15*Math.abs(this.forward.y)>groundY+.13)return;
-    if(this.snow && snowLies(center.x,center.z))this.snow.boot(center.x,center.z,Math.atan2(-this.forward.x,-this.forward.z),right,load);
+    if(center.y-.15*Math.abs(this.forward.y)>groundY+.13+raised)return;
+    const yaw=Math.atan2(-this.forward.x,-this.forward.z);
+    if(this.snow && snowLies(center.x,center.z))this.snow.boot(center.x,center.z,yaw,right,load);
     const {dirt,grass,damp}=this.sample(center.x,center.z,this.mix);
+    this.trod?.(foot,center.x,center.z,yaw,right,load,this.mix);
     const pressure=T.MathUtils.clamp(load,.15,1);
     const depth=Math.min(1,.13+.60*dirt+.29*grass+.30*damp)*(.88+.12*pressure);
     const life=3+6*dirt+2*grass+5*damp;
-    this.pose.rotation.y=Math.atan2(-this.forward.x,-this.forward.z);
+    this.pose.rotation.y=yaw;
     this.pose.scale.set(1,1,1);
     this.stamp(now,life,right ? depth : -depth,0);
   }
@@ -171,10 +176,10 @@ export class Slide {
 
   end(){ this.boot=undefined; }
 
-  drag(boot:T.Object3D,now:number,load:number){
+  drag(boot:T.Object3D,now:number,load:number,raised=0){
     if(this.boot!==boot)this.begin(boot);
     const {prints}=this, {pose,skidJoin,snow}=prints, point=boot.localToWorld(pose.position.set(0,-.07,-.082));
-    if(point.y>groundY+.18){this.end();return;}
+    if(point.y>groundY+.18+raised){this.end();return;}
     let dx=point.x-this.from.x, dz=point.z-this.from.z;
     const lastX=this.to.x-this.from.x, lastZ=this.to.z-this.from.z;
     const stepX=point.x-this.to.x, stepZ=point.z-this.to.z;

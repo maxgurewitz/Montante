@@ -14,6 +14,7 @@ import { Gore } from "./gore";
 import { cutLasts, makeLooks, paintRock, rimMaterial, sharedUniforms } from "./looks";
 import { acornModel, bladesModel, capModel, fernModel, padModel, rootsModel, stoneModel } from "./models";
 import { cellSpan, inStone, placesIn, sorts, stoneTop, tuft, width, type Land, type Places, type Sort } from "./places";
+import { type Load, Treads } from "./treads";
 import { rimModel } from "./rim";
 import { stoneSunk } from "./room";
 import { heightOver } from "./sweep";
@@ -35,6 +36,8 @@ export class Wilds {
   readonly root = new T.Group();
   readonly animals: Animals;
   private readonly gore = new Gore();
+  private readonly treads;
+  private readonly soles = new WeakMap<object, Load>();
   private readonly uniforms;
   private readonly looks;
   private readonly batches: Record<Sort, Batch>;
@@ -53,7 +56,9 @@ export class Wilds {
 
   constructor(private readonly stage: Stage) {
     const { ground, shadows, scene, renderer } = stage;
-    this.uniforms = sharedUniforms(shadows, ground, this.gore);
+    this.treads = new Treads(stage.snow.map);
+    this.uniforms = sharedUniforms(shadows, ground, this.gore, this.treads);
+    stage.footprints.trod = (boot, x, z, yaw, right, load, soil) => this.tread(boot, x, z, yaw, right ? 1 : -1, .55 + .45 * load, soil);
     const { uniforms } = this, made = this.looks = makeLooks(uniforms);
     paintRock(renderer);
     this.batches = {
@@ -89,6 +94,7 @@ export class Wilds {
     const deep = (x: number, z: number) => stage.ponds?.layout.depth(x, z) ?? -99;
     const soil = new T.Vector4(), stand = new T.Vector3();
     const turf = (x: number, z: number) => { ground.cover.sample(x, z, soil); ground.samplePatches(x, z, soil, stand); return turfCover(soil, stand); };
+    stage.sound.onStone = this.stone;
     this.land = { get seed() { return stage.seed; }, depth: deep, turf, oaks: (x, z, span) => this.oaksIn(x, z, span) };
     this.animals = new Animals({
       depth: deep, iced: (x, z) => !!stage.ponds?.frozen(x, z),
@@ -115,6 +121,7 @@ export class Wilds {
   settle(clearing?: ReturnSite) {
     this.kept = clearing && { ...clearing, parts: this.keep(clearing) };
     this.gore.clear();
+    this.treads.clear();
     this.cells.clear();
     this.laid.clear();
     for (const sort of sorts) this.stale.add(sort);
@@ -337,11 +344,42 @@ export class Wilds {
   startle(at: { x: number; z: number }, far: number) { if (this.root.visible) this.animals.startle(at.x, at.z, far); }
 
   private readonly sunk = (x: number, z: number, radius: number) => stoneSunk(this.stage.ground, x, z, radius);
+  // What a foot or the dust finds here.
+  readonly stone = (x: number, z: number) => ({ high: this.root.visible ? this.height(x, z) : 0, snowy: snowLies(x, z) });
   private height(x: number, z: number) {
     let top = 0;
     for (const { parts } of this.near(x, z, 1)) top = Math.max(top, stoneTop(parts.stones, x, z, this.sunk));
     return top;
   }
+  // A foot comes down. It picks up what the soil gives, and leaves some of that
+  // on the next stone or root. Something always stays there, if only dust.
+  tread(sole: object, x: number, z: number, yaw: number, foot: 1 | -1 | 2, weight: number, soil: Readonly<{ dirt: number; rock: number; grass: number; damp: number }>) {
+    if (!this.root.visible) return;
+    const load = this.soles.get(sole) ?? { wet: 0, soil: .5 }, { dirt, grass, damp } = soil, { wet } = dayNight.uniform.value, cold = snowLies(x, z);
+    this.soles.set(sole, load);
+    if (this.hard(x, z)) {
+      if (!cold) this.treads.add(x, z, yaw, foot, { wet: Math.max(load.wet, wet), soil: Math.max(.55, load.soil) }, weight, this.stage.clock);
+      load.wet *= .80; load.soil *= .86;
+      return;
+    }
+    if (cold) { load.wet = .6; load.soil = 0; return; }
+    // Bare earth sticks, damp earth the most. Grass wipes it off again, and
+    // wets the soles with the dew of spring.
+    load.soil = T.MathUtils.lerp(load.soil, Math.min(1, .8 * dirt + .5 * damp), .25 + .5 * Math.max(dirt, damp, .5 * grass));
+    load.wet = Math.max(.82 * load.wet, wet, .6 * damp, .5 * grass * springAt(x, z));
+  }
+  // It was in the water, which also washes it.
+  soak(sole: object) { this.soles.set(sole, { wet: 1, soil: .1 }); }
+  // Is there a stone here, or the root of an oak?
+  private hard(x: number, z: number) {
+    for (const { parts: { stones, pebbles, roots } } of this.near(x, z, 4)) {
+      if (inStone(stones, x, z, .16) || inStone(pebbles, x, z, .16)) return true;
+      for (let k = 0; k < roots.length; k += width) if (hypot(roots[k] - x, roots[k + 1] - z) < 3.4 * roots[k + 2]) return true;
+    }
+    return false;
+  }
+  // How high a stone lifts this one at the moment.
+  liftOf(foot: Foot) { return this.lifts.get(foot)?.high ?? 0; }
   // Whoever stands on a stone is drawn on top of it.
   private raise(foot: Foot & { y: number }, dt: number) {
     let lift = this.lifts.get(foot);

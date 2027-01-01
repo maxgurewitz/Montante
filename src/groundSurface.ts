@@ -101,6 +101,32 @@ export function makeDetail() {
 // Calibrate against the clumps in the reference: cool fescue, deep meadow
 // green and yellow-green blades; worn ground keeps ochre tips and pale thatch.
 // The colors below are linear reflectances, before sky and sun illumination.
+// The sole of a boot: how hard each part of it presses, and what it pushes up.
+export const soleShader = /* glsl */`
+// The toe and outside edge carry weight through the stride. The inside arch
+// barely meets the soil, and a separate block heel cuts in at the back.
+vec2 soleProfile(vec2 p,float grain,float looseSoil) {
+  float arch=exp(-15.*(p.y+.18)*(p.y+.18));
+  float center=.19*arch-.10*smoothstep(.25,.83,p.y);
+  vec2 fore=vec2((p.x-center)/(.76-.26*arch),(p.y-.17)/.70);
+  float toe=length(fore)-1.;
+  vec2 h=abs(p-vec2(.035,-.59))-vec2(.31,.105);
+  float heel=(length(max(h,0.))+min(max(h.x,h.y),0.)-.216)/.44;
+  float edge=min(toe,heel)+.19*(grain-.5);
+  const float bevel=.29;
+  float contact=1.-smoothstep(-bevel*1.4,bevel,edge);
+  float heelBreast=1.-smoothstep(.024,.105,abs(p.y+.27));
+  float flex=p.y-.29+.10*p.x+.12*p.x*p.x;
+  float crease=1.-smoothstep(.018,.085,abs(flex));
+  float pressure=contact*(1.-.72*arch*(1.-smoothstep(-.08,.53,p.x)))
+                  *(1.-.48*heelBreast)*(1.-.14*crease);
+  // Push up clods ahead of the toe and beside the heel. The rim thins out
+  // along the instep where little weight was applied.
+  float rim=(1.-smoothstep(.01,.17+bevel+.10*looseSoil,abs(edge-.10-.055*looseSoil)))
+             *(.40+.34*smoothstep(-.25,.75,p.y)+.28*grain)*(1.-.66*heelBreast);
+  return vec2(pressure,rim);
+}
+`;
 export const grassPigmentShader = yearShader + /* glsl */`
 vec3 grassPigment(vec2 stand, float blade) {
   vec3 fescue=vec3(.075,.126,.058), meadow=vec3(.043,.111,.023), olive=vec3(.142,.157,.050);
@@ -218,30 +244,7 @@ ${horizonShader}
 #ifdef BOOT_IMPRINT
 varying vec2 imprintUV,skidCaps;
 varying float imprintStrength,markSize;
-// The toe and outside edge carry weight through the stride. The inside arch
-// barely meets the soil, and a separate block heel cuts in at the back.
-vec2 soleProfile(vec2 p,float grain,float looseSoil) {
-  float arch=exp(-15.*(p.y+.18)*(p.y+.18));
-  float center=.19*arch-.10*smoothstep(.25,.83,p.y);
-  vec2 fore=vec2((p.x-center)/(.76-.26*arch),(p.y-.17)/.70);
-  float toe=length(fore)-1.;
-  vec2 h=abs(p-vec2(.035,-.59))-vec2(.31,.105);
-  float heel=(length(max(h,0.))+min(max(h.x,h.y),0.)-.216)/.44;
-  float edge=min(toe,heel)+.19*(grain-.5);
-  const float bevel=.29;
-  float contact=1.-smoothstep(-bevel*1.4,bevel,edge);
-  float heelBreast=1.-smoothstep(.024,.105,abs(p.y+.27));
-  float flex=p.y-.29+.10*p.x+.12*p.x*p.x;
-  float crease=1.-smoothstep(.018,.085,abs(flex));
-  float pressure=contact*(1.-.72*arch*(1.-smoothstep(-.08,.53,p.x)))
-                  *(1.-.48*heelBreast)*(1.-.14*crease);
-  // Push up clods ahead of the toe and beside the heel. The rim thins out
-  // along the instep where little weight was applied.
-  float rim=(1.-smoothstep(.01,.17+bevel+.10*looseSoil,abs(edge-.10-.055*looseSoil)))
-             *(.40+.34*smoothstep(-.25,.75,p.y)+.28*grain)*(1.-.66*heelBreast);
-  return vec2(pressure,rim);
-}
-// The tip presses a circular bowl into the bed. Grain breaks up the rim.
+${soleShader}// The tip presses a circular bowl into the bed. Grain breaks up the rim.
 vec2 divotProfile(vec2 p,float grain) {
   float r=length(p)+.15*(grain-.5);
   float bowl=.78*(1.-smoothstep(.30,.95,r))+.22*(1.-smoothstep(.04,.31,r));
@@ -320,7 +323,7 @@ vec3 groundColor() {
     ? skidProfile(imprintUV,grain,-markSize) : soleProfile(imprintUV,grain,looseSoil);
   float yielding=(1.-rock)*(1.-.78*gravel);
   // Surface scuffs remain legible on shale, where the stone yields very little.
-  float scuff=markSize!=0. ? mark.x*imprintStrength : 0.;
+  float scuff=mark.x*imprintStrength*(markSize!=0. ? 1. : 1.9);
   float load=imprintStrength*yielding;
   float press=mark.x*load, ridge=mark.y*load;
   float soilDepth=mix(.070,.074,damp);
@@ -502,7 +505,7 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   // Understory holds the sun and the sky that reach the soil between them.
   const undergrowth=new T.Vector2(), understory=new T.Vector2(1,1);
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v12";
+  material.customProgramCacheKey = () => "ground-relief-v13";
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,lampUniforms,{...yearUniforms,undergrowth:{value:undergrowth},understory:{value:understory},daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},fairies:fairyLight,

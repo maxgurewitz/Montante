@@ -173,6 +173,8 @@ export class GameSound {
   private lastSnow = -1;
   private snowDepth?:(x:number,z:number)=>number;
   private onIce?:(x:number,z:number)=>boolean;
+  // How high a stone stands here, and whether snow lies on it.
+  onStone?:(x:number,z:number)=>{high:number;snowy:boolean};
   private snowBank?:AudioBuffer;
   private loadingSnow?:Promise<void>;
   private lastPaw = -1;
@@ -556,7 +558,15 @@ export class GameSound {
 
   private contact(group:SoundGroup, table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
     if(!this.active || this.muted || !this.bank)return;
-    const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, ground=depth ? snowVoices(depth).ground : 1;
+    const ice=this.iceUnder(at), stone=this.onStone?.(at.x,at.z);
+    let depth=this.snowDepth?.(at.x,at.z) ?? 0;
+    // A stone that stands out of the soil or the drift is hard, under the thin
+    // snow that lies on it.
+    if(stone && stone.high>.03 && stone.high>depth){
+      Object.assign(this.mix,{dirt:0,rock:1,grass:0});
+      depth=stone.snowy ? .03 : 0;
+    }
+    const ground=depth ? snowVoices(depth).ground : 1;
     if(ground>.1)for(const surface of surfaces){
       const fraction=this.mix[surface];
       if(fraction>.035)this.play(group, table[surface][index],at,volume*ground*Math.sqrt(fraction),rate,pan);

@@ -199,3 +199,15 @@ test("stones sink where the keeper comes up or rolls out the cloth, and are back
   assert.ok(places.stoneTop(stone, 4, 6.5) > .29);
   assert.equal(places.stoneTop(stone, 4, 6.5, sunk), 0);
 });
+
+test("the steps on stones are the latest ones, and are forgotten in another land", async () => {
+  const { Treads } = await server.ssrLoadModule("/src/wild/treads.ts");
+  const treads = new Treads({ target: { texture: {} }, center: {} }), { treadAt, treadHow, treadUntil } = treads.uniforms, many = treadAt.value.length;
+  for (let k = 0; k < many + 3; k++) treads.add(k, -k, 0, k % 2 ? 1 : -1, { wet: .5, soil: .2 }, 1, 10 + k);
+  assert.equal(Math.max(...treadAt.value.map(at => at.x)), many + 2);
+  assert.equal(Math.min(...treadAt.value.map(at => at.x)), 3, "the oldest make room");
+  assert.ok(treadHow.value.every(how => how.x === .5 && Math.abs(how.w) === 1));
+  assert.ok(treadUntil.value > 10 + many);
+  treads.clear();
+  assert.ok(treadUntil.value < 0 && treadAt.value.every(at => at.w < 0));
+});

@@ -133,7 +133,7 @@ void main(){
     vec3 band=exp(-18.*(t-vec3(.84,.54,.22))*(t-vec3(.84,.54,.22)));
     band+=vec3(.10,0.,.16)*exp(-40.*(t-.02)*(t-.02));
     float inside=.10*(1.-smoothstep(-2.5,.3,t))*smoothstep(-7.,-1.,t);
-    vec3 sky=bowLight*smoothstep(12.,19.,depth)*(band*vec3(.95,.80,1.)+inside);
+    vec3 sky=.6*bowLight*smoothstep(12.,19.,depth)*(band*vec3(.95,.80,1.)+inside);
     light+=sky*(.045+.055*daylight.direct);
   }
   gl_FragColor=vec4(light,through);
