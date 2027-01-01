@@ -1,3 +1,4 @@
+import "./moveIn";
 import { listenDuringLoad, finishLoadingAudio } from "./audioStart";
 import { lockGameViewport } from "./viewport";
 import { fetchModels } from "./modelPack";

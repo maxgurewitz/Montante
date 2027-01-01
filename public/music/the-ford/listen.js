@@ -30,12 +30,27 @@ const play = $('#play'), seek = $('input');
 const stamp = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 let audio = players[0], take = recording, current = -1;
 
+// Each take comes whole. Not every host sends a part of a file when asked for
+// one, and without that Safari plays nothing and no browser can jump ahead.
+const fetched = new Map();
+function fetchWhole(player) {
+  const { file } = player.dataset;
+  if (!fetched.has(player)) fetched.set(player, fetch(file)
+    .then(reply => reply.ok ? reply.blob() : Promise.reject(Error(reply.status)))
+    // A page opened from a folder can't fetch, but it can play the file itself.
+    .then(blob => URL.createObjectURL(blob), () => file)
+    .then(address => { player.src = address; }));
+  return fetched.get(player);
+}
+
 function start() {
   const source = audio;
-  source.play().catch(error => {
-    if (source === audio && error.name !== 'AbortError') {
-      $('#detail').textContent = 'Playback unavailable. Open the MP3 to listen.';
-    }
+  fetchWhole(source).then(() => source === audio && source.play()).catch(error => {
+    if (source !== audio || error.name === 'AbortError') return;
+    // It took so long that the browser no longer takes it for the visitor's wish.
+    $('#detail').textContent = error.name === 'NotAllowedError'
+      ? 'The recording is here now. Press play again.'
+      : 'Playback unavailable. Open the MP3 to listen.';
   });
 }
 const rows = recording.chapters.map(([,title],i) => {
@@ -76,7 +91,7 @@ function displayTake() {
   });
   choices.forEach((button,i) => button.setAttribute('aria-pressed', String(players[i] === audio)));
   document.querySelectorAll('nav a').forEach((link, i) => {
-    link.href = audio.getAttribute('src').replace('.mp3', ['.mp3', '.mid', '.mxl'][i]);
+    link.href = audio.dataset.file.replace('.mp3', ['.mp3', '.mid', '.mxl'][i]);
   });
   current = -1;
   sync();
@@ -107,10 +122,13 @@ choices.forEach((button,i) => {
 play.onclick = () => audio.paused ? start() : audio.pause();
 seek.oninput = () => { audio.currentTime = Number(seek.value); sync(); };
 for (const player of players) {
+  // Whoever listens may soon want to compare.
+  player.addEventListener('playing', () => players.forEach(fetchWhole), { once: true });
   player.onplay = player.onpause = () => {
     play.classList.toggle('active',!audio.paused);
     play.setAttribute('aria-label',audio.paused ? 'Play' : 'Pause');
   };
   player.ontimeupdate = sync;
 }
+fetchWhole(audio);
 displayTake();

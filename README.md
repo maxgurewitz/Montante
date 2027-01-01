@@ -132,6 +132,14 @@ To bake a new model, wrap whatever builds its geometry in `baked` or `bakedCloud
 
 The rest of the loading screen builds the shaders and draws everything once. `src/pace.ts` hands that to the graphics card in small parts and lets the page breathe in between. Don't read pixels back there: it stops the page until the card is done.
 
+### Publishing
+
+Every push to `main` is tested, built and published by [one workflow](.github/workflows/pages.yml). The game lies at Cloudflare as plain files, at `montante.maxgurewitz.com`, and [wrangler.jsonc](wrangler.jsonc) is all there is to set there. The workflow needs two secrets in the repository's settings: `CLOUDFLARE_API_TOKEN`, made from Cloudflare's template “Edit Cloudflare Workers”, and `CLOUDFLARE_ACCOUNT_ID`. Without them it publishes the game to GitHub Pages instead.
+
+The game used to live at GitHub Pages. A browser keeps runs and settings for one address alone, so the old pages send visitors on with theirs in the link, and the game puts them away when it starts (`src/moving.ts`). That happens once. Whatever somebody has already played at the new address stays.
+
+Cloudflare's file server sends a file only as a whole. Safari won't play a film or a recording from there by its address, so fetch it first and play the blob, as the encyclopedia does.
+
 ### Writing fairy dialogue
 
 The fairy lives in the world of the game and never speaks of anything outside it. If a line drops, she has lost contact with your companion. She knows no connection, server, player, page or wave. Only her lessons about the controls name a key or a stick.

@@ -6,3 +6,4 @@ public/encyclopedia/
 __pycache__/
 *.pyc
 tests/ux/_*.tla.ts
+.wrangler/
