@@ -3,7 +3,7 @@ import { dayNight } from "./dayNight";
 import { cloudShader, shadowProjection, weather } from "./cloudLight";
 import type { FigureShadows } from "./shadows";
 import fieldURL from "./atmosphere.bin?url";
-import { atmosphereAt, atmosphereCycle, cloudSize, cloudSpan, fighterGrid, minuteStride } from "./atmosphereCycle";
+import { atmosphereAt, atmosphereCycle, cloudSize, cloudSpan, fighterGrid, minuteAt, minuteStride } from "./atmosphereCycle";
 import { winter } from "./season";
 import { referenceSeed } from "./worldSeed";
 
@@ -142,6 +142,7 @@ export class Atmosphere {
   veil?:{rehearse(renderer:T.WebGLRenderer):void;render(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,depth:T.DepthTexture,size:T.Vector2):void};
   private light=atmosphereAt(dayNight.hour);
   private minutes?:Float32Array;
+  private readonly minute=new Float32Array(minuteStride);
   readonly composite={
     shaftMap:{value:this.volume.texture},
     shaftColor:{value:new T.Color()},
@@ -191,12 +192,12 @@ export class Atmosphere {
       this.lastMood=dayNight.mood.stamp;
       const light=this.light=atmosphereAt(dayNight.hour);
       if(this.minutes){
-        const offset=(Math.round(dayNight.hour*60)%1440)*minuteStride;
-        weather.slope.fromArray(this.minutes,offset);
-        weather.shadow.fromArray(this.minutes,offset+2);
-        weather.diffusion=this.minutes[offset+5];
-        weather.direct.fromArray(this.minutes,offset+6);
-        weather.ambient.fromArray(this.minutes,offset+9);
+        const now=minuteAt(this.minutes,dayNight.hour,this.minute);
+        weather.slope.fromArray(now,0);
+        weather.shadow.fromArray(now,2);
+        weather.diffusion=now[5];
+        weather.direct.fromArray(now,6);
+        weather.ambient.fromArray(now,9);
         weather.direct.multiply(dayNight.left.direct);
         weather.ambient.multiply(dayNight.left.ambient);
       }

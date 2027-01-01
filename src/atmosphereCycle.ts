@@ -8,6 +8,14 @@ export const cloudSpan=48;
 // projected shadow and lighting profile for every minute of the study.
 export const fighterGrid=[128,32,8] as const;
 export const minuteStride=12;
+// The bake has one row for each minute of the day. A kill takes the clock on by many
+// of them within a second, so go from one to the next without a jump.
+export function minuteAt(rows:Float32Array,hour:number,out:Float32Array){
+  const minute=MathUtils.euclideanModulo(hour*60,1440), t=minute%1;
+  const a=Math.floor(minute)*minuteStride, b=(a+minuteStride)%(1440*minuteStride);
+  for(let i=0;i<minuteStride;i++)out[i]=MathUtils.lerp(rows[a+i],rows[b+i],t);
+  return out;
+}
 
 // Minutes past midnight, cover, wind, shafts and mote density in the units
 // of the original study. Hold the night look until the sky starts to lighten.

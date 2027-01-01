@@ -1,4 +1,5 @@
 import * as T from "three";
+import { shadowProjection } from "./cloudLight";
 import type { Figure } from "./figures";
 
 // Shade on bodies. It comes in two parts, as no single way is both fine and able
@@ -96,9 +97,12 @@ export function unpackShade(file: Uint8Array): ShadeBake {
 
 // ---- On the screen
 const look = {
-  mask: null as T.Texture | null, origin: new T.Vector2(), slope: new T.Vector2(), sun: new T.Vector3(0, 1, 0), span: 64,
+  mask: null as T.Texture | null, origin: new T.Vector2(), sun: new T.Vector3(0, 1, 0), span: 64,
   // How soft the sun is.
   diffusion: 0,
+  // The very slant that the picture is drawn with, which is another one once the
+  // sky has loaded. Otherwise a body drifts in and out of its own shadow at dusk.
+  get slope() { return shadowProjection.value; },
 };
 // Clones of a material go on sharing it.
 export const bodyShade = { value: look };
@@ -190,9 +194,9 @@ vec2 shadeBody(vec3 place,vec3 outward,mat3 toWorld){
 `;
 
 // The live part has to tell heights apart better than the soil does.
-export interface ShadowSource { mask: T.Texture; origin: T.Vector2; slope: T.Vector2; span: number; sun: T.Vector3 }
-export function castOnBodies({ mask, origin, slope, span, sun }: ShadowSource) {
-  Object.assign(look, { mask, origin, slope, span, sun });
+export interface ShadowSource { mask: T.Texture; origin: T.Vector2; span: number; sun: T.Vector3 }
+export function castOnBodies({ mask, origin, span, sun }: ShadowSource) {
+  Object.assign(look, { mask, origin, span, sun });
 }
 
 function shadeMaterial(material: T.ShaderMaterial) {

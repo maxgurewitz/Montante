@@ -75,3 +75,17 @@ test("the numbers that the shader gets are those that were baked", () => {
     assert.equal(got, side < 4 ? baked.low[4 * i + side] : baked.high[4 * i + side - 4]);
   }
 });
+
+test("bodies look for their shade where the shadows are drawn, and the sun goes from minute to minute without a jump", async () => {
+  const { shadowProjection } = await server.ssrLoadModule("/src/cloudLight.ts"), { minuteAt, minuteStride } = await server.ssrLoadModule("/src/atmosphereCycle.ts");
+  const before = shadowProjection.value;
+  // The sky brings a slant of its own, after the bodies were told of the picture.
+  shade.castOnBodies({ mask: null, origin: { x: 0, y: 0 }, span: 64, sun: new Vector3(0, 1, 0) });
+  shadowProjection.value = { x: 3, y: 1 };
+  try { assert.equal(shade.bodyShade.value.slope, shadowProjection.value); } finally { shadowProjection.value = before; }
+  const rows = Float32Array.from({ length: 1440 * minuteStride }, (_, i) => Math.floor(i / minuteStride)), out = new Float32Array(minuteStride);
+  assert.equal(minuteAt(rows, 18, out)[0], 1080);
+  assert.ok(Math.abs(minuteAt(rows, 18 + .25 / 60, out)[11] - 1080.25) < .001);
+  // From the last minute of the day to the first.
+  assert.ok(Math.abs(minuteAt(rows, 24 - .5 / 60, out)[0] - 1439 / 2) < .1);
+});
