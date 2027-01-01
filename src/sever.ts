@@ -43,6 +43,25 @@ export function bladeBlow(
   };
 }
 
+// Is a point less than `reach` from this triangle? Most points are far from it,
+// or right above it, and need no search for the closest point on its edges.
+export function nearPatch(patch: T.Triangle, reach: number) {
+  const { a } = patch, ab = patch.b.clone().sub(a), ac = patch.c.clone().sub(a), normal = ab.clone().cross(ac).normalize();
+  const bb = ab.dot(ab), bc = ab.dot(ac), cc = ac.dot(ac), area = bb * cc - bc * bc, flat = area > 1e-10 * bb * cc;
+  const bounds = new T.Box3().setFromPoints([a, patch.b, patch.c]).expandByScalar(reach), rel = new T.Vector3(), closest = new T.Vector3();
+  return (p: T.Vector3) => {
+    if (!bounds.containsPoint(p)) return false;
+    if (flat) {
+      rel.subVectors(p, a);
+      const height = Math.abs(rel.dot(normal));
+      if (height >= reach) return false;
+      const b = rel.dot(ab), c = rel.dot(ac), u = cc * b - bc * c, v = bb * c - bc * b;
+      if (u >= 0 && v >= 0 && u + v <= area) return true;
+    }
+    return patch.closestPointToPoint(p, closest).distanceToSquared(p) < reach * reach;
+  };
+}
+
 // The held geometry remains shared. Only a cut part needs two materials
 // and a wound face. Both halves use the identical bone-local section.
 type Outline = Omit<T.BufferAttribute, "count"> & { count: number };
@@ -69,7 +88,7 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: 
   const rim: T.Vector3[] = [],
     means = [new T.Vector3(), new T.Vector3()];
   const counts = [0, 0];
-  const closest = new T.Vector3();
+  const near = finalContact ? [] : blow.sweep.map(patch => nearPatch(patch, .14));
   if (finalContact) {
     // On a grazing finisher the first contact may be tangent to the skin.
     // Keep the blade angle and put the cut just inside the struck surface.
@@ -92,7 +111,7 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: 
     if (Math.abs(d) > rimDepth) return;
     if (!finalContact) {
       world.copy(p).applyMatrix4(mesh.matrixWorld);
-      if (blow.sweep.some(patch => patch.closestPointToPoint(world, closest).distanceToSquared(world) < .14 ** 2))
+      if (near.some(reaches => reaches(world)))
         reached++;
     }
     rim.push(plane.projectPoint(p, new T.Vector3()));

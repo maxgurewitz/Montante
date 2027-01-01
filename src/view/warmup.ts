@@ -11,7 +11,9 @@ import { DeathFX, Figure } from "../figures";
 import { folkSkins } from "../folkSplats";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
-import { hasHair, newCoats, wearNewCoats } from "../beastHair";
+import type { Blow } from "../sever";
+import { FighterBlood } from "../spatter";
+import { BeastHair, hasHair, newCoats, wearNewCoats } from "../beastHair";
 import { buildRigs } from "../rules/rigs";
 import { PoseHistory } from "../weightedRagdoll";
 import type { Show } from "./show";
@@ -66,7 +68,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   const actors = [mine.figure.cloak!.surface, lion.root, elder.root, giant.root, bear.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
   programs.push(resolve.prepare(scene, scene, camera), resolve.prepare(group, scene, camera),
     resolve.prepareFront([mine.figure.root, mine.figure.cloak!.surface, ...surfaces], camera),
-    impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
+    impacts.prepareCreatures(surfaces, skins.flatMap(skin => BeastHair.of(skin) ?? [])), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
     shadows.prepareCreatures(renderer, mine.kit.hound ? [mine.kit.hound.model.mesh] : [], false));
   let prepared = 0;
   await Promise.all(programs.map(async task => {
@@ -101,6 +103,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // code and the shadows of a falling body as warm as everything else.
   // One at a time, so that they share the parts that have just been drawn.
   await killAll(previews, stage, show, done => loadingProgress(95 + 4 * done));
+  await bloody(mine.figure, pace);
   shadows.update(renderer, mine.figure, show.others, lion);
   thaw();
   await pace.drawn();
@@ -126,16 +129,29 @@ async function killAll(previews: readonly Figure[], { renderer, shadows, resolve
   }
 }
 
+// Blood flies back at the fighter with every kill. This leaves none on them.
+async function bloody(fighter: Figure, pace: Stage["resolve"]["pace"]) {
+  fighter.root.updateMatrixWorld(true);
+  const chest = fighter.root.getObjectByName("spine")!.getWorldPosition(new Vector3()), blood = new FighterBlood(fighter);
+  for (let i = 0; i < 8; i++) {
+    blood.hit(levelBlow(chest.clone().add(new Vector3(Math.sin(i), 0, Math.cos(i)))), true);
+    await pace.breathe();
+  }
+  blood.reset();
+}
+
 // A level cut through the chest that nobody sees or hears.
 function cutDown(fig: Figure, store: CorpseStore) {
   const stage = new Scene().add(fig.root);
   fig.root.updateMatrixWorld(true);
   const chest = fig.bones.find(({ node }) => node.name === "spine")!.node.children[0] as Mesh, point = chest.localToWorld(chest.geometry.boundingBox!.getCenter(new Vector3()));
-  const corner = (x: number, z: number) => new Vector3(x, 0, z).add(point), a = corner(-2, -2), b = corner(2, 2);
-  const blow = { point, plane: new Plane(new Vector3(0, 1, 0), -point.y), sweep: [new Triangle(a, corner(2, -2), b), new Triangle(a, b, corner(-2, 2))],
-    travel: new Vector3(1, 0, 0), speed: 20, edgeFraction: .6, edgeSide: 1 };
   const motion = { history: new PoseHistory(), drive: new Vector3(), away: new Vector3(0, 0, -1), contact() {} };
-  return new DeathFX(fig, stage, blow, new Vector3(), undefined, undefined, motion, store);
+  return new DeathFX(fig, stage, levelBlow(point), new Vector3(), undefined, undefined, motion, store);
+}
+function levelBlow(point: Vector3): Blow {
+  const corner = (x: number, z: number) => new Vector3(x, 0, z).add(point), a = corner(-2, -2), b = corner(2, 2);
+  return { point, plane: new Plane(new Vector3(0, 1, 0), -point.y), sweep: [new Triangle(a, corner(2, -2), b), new Triangle(a, b, corner(-2, 2))],
+    travel: new Vector3(1, 0, 0), speed: 20, edgeFraction: .6, edgeSide: 1 };
 }
 // A slow connection can deliver the full coat after the loading screen. Upload
 // it on arrival instead of waiting for a creature to enter view.

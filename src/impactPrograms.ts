@@ -96,8 +96,10 @@ export class ImpactPrograms {
     return linked;
   }
 
-  prepareCreatures(meshes: readonly T.Mesh[]) {
+  prepareCreatures(meshes: readonly T.Mesh[], hair: readonly T.Mesh[] = []) {
     const group = new T.Group();
+    // An animal takes its hair along when it goes, and the last one the program.
+    for (const mesh of hair) this.splat(group,mesh,() => {});
     // Use the source materials so gaze, fur, articulated joints and any
     // future species-specific features get their exact wound programs.
     for (const mesh of meshes) {
