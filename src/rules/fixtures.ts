@@ -27,6 +27,8 @@ export interface Fixture {
   seasons?: true;
   // A study of the new oaks, through the same seasons.
   oaks?: true;
+  // A study of the shadows on bodies, with a Minotaur beside the fighter.
+  shades?: true;
   // There it is only for the music, of the seasons or of the bosses.
   music?: "seasons" | "bosses";
   stand?: readonly [x: number, z: number];
@@ -40,6 +42,7 @@ export const fixtures = [
   { id: "pistol-handling", label: "Pistol handling · new moves", wave: 3, gifts: ["wheellock"], picks: true, handling: true },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "oaks", label: "New oaks", wave: 2, repeats: true, seasons: true, oaks: true, ponds: true },
+  { id: "body-shadows", label: "Shadows on bodies", wave: 2, repeats: true, seasons: true, shades: true, stand: besideOak },
   { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },
   { id: "boss-music", label: "Music of the bosses", wave: 5, seasons: true, music: "bosses", picks: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },

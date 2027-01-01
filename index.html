@@ -67,6 +67,11 @@
         <label>Change <input id="season-moment" type="range" min="0" max="20" step="0.05"> <output id="season-seconds" for="season-moment"></output></label>
         <label class="for-oaks"><input id="oaks-new" type="checkbox" checked> New oaks</label>
         <label class="for-oaks">View <select id="oaks-view"><option value="">In the game</option><option value="near">Closer</option><option value="low">From the grass</option><option value="above">From above</option></select></label>
+        <label class="for-shades"><input id="shade-live" type="checkbox" checked> Shadows from others</label>
+        <label class="for-shades"><input id="shade-baked" type="checkbox" checked> Own shade (baked)</label>
+        <label class="for-shades">Depth <input id="shade-depth" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+        <label class="for-shades"><input id="shade-still" type="checkbox" checked> Hold still</label>
+        <label class="for-shades">View <select id="shade-view"><option value="">In the game</option><option value="body">Closer</option><option value="face">Face</option></select></label>
         <button id="frame-cost" type="button">Measure</button> <output id="frame-costs" for="frame-cost"></output>
       </section>
       <section id="fight-tools" aria-label="The fight" hidden>

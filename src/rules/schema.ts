@@ -131,6 +131,8 @@ export const Study = component("Study", group({
   handling: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
+  // They stand where they are, to be looked at.
+  still: flag(),
   // The keeper is sure to bring this one after a boss.
   gift: maybeName(...giftIds),
 }), arenas);

@@ -649,6 +649,7 @@ small {
 #winter-tools #season-music button[aria-pressed=true] { background:#8a5f2f; border-color:#ffdea2; }
 #winter-tools #theme-position { width:11rem; }
 #game[data-music] #winter-tools > :not(#season-music, .for-music) { display:none; }
+#game[data-shades] :is(#season-turn, label:has(#season-moment)) { display:none; }
 #game:is([data-winter], [data-fight]) .wave { visibility:hidden; }
 #fight-tools button { min-width:0; }
 @media (min-width:741px) { #fight-tools { gap:.3rem .7rem; } #fight-foe { width:9rem; } }

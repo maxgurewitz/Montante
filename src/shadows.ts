@@ -28,6 +28,18 @@ export class FigureShadows {
   get receiverUniforms() {
     return { ...this.uniforms, ...cloudUniforms, daylight:dayNight.uniform, figureMask: { value: this.mask.texture } };
   }
+  // The soil only asks whether it lies in a shadow. Bodies also ask how high it
+  // starts, and 256 heights are too few for that.
+  refine(renderer: THREE.WebGLRenderer) {
+    const { texture } = this.mask, { extensions } = renderer;
+    if (texture.type !== THREE.HalfFloatType && (extensions.has("EXT_color_buffer_float") || extensions.has("EXT_color_buffer_half_float"))) {
+      this.mask.dispose();
+      texture.type = THREE.HalfFloatType;
+      texture.format = THREE.RGFormat;
+    }
+    const { shadowOrigin, shadowSlope, shadowSpan } = this.uniforms;
+    return { mask: texture, origin: shadowOrigin.value, slope: shadowSlope.value, span: shadowSpan.value };
+  }
   private readonly rigid = this.material();
   private readonly materials = new WeakMap<THREE.ShaderMaterial, THREE.ShaderMaterial>();
   private readonly actors = new Map<Caster, THREE.Mesh[]>();

@@ -68,7 +68,7 @@ export interface EnemyCues extends ShotCues, AcidCues {
 // ---- A tick
 export function stepEnemies(dt: number) {
   // The ranks that a pistol is tried on hold still until they are shaken.
-  if (now >= Wave.ranksHoldUntil[arena]) {
+  if (now >= Wave.ranksHoldUntil[arena] && !(Study.still[arena] && fixture().shades)) {
     chooseTargets(dt);
     sizeUp(dt);
     grantAttackSlots();
@@ -160,6 +160,12 @@ export function addEnemy(form: number, x: number, z: number, toward?: Vector3): 
   return e;
 }
 
+// A Minotaur between the fighter and the morning sun.
+export function spawnShadeGiver() {
+  const at = Position.at(living.fighters.first);
+  addEnemy(0, at.x + 1.75, at.z - 1.1);
+  Wave.intermission[arena] = 0;
+}
 export function spawnPistolRanks() {
   // Look for a clear lane ahead of the camera. The last target survives a
   // clean pass with one hit left so both damage and fallback can be tested.

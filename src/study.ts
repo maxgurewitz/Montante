@@ -1,6 +1,7 @@
 import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame } from "./frameCost";
+import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearShade } from "./bodyShade";
 import { dayNight, waveHour } from "./dayNight";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
@@ -51,6 +52,11 @@ export class StudyTools {
   private readonly handling = input("handling-new");
   private readonly oaks = input("oaks-new");
   private readonly outlook = el("oaks-view") as HTMLSelectElement;
+  private readonly liveShade = input("shade-live");
+  private readonly bakedShade = input("shade-baked");
+  private readonly depth = input("shade-depth");
+  private readonly still = input("shade-still");
+  private readonly shadeView = el("shade-view") as HTMLSelectElement;
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -85,7 +91,7 @@ export class StudyTools {
     on(cost, () => {
       costs.textContent = "Measuring…";
       // Let the words appear first.
-      setTimeout(() => { costs.textContent = measureFrame(stage); }, 60);
+      setTimeout(() => { costs.textContent = measureFrame(stage, this.scene.shades && { "shadows on bodies": () => { this.shadeBodies(false); return () => this.shadeBodies(); } }); }, 60);
     });
     this.moment.oninput = () => {
       const { season } = stage, seconds = this.moment.valueAsNumber;
@@ -109,6 +115,11 @@ export class StudyTools {
     this.handling.onchange = () => { this.handling.blur(); this.tell(); };
     this.oaks.onchange = () => { this.oaks.blur(); this.growOaks(); };
     this.outlook.onchange = () => { this.outlook.blur(); this.growOaks(); };
+    for (const node of [this.liveShade, this.bakedShade]) node.onchange = () => { node.blur(); this.shadeBodies(); };
+    this.depth.oninput = () => this.shadeBodies();
+    this.depth.onpointerup = () => this.depth.blur();
+    this.still.onchange = () => { this.still.blur(); this.tell(); };
+    this.shadeView.onchange = () => { this.shadeView.blur(); this.lookOn(); };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
@@ -210,6 +221,7 @@ export class StudyTools {
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
+      still: this.still.checked,
       handling: !!this.scene.handling && this.handling.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
@@ -242,12 +254,46 @@ export class StudyTools {
     this.stage.syncLighting();
     this.cameraman.range = devFixtures && this.pistol;
     this.growOaks();
+    this.shadeBodies();
+    if (scene.shades) void this.openShades();
   }
   // The oaks on trial stand only in their own fixture.
   private growOaks() {
     if (!devFixtures) return;
     this.stage.trees.renew(!!this.scene.oaks && this.oaks.checked);
-    this.cameraman.outlook = this.scene.oaks && this.outlook.value ? this.outlook.value as keyof typeof outlooks : undefined;
+    this.lookOn();
+  }
+  private lookOn() {
+    const { scene, outlook, shadeView } = this, from = scene.oaks ? outlook.value : scene.shades ? shadeView.value : "";
+    this.cameraman.outlook = from ? from as keyof typeof outlooks : undefined;
+  }
+
+  // ---- Shadows on bodies
+  private shade?: ShadeBake;
+  private shadeComing?: Promise<void>;
+  private shadeBodies(on = !!this.scene.shades) {
+    const look = bodyShade.value;
+    look.live = Number(on && this.liveShade.checked);
+    look.baked = Number(on && this.bakedShade.checked);
+    look.depth = this.depth.valueAsNumber;
+  }
+  private async openShades() {
+    if (!devFixtures) return;
+    this.shadeBodies();
+    await (this.shadeComing ??= (async () => {
+      castOnBodies({ ...this.stage.shadows.refine(this.stage.renderer), sun: dayNight.uniform.value.direction });
+      const { url } = await import("virtual:body-shade");
+      if (!url) throw Error("The shade of the bodies has not been baked.");
+      const { body } = await fetch(url);
+      this.shade = unpackShade(new Uint8Array(await new Response(body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
+    })().catch(error => { this.shadeComing = undefined; console.error(error); }));
+  }
+  // Whoever is there by now. Outside of the fixture nobody gets any.
+  shadeCast() {
+    if (!devFixtures || !this.shade || !this.scene.shades) return;
+    bodyShade.value.diffusion = dayNight.uniform.value.diffusion;
+    for (const { figure } of this.show.views) wearShade(figure, this.shade);
+    for (const { fig } of this.show.field.figures) wearShade(fig, this.shade);
   }
   private applySeason() { this.stage.setSeason(this.picked!); }
   // The year goes round in its order, out from where the fighter stands.
@@ -297,5 +343,7 @@ export class StudyTools {
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
     for (const node of document.querySelectorAll<HTMLElement>(".for-oaks")) node.hidden = !this.scene.oaks;
+    for (const node of document.querySelectorAll<HTMLElement>(".for-shades")) node.hidden = !this.scene.shades;
+    game.toggleAttribute("data-shades", !!this.scene.shades);
   }
 }

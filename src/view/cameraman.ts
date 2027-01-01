@@ -41,11 +41,14 @@ export interface Subject {
   covered?: { below: number; beside: number };
 }
 
-// Other places to look at the oaks from.
+// Other places to look from, for the studies.
 export const outlooks = {
   near: { height: 7.2, back: 6.6, aim: 2.3, lead: 3.4 },
   low: { height: 1.7, back: 7.5, aim: 3.1, lead: 5 },
   above: { height: 19, back: 12, aim: .5, lead: 2.5 },
+  // And at the fighter.
+  body: { height: 2.5, back: 3.6, aim: 1.25, lead: 0 },
+  face: { height: 1.9, back: 1.35, aim: 1.72, lead: 0 },
 } as const;
 // One player's view of the game. The rules only hear where it looks.
 export class Cameraman implements Eyes {

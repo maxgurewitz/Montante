@@ -1,6 +1,7 @@
 import { baked } from "./baked";
 import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
+import { bodyShadeVertex } from "./bodyShade";
 import { cloudShader, cloudUniforms, fighterLightShader } from "./cloudLight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
@@ -207,6 +208,7 @@ flat varying vec2 clothUVStep;
 #if defined(REWARD_SURFACE) || defined(KEEPER_CLOTH) || defined(CHARTED_CLOTH)
 attribute vec3 rewardChart;
 #endif
+${bodyShadeVertex}
 vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
@@ -880,6 +882,10 @@ void main() {
   #ifdef LIFT_OCCUPANT
     cabinLight = liftDaylight((worldToLift * vec4(worldCenter,1.)).xyz);
   #endif
+  #ifdef BODY_SHADE
+    vec3 upright=normalize(axes[2]);
+    bodyLight=shadeBody(worldCenter,transpose(mat3(viewMatrix))*(dot(upright,c)>0. ? -upright : upright),mat3(modelMatrix));
+  #endif
   emberLight = vec4(0.);
   // Only the starting abbey contains braziers. Evaluate their falloff once per
   // primitive, choosing the nearest since the four light pools do not overlap.
@@ -1074,6 +1080,9 @@ varying mat3 inverseAxes;
 varying vec2 cameraSlope;
 #endif
 varying vec3 baseColor;
+#ifdef BODY_SHADE
+flat varying vec2 bodyLight;
+#endif
 flat varying vec4 emberLight;
 #ifdef FITTED_STEEL
 uniform sampler2D steelFinish;
@@ -1423,6 +1432,9 @@ void main() {
   float metal = materialFinish.x;
   float roughness = materialFinish.y;
   float cloud = cloudSun(cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
+  #ifdef BODY_SHADE
+    cloud*=bodyLight.x;
+  #endif
   float incidence=dot(normalWorld,key)+(coarse-.5)*.13;
   float sunlight,sky;
   vec3 directLight=daylight.direct, ambientLight=daylight.ambient;
@@ -1439,6 +1451,9 @@ void main() {
     sunlight=cloud*skyDiffuse(incidence);
     sky=smoothstep(-.8,.9,normalWorld.y);
   }
+  #ifdef BODY_SHADE
+    ambientLight*=bodyLight.y;
+  #endif
   vec3 fillLight = ambientLight*(.59+.68*sky);
   vec3 illumination = fillLight + sunlight*directLight;
   vec3 emberColor = vec3(1.0,.284,.056) * emberLight.w;

@@ -5,7 +5,8 @@ import type { Stage } from "./view/stage";
 // Times whole pictures on this very device, with everything in them and then
 // without one part at a time. Reading a pixel back waits until the graphics
 // card is done, so the pace of the display does not matter.
-export function measureFrame(stage: Stage) {
+// `switches` turn something else off and hand back how to turn it on again.
+export function measureFrame(stage: Stage, switches: Record<string, () => () => void> = {}) {
   const { renderer, snow, canvas } = stage, gl = renderer.getContext(), pixel = new Uint8Array(4), pictures = 6;
   const draw = () => {
     stage.render();
@@ -30,5 +31,9 @@ export function measureFrame(stage: Stage) {
   const { cover } = winter, was = cover.value;
   cover.value = 0;
   try { rows.push(["winter", without(snow?.root)]); } finally { cover.value = was; }
+  for (const [part, off] of Object.entries(switches)) {
+    const on = off();
+    try { rows.push([part, time()]); } finally { on(); }
+  }
   return `${canvas.width}×${canvas.height}: ${all.toFixed(1)} ms. Without ` + rows.map(([part, ms]) => `${part} ${ms.toFixed(1)}`).join(", ");
 }
