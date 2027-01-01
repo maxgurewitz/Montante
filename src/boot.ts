@@ -9,19 +9,20 @@ const status = document.getElementById("subtitle")!;
 lockGameViewport(game);
 listenDuringLoad();
 
-// The fixture with the book has its cover on from the first picture on.
+// The fixture with the book shows it from the first picture on.
 async function bind() {
   const asked = new URLSearchParams(location.search), overlay = document.getElementById("overlay")!;
-  if (asked.get("fixture") !== "book" && asked.get("look") !== "book") return;
+  if (!(import.meta.env.DEV || import.meta.env.MODE === "qa") || asked.get("fixture") !== "book" && asked.get("look") !== "book") return;
   overlay.style.visibility = "hidden";
   try {
-    (await import("./book/book")).wearBook();
+    const { wearBook } = await import("./book/book");
+    wearBook();
   } finally { overlay.style.visibility = ""; }
 }
 
 async function start() {
   try {
-    if (import.meta.env.DEV || import.meta.env.MODE === "qa") await bind();
+    await bind();
     loadingProgress(3);
     // The models are most of what there is to download.
     fetchModels(done => loadingProgress(3 + 45 * done, 200));
