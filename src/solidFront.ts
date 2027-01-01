@@ -118,14 +118,17 @@ export class SolidFront {
   }
   // Link what these surfaces need for it while the game loads, and draw it once.
   private readonly kept = new T.Group();
+  private readonly linked = new Set<string>();
+  // What has been linked, but never drawn.
+  private readonly fresh = new T.Group();
   prepare(renderer: T.WebGLRenderer, camera: T.Camera, bodies: readonly T.Object3D[]) {
-    const known = new Set<string>();
+    const { linked, fresh } = this;
     const keep = (geometry: T.BufferGeometry, source: T.ShaderMaterial) => {
       const material = this.front(source), key = JSON.stringify(material.defines) + material.side;
-      if (known.has(key)) return;
-      known.add(key);
+      if (linked.has(key)) return;
+      linked.add(key);
       // Three releases a program along with its last material, so these stay.
-      this.kept.add(new T.Mesh(geometry, material.clone()));
+      fresh.add(new T.Mesh(geometry, material.clone()));
     };
     for (const root of bodies) root.traverse(object => {
       if (!isSolid(object)) return;
@@ -137,11 +140,12 @@ export class SolidFront {
       enableInjury(hurt);
       keep(geometry, hurt);
     });
-    return this.onTarget(renderer, () => renderer.compileAsync(this.kept, camera));
+    return this.onTarget(renderer, () => renderer.compileAsync(fresh, camera));
   }
   rehearse(renderer: T.WebGLRenderer, camera: T.Camera) {
-    const hide = reveal(this.kept);
-    try { this.onTarget(renderer, () => renderer.render(this.kept, camera)); } finally { hide(); }
+    const { fresh, kept } = this, hide = reveal(fresh);
+    try { this.onTarget(renderer, () => renderer.render(fresh, camera)); } finally { hide(); }
+    for (const mesh of [...fresh.children]) kept.add(mesh);
   }
   private onTarget<R>(renderer: T.WebGLRenderer, draw: () => R) {
     const previous = renderer.getRenderTarget();

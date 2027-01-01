@@ -101,3 +101,17 @@ test("the page breathes between the parts of a long job, and draws them all in o
   assert.deepEqual(done, [...done].sort((a, b) => a - b));
   assert.ok(looks >= 3 * done.length && turns > 0);
 });
+
+test("packs that come later join those that are open", async t => {
+  const get = await load(t), { baked, closePacks, freeze, openPacks } = await get("/src/baked.ts"), pack = await modelPacker(freeze);
+  pack.add("hound", { size: 1 });
+  pack.add("grizzly", { size: 2 });
+  const { world, grizzly } = Object.fromEntries([...pack.finish()].map(([name, bytes]) => [name, new Uint8Array(bytes)]));
+  t.after(closePacks);
+  await openPacks([world]);
+  t.mock.method(console, "warn", () => {});
+  assert.deepEqual(baked("grizzly", () => ({ size: 3 })), { size: 3 }, "one that is needed sooner is carved");
+  await openPacks([grizzly]);
+  assert.deepEqual(baked("grizzly", never), { size: 2 });
+  assert.deepEqual(baked("hound", never), { size: 1 });
+});

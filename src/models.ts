@@ -1,6 +1,6 @@
 import { MeshBasicMaterial, Scene, Vector3 } from "three";
 import { recordModels } from "./baked";
-import { bestiary } from "./bestiary";
+import { bestiary, bossOrder } from "./bestiary";
 import { BrokenGround } from "./brokenGround";
 import { Centipede } from "./centipede";
 import { Chimera } from "./chimera";
@@ -14,7 +14,7 @@ import { HoundModel } from "./houndModel";
 import { treeSeeds } from "./lightingBake";
 import { LiftKeeper, moccasin } from "./rewardModels";
 import { RidingCape } from "./ridingCape";
-import { buildRigs } from "./rules/rigs";
+import { buildBossRig, buildRigs } from "./rules/rigs";
 import { growTree } from "./trees";
 import { beltHook, wheellockModel } from "./wheellockModel";
 
@@ -30,6 +30,7 @@ export function buildModels(record: (name: string, model: unknown) => void) {
     new Cyclops(new CorpseStore(new Scene()).skeletons); new Chimera(); new Centipede(); new Grizzly(); new HoundModel();
     new BrokenGround(new MeshBasicMaterial(), () => false);
     for (const _ of buildRigs());
+    for (const kind of bossOrder) for (const _ of buildBossRig(kind));
     for (const seed of treeSeeds) growTree(seed, new Vector3());
     new LiftKeeper();
     for (const side of [-1, 1]) { moccasin(side); bakedGlove(side); }

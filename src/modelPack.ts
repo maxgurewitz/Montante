@@ -1,13 +1,33 @@
-import { packs, sizes } from "virtual:models";
+import { packs } from "virtual:models";
 
 // The finished models (see baked.ts), in several packs. A large one is cut into
 // parts, since a host may refuse it (see tools/file_sizes.mjs). They start on
 // their way before the rest of the game does. Without them, the game carves them itself.
+//
+// The bosses are a quarter of it all, and nobody meets one right away. So theirs
+// come later, and the loading screen does not wait for them.
 let coming: Promise<Uint8Array[] | undefined> | undefined;
 export function fetchModels(progress?: (done: number) => void) {
-  const format = canUndo("brotli") ? "brotli" : "gzip", mine = packs[format];
-  return coming ??= mine ? gather(mine, format, done => progress?.(done / sizes[format]!)).catch(() => undefined) : Promise.resolve(undefined);
+  return coming ??= some(false, progress).catch(() => undefined);
 }
+let bosses: Promise<Uint8Array[] | undefined> | undefined;
+export function fetchBosses() { return bosses ??= some(true); }
+// Nothing was baked if there are none, as on a developer's machine.
+export const baking = !!packs.gzip;
+
+async function some(late: boolean, progress?: (done: number) => void) {
+  const format = canUndo("brotli") ? "brotli" : "gzip";
+  if (!packs[format]) return;
+  const mine = Object.entries(packs[format]).filter(([name]) => late === isBoss(name)).map(([, pack]) => pack), all = mine.reduce((sum, { size }) => sum + size, 0);
+  for (let wait = 5000;; wait *= 2) {
+    try { return await gather(mine.map(({ parts }) => parts), format, done => progress?.(done / all)); } catch (error) {
+      // There is time to try again for what nobody waits for.
+      if (!late || wait > 80_000) throw error;
+      await new Promise(done => setTimeout(done, wait));
+    }
+  }
+}
+const isBoss = (name: string) => ["chimera", "centipede", "cyclops", "grizzly"].includes(name);
 
 type Format = "gzip" | "brotli";
 // Safari and Firefox undo brotli, and Chrome does not yet.

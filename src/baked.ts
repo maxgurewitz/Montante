@@ -167,11 +167,13 @@ let packs: Pack[] | undefined;
 
 export async function openPacks(files: readonly Uint8Array[]) {
   await MeshoptDecoder.ready;
-  packs = files.map(file => {
+  const opened = files.map(file => {
     const start = 4 + new DataView(file.buffer, file.byteOffset).getUint32(0, true);
     const list = JSON.parse(new TextDecoder().decode(file.subarray(4, start))) as Omit<Pack, "bytes">;
     return { ...list, bytes: file.subarray(start) };
   });
+  // The bosses come after the others.
+  packs = [...packs ?? [], ...opened];
 }
 export function closePacks() { packs = undefined; }
 

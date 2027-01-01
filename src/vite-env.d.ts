@@ -21,9 +21,9 @@ declare module "virtual:cyclops-speech" {
 
 // The finished models, if a build has made them. See baked.ts.
 declare module "virtual:models" {
-  // Each pack is one file, or the parts of one in order.
-  export const packs: Partial<Record<"gzip" | "brotli", readonly (readonly string[])[]>>;
-  export const sizes: Partial<Record<"gzip" | "brotli", number>>;
+  // Each pack has a name (see tools/model_pack.mjs), and is one file, or the
+  // parts of one in order.
+  export const packs: Partial<Record<"gzip" | "brotli", Readonly<Record<string, { readonly parts: readonly string[]; readonly size: number }>>>>;
 }
 declare module "virtual:hero-face" {
   const encoded: string;

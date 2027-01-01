@@ -124,6 +124,8 @@ The code in `src` carves every creature, garment, tree and gift. That takes seco
 
 Each animal and each boss has a pack of its own, and the fighter and the rest of the world have one each. The name of a file says what kind it is and holds a hash of what is in it, and nothing else. `public/_headers` lets browsers keep such files for a year, so a release only costs a returning player the packs that have changed.
 
+The bosses are left out of the loading screen. Their packs are fetched once the title is there, and then `prepareBosses` in `src/view/warmup.ts` builds and draws each of them out of sight, a piece with each frame. It only works at the title, in a menu or while no enemy is about, so that it can't cost anybody a fight. The loading screen still does all of this if a saved run is at a boss or one wave before, for a link to a friend's game, and on the QA page.
+
 Every pack is there twice, with brotli and with gzip. Brotli is about a tenth smaller, but not every browser can undo it, so the game takes it only where that works. A rotation is kept as three numbers, since the fourth follows from them.
 
 Cloudflare takes no file of more than 25 MiB. So a pack of more than 8 MiB is cut into parts, which the game joins again. `node tools/file_sizes.mjs dist` looks at every file of a build. It warns from 20 MiB and fails above 25, and nothing is published then.

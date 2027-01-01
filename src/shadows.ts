@@ -128,14 +128,16 @@ export class FigureShadows {
       try { renderer.render(staging,this.identityView); }
       finally { hide(); staging.clear(); renderer.setRenderTarget(previous); }
     }
-    // Small things may stand nowhere near yet.
+    // The programs stay, but not whatever belonged to the models.
+    for (const {material} of this.unseen) (material as THREE.ShaderMaterial).uniforms=this.uniforms;
+    this.unseen.length=0;
+  }
+  // Small things may stand nowhere near yet.
+  rehearseOthers(renderer: THREE.WebGLRenderer) {
     const hide=reveal(this.others), previous=renderer.getRenderTarget();
     renderer.setRenderTarget(this.mask);
     try { renderer.render(this.others,this.identityView); }
     finally { hide(); renderer.setRenderTarget(previous); }
-    // The programs stay, but not whatever belonged to the models.
-    for (const {material} of this.unseen) (material as THREE.ShaderMaterial).uniforms=this.uniforms;
-    this.unseen.length=0;
   }
 
   private add(fig: Caster) {
