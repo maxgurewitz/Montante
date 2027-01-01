@@ -18,3 +18,12 @@ And for the sea:
 | `sea-cave-in-a-storm.jpg` (painter not known to us) | Heavy dark green swell, spray thrown high off the rocks, slanting light through rain. |
 | `sea-harbor-by-moonlight.jpg` (painter not known to us) | A broken road of moonlight, a dark bar of cloud across the moon, warm brown night. |
 | `sea-ships-between-headlands.jpg` (painter not known to us) | Calm olive water, a sunlit golden headland, great soft banks of warm gray cloud. |
+
+And for color, trees and hills:
+
+| Picture | What to take from it |
+| --- | --- |
+| `cole-schroon-mountain-after-a-storm.jpg` (T. Cole, *View of Schroon Mountain, After a Storm*, 1838) | A storm that parts around a dark summit, mauve and salmon clouds, slanting rain with the sun in it, one far ridge in gold. Also a guide for autumn. |
+| `church-heart-of-the-andes.jpg` (F. E. Church, *Heart of the Andes*, 1859, a detail) | A huge white dome far behind brown and violet ridges, each paler than the one before it. |
+| `wood-with-a-stream.jpg` (painter not known to us) | Dark trees that frame a bright gap with water in it. |
+| `ford-below-the-hills.jpg` (painter not known to us) | Violet hills under soft white cloud, and trees with airy, separate clumps of leaves. |
