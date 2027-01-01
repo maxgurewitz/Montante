@@ -254,7 +254,9 @@ Under a landing or a slam the shock runs outward through tall and short grass, w
 
 Choose **The four seasons** to look at any part of the year without playing up to it. **Season** switches between spring, summer, autumn and winter. **Next season** goes on through the year in its order, so winter comes only after autumn and goes into spring. Each change spreads from where you stand and takes 20 seconds. It crosses the land that the camera shows at a pace that turns about as much of the picture every second. The slider beside the button holds it at any moment. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
 
-Choose **Weather of the seasons** to try weather that now and then comes over the land (`src/weather/`). It is not in the game yet. One button starts each kind, brings its season along, and stops it again:
+Now and then weather comes over the land (`src/weather/`), about once in a season. Each spring has a 70% chance of a sun shower and each summer 50% of a thunderstorm. An autumn has 40% for morning fog and 60% for a windy spell, with a clear wave between the two. A winter has 40% for a snow squall. It begins 10 to 20 seconds into a wave and may last into the next one. The first wave of a run and every boss fight are clear. The seed decides all of it (`src/forecast.ts`), so both players see the same sky.
+
+Choose **Weather of the seasons** to see each kind at any time. One button starts it, brings its season along, and stops it again:
 
 - **Sun shower** in spring: light rain falls through the sun, drops hang on the flowers, and there is a faint rainbow.
 - **Thunderstorm** in summer: the light turns dark and greenish and the air stands still, until a gust flattens the grass and the rain pours down. Lightning shows the whole field for a moment, with thunder a little later. Then steam rises from the warm ground.
@@ -262,7 +264,7 @@ Choose **Weather of the seasons** to try weather that now and then comes over th
 - **Windy spell** in autumn: gusts carry leaves across the land, and pull at the cape and the hair.
 - **Snow squall** in winter: snow blows sideways and ribbons of powder run over the ground. Then the still air glitters.
 
-**Hold** keeps the weather as it is, and **Moment** moves to any second of it. Rain wets the ground, the stones, the leaves and the armour, which dry slowly. Birds and butterflies hide from it, and frogs come out. It changes what you see and hear, never the rules. Add `weather` (`shower`, `storm`, `fog`, `wind` or `squall`) and `moment` to the address to open one held at a second. [Open the weather fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=weather).
+**Hold** keeps the weather as it is, and **Moment** moves to any second of it. Rain wets the ground, the stones, the leaves and the armour, which dry slowly. Birds and butterflies hide from it, and frogs come out. The squall also hides what is more than a few metres away. None of it touches the rules. Add `weather` (`shower`, `storm`, `fog`, `wind` or `squall`) and `moment` to the address to open one held at a second. [Open the weather fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=weather).
 
 A clear day costs next to nothing: how wet and how windy it is travels in the daylight, which every material reads already. Rain and blown snow are one batch each that only the graphics card moves, and fog is worked out at a quarter of the picture's width. `tools/bake_weather.py` makes the sounds.
 

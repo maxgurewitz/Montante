@@ -32,3 +32,24 @@ export function waveHealTarget(clearedWave: number, health: number, maxHealth: n
   const amount = isBossWave(clearedWave + 1) ? 36 : 12;
   return Math.min(maxHealth, health + amount);
 }
+
+// ---- The hour of each wave
+export const startingHour = 7.5;
+// The first morning starts earlier than later cycles. From the first sunset
+// onward, fit dusk through predawn into two waves and spread out daylight.
+const openingHours = [startingHour, 9, 12, 15];
+// Keep the hours unwrapped so interpolation moves forward across midnight.
+const cycleHours = [
+  17.65, 18.35, 23.5,                 // Sunset boss, dusk, moonlight
+  24+5.75, 24+7.5, 24+9,              // Dawn through the morning boss
+  24+10.5, 24+12, 24+13.5, 24+15.5,   // Late morning through afternoon
+];
+function waveStartHour(wave: number) {
+  const offset = wave - 1 - openingHours.length;
+  if (offset < 0) return openingHours[wave - 1];
+  return 24 * Math.floor(offset / cycleHours.length) + cycleHours[offset % cycleHours.length];
+}
+export function waveHour(wave: number, progress = 0) {
+  const from = waveStartHour(wave);
+  return from + (waveStartHour(wave + 1) - from) * Math.min(1, Math.max(0, progress));
+}

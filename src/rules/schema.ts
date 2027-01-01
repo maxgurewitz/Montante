@@ -21,6 +21,7 @@ import { slashSteps } from "../slashSteps";
 import { obstacleStumble } from "../stumble";
 import { strokeAim, swingRedirect } from "../swingRedirect";
 import { wheelingStroke } from "../wheelingStroke";
+import { weatherNames } from "../forecast";
 import { dizzySteps, galeGloves, whirlwind } from "../whirlwind";
 
 // Everything there is to know about a game, and nowhere else. If a rule needs
@@ -104,6 +105,9 @@ export const Wave = component("Wave", group({
   // The keeper is still in the clearing, before the run's first pack.
   opening: flag(),
   ranksHoldUntil: num(),
+  // The weather that came last, and how many ticks of play the run had seen when
+  // it began. It may go on into the next wave. It is only to be seen and heard.
+  weather: maybeName(...weatherNames), weatherFrom: int(),
 }), arenas);
 
 export const BossStory = component("BossStory", group({
