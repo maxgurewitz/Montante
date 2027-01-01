@@ -69,7 +69,7 @@ vec3 softly(sampler2D map,vec2 uv,float wide){
   vec2 a=texel*across*vec2(.62,.22), b=texel*across*vec2(-.22,.62);
   return .25*(textureLod(map,uv+a,lod).rgb+textureLod(map,uv-a,lod).rgb+textureLod(map,uv+b,lod).rgb+textureLod(map,uv-b,lod).rgb);
 }
-float softness(float far){return clamp(1.35*log2(far/4200.),0.,4.2);}
+float softness(float far){return clamp(log2(far/5000.),0.,2.8);}
 // Shadows of clouds that drift over land and sea.
 float shadeAt(vec2 p){
   vec2 q=p/15000.+seconds*vec2(.00045,-.00018);
@@ -79,7 +79,7 @@ float shadeAt(vec2 p){
 // The eye of the painter: two places that the sun always finds, the great
 // summit and the needles by the bay.
 float chosen(float az,float rise){
-  vec2 peak=(vec2(az,rise)-vec2(-.331,.215))/vec2(.13,.12), crag=(vec2(az,rise)-vec2(.209,.0))/vec2(.07,.05);
+  vec2 peak=(vec2(az,rise)-vec2(-.345,.235))/vec2(.15,.13), crag=(vec2(az,rise)-vec2(.209,.0))/vec2(.07,.05);
   return max(exp(-dot(peak,peak)),.9*exp(-dot(crag,crag)));
 }
 // Warm where it is light, cool where it is dark, and far apart.
@@ -128,7 +128,7 @@ vec3 shafts(float az,float rise,float far){
 vec4 mist(float az,float rise){
   float high=eyeHigh+13000.*tan(rise), turn=az/tau;
   vec2 warp=textureLod(ripple,vec2(turn*3.+seconds*.00035,high/9000.),0.).rg-.5;
-  vec2 q=vec2(turn*6.+seconds*.0007,high/5200.)+warp*.32;
+  vec2 q=vec2(turn*6.+seconds*.0007,high/3600.)+warp*.13;
   float n=.60*textureLod(ripple,q,0.).r+.28*textureLod(ripple,q*vec2(3.,2.6)+warp*.4-seconds*vec2(.0013,0.),0.).g+.12*textureLod(ripple,q*vec2(8.,7.)+warp,0.).b;
   float over=.60*textureLod(ripple,q+vec2(0.,.045),0.).r+.28*textureLod(ripple,(q+vec2(0.,.045))*vec2(3.,2.6)+warp*.4-seconds*vec2(.0013,0.),0.).g+.12*n;
   float a=(high-2150.-900.*(textureLod(ripple,vec2(turn*2.+.3,.21),0.).g-.5))/(780.+900.*smoothstep(.5,.7,warp.y+.5)), b=(high-420.)/330., low=1.-smoothstep(.10,.55,daylight.solar.y);
