@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { posix, relative, resolve } from "node:path";
+import { dirname, join, posix, relative, resolve } from "node:path";
 import { defineConfig, normalizePath } from "vite";
 import { cyclopsScript } from "./src/cyclopsScript";
 import { armbandWords, fairyScript } from "./src/fairyScript";
@@ -27,7 +27,7 @@ const edition = () => {
 };
 // A build bakes the models if nobody has yet. The dev server takes a file that
 // matches the sources, and otherwise the page carves its models itself.
-let building = false, studies = true;
+let building = false;
 const modelFile = () => {
   const root = import.meta.dirname, path = modelPath(root);
   if (building && !existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_models.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
@@ -76,7 +76,7 @@ export default defineConfig({
     },
   }, {
     name: "bake-models",
-    configResolved({ command, mode }) { building = command === "build"; studies = !building || mode === "qa"; },
+    configResolved({ command }) { building = command === "build"; },
     resolveId(source) { if (source === "virtual:models") return "\0" + source; },
     load(source) {
       if (source !== "\0virtual:models") return;
@@ -97,14 +97,21 @@ export default defineConfig({
       if (source === "\0virtual:hero-face") return `export default "${building ? "" : readFileSync(import.meta.dirname + "/src/heroFace.bin", "base64")}";`;
     },
   }, {
-    // How bodies shade themselves. Only a fixture asks for it.
+    // How bodies shade themselves.
     name: "body-shade",
     resolveId(source) { if (source === "virtual:body-shade") return "\0" + source; },
     load(source) {
       if (source !== "\0virtual:body-shade") return;
-      const root = import.meta.dirname, path = shadePath(root);
-      if (studies && !existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_shade.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
-      return studies ? `import url from ${JSON.stringify(normalizePath(path) + "?url")}; export { url };` : "export const url = undefined;";
+      const root = import.meta.dirname;
+      let path = shadePath(root);
+      // Only a build has to match the sources to the last bit. Otherwise the
+      // newest one will do, as a part that has changed since goes without.
+      if (!building && !existsSync(path)) {
+        const folder = dirname(path), made = existsSync(folder) ? readdirSync(folder).filter(name => /^shade-\w+\.bin$/.test(name)).map(name => join(folder, name)) : [];
+        path = made.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0] ?? path;
+      }
+      if (!existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_shade.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
+      return `import url from ${JSON.stringify(normalizePath(path) + "?url")}; export { url };`;
     },
   }, {
     name: "bake-speech",

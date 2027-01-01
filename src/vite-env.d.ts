@@ -30,5 +30,5 @@ declare module "virtual:hero-face" {
   export default encoded;
 }
 declare module "virtual:body-shade" {
-  export const url: string | undefined;
+  export const url: string;
 }

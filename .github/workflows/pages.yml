@@ -28,8 +28,10 @@ jobs:
       # made again only if a source has changed.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: node_modules/.cache/montante/models-*.bin
-          key: models-${{ hashFiles('src/**', 'tools/bake_models.mjs', 'tools/model_pa*.mjs', 'pnpm-lock.yaml') }}
+          path: |
+            node_modules/.cache/montante/models-*.bin
+            node_modules/.cache/montante/shade-*.bin
+          key: models-${{ hashFiles('src/**', 'tools/bake_*.mjs', 'tools/shade_bake.mjs', 'tools/model_pa*.mjs', 'pnpm-lock.yaml') }}
       - name: Bake the models
         run: pnpm bake
       # The last recordings that encyclopedia.yml made. Both builds take them along.

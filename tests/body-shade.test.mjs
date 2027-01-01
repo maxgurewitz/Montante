@@ -4,10 +4,11 @@ import { Vector3 } from "three";
 import { createServer } from "vite";
 import { bakeFigure } from "../tools/shade_bake.mjs";
 
-let server, shade, Figure;
+let server, shade, bestiary, Figure;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   shade = await server.ssrLoadModule("/src/bodyShade.ts");
+  ({ bestiary } = await server.ssrLoadModule("/src/bestiary.ts"));
   ({ Figure } = await server.ssrLoadModule("/src/figures.ts"));
 });
 after(() => server?.close());
@@ -20,9 +21,9 @@ test("a direction comes back from two small numbers as it was", () => {
   }
 });
 
-test("every shaded part of a dressed fighter and of a Minotaur has a name of its own", () => {
+test("every shaded part of a dressed fighter and of a beast has a name of its own", () => {
   const hero = new Figure(false, 0);
-  for (const fig of [hero, new Figure(true, 0)]) {
+  for (const fig of [hero, ...["bull", "jackal", "turkey-vulture"].map(species => new Figure(true, bestiary.findIndex(beast => beast.species === species)))]) {
     const parts = [...shade.shadedParts(fig)], keys = parts.map(({ key }) => key);
     assert.ok(parts.length > 12);
     assert.equal(new Set(keys).size, keys.length);

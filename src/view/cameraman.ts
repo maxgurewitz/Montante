@@ -42,18 +42,11 @@ export interface Subject {
   covered?: { below: number; beside: number };
 }
 
-// Other places to look at the fighter from, for the study of shadows.
-export const outlooks = {
-  body: { height: 2.5, back: 3.6, aim: 1.25, lead: 0 },
-  face: { height: 1.9, back: 1.35, aim: 1.72, lead: 0 },
-} as const;
 // One player's view of the game. The rules only hear where it looks.
 export class Cameraman implements Eyes {
   yaw = 0;
   // Over the shoulder and one way only, to study what somebody is made of.
   close?: number;
-  // Right up to the fighter, for the study of shadows.
-  outlook?: keyof typeof outlooks;
   // The pistol is checked against a row of targets that has to fit the picture.
   range = false;
   private sprint = 0;
@@ -173,7 +166,7 @@ export class Cameraman implements Eyes {
       this.tremble();
       return;
     }
-    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.outlook ? outlooks[this.outlook] : this.close === undefined ? gameplayFrame : closeFrame;
+    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.close === undefined ? gameplayFrame : closeFrame;
     const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
     // Move the pair to the middle of what the choices leave of the picture.
     if (subject.covered) {

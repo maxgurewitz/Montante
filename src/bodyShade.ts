@@ -94,16 +94,15 @@ export function unpackShade(file: Uint8Array): ShadeBake {
 // ---- On the screen
 const look = {
   mask: null as T.Texture | null, origin: new T.Vector2(), slope: new T.Vector2(), sun: new T.Vector3(0, 1, 0), span: 64,
-  // How much of the baked and of the live part shows, how far the sky's light
-  // goes with it, and how soft the sun is.
-  baked: 1, live: 1, depth: .7, diffusion: 0,
+  // How soft the sun is.
+  diffusion: 0,
 };
 // Clones of a material go on sharing it.
 export const bodyShade = { value: look };
 
 export const bodyShadeVertex = /* glsl */`
 #if defined(BODY_SHADE) && !defined(PLANAR_SHADOW)
-struct BodyShade { highp sampler2D mask; vec2 origin,slope; vec3 sun; float span,baked,live,depth,diffusion; };
+struct BodyShade { highp sampler2D mask; vec2 origin,slope; vec3 sun; float span,diffusion; };
 uniform BodyShade bodyShade;
 attribute vec2 shadeFacing;
 attribute vec4 shadeLow,shadeHigh;
@@ -113,7 +112,7 @@ vec2 shadeBody(vec3 place,vec3 outward,mat3 toWorld){
   float sunny=1.,open=1.;
   vec3 facing=outward;
   // Nothing was baked for a splat without numbers.
-  if(bodyShade.baked>0. && any(greaterThan(shadeFacing,vec2(0.)))){
+  if(any(greaterThan(shadeFacing,vec2(0.)))){
     vec2 e=shadeFacing*2.-1.;
     vec3 n=vec3(e,1.-abs(e.x)-abs(e.y));
     float fold=max(0.,-n.z);
@@ -129,14 +128,13 @@ vec2 shadeBody(vec3 place,vec3 outward,mat3 toWorld){
     float soft=.07+.30*bodyShade.diffusion;
     // Skin that turns away is dark by itself, so that edge is left alone.
     float here=blocked<.02 ? 1. : smoothstep(blocked-soft,blocked+soft,dot(n,sun));
-    sunny=mix(1.,here,bodyShade.baked);
-    open=mix(1.,1.-.125*(dot(shadeLow,shadeLow)+dot(shadeHigh,shadeHigh)),bodyShade.baked);
+    sunny=here;
+    open=1.-.125*(dot(shadeLow,shadeLow)+dot(shadeHigh,shadeHigh));
   }
-  if(bodyShade.live>0.){
   // Step off the body first, or it would stand in its own way.
   vec3 p=place+.065*facing+.05*bodyShade.sun;
   vec2 uv=(p.xz+p.y*bodyShade.slope-bodyShade.origin)/bodyShade.span+.5;
-  float edge=smoothstep(0.,.025,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)))*bodyShade.live;
+  float edge=smoothstep(0.,.025,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
   float spread=(.55+2.2*bodyShade.diffusion)/1024.,cover=0.,roof=0.;
   for(int i=0;i<4;i++){
     vec2 corner=vec2(i%2,i/2)*2.-1., turned=vec2(corner.x+.5*corner.y,corner.y-.5*corner.x);
@@ -148,12 +146,10 @@ vec2 shadeBody(vec3 place,vec3 outward,mat3 toWorld){
   sunny*=1.-.96*.25*cover*edge;
   // Leaves above take some of the sky as well as the sun.
   open*=1.-.45*.25*roof*edge;
-  }
   // Less light comes back from ground that lies in the shade.
   open*=.72+.28*sunny;
   // And the sun counts for more against the sky, as a painter would have it.
-  float drama=bodyShade.depth*max(bodyShade.baked,bodyShade.live);
-  return vec2(sunny*(1.+.22*drama),max(.17,mix(1.,open,bodyShade.depth)*(1.-.34*drama)));
+  return vec2(1.154*sunny,max(.17,.762*mix(1.,open,.7)));
 }
 #endif
 `;
@@ -182,11 +178,14 @@ export function wearShade(fig: Figure, bake: ShadeBake) {
       for (const [name, values, size] of [["shadeFacing", shade.facing, 2], ["shadeLow", shade.low, 4], ["shadeHigh", shade.high, 4]] as const)
         geometry.setAttribute(name, new T.InstancedBufferAttribute(values, size, true));
   }
-  fig.root.traverse(part => {
+  const dress = (part: T.Object3D) => {
     if (!(part instanceof T.Mesh) || !(part.material instanceof T.ShaderMaterial) || done.has(part.material)) return;
     const { material } = part;
     if (!material.uniforms.weather || material.defines.BODY_SHADE || material.defines.SOLID_SKIN || material.defines.FOLK_SPLAT || !part.geometry.hasAttribute("finish")) return;
     done.add(shadeMaterial(material));
     material.needsUpdate = true;
-  });
+  };
+  fig.root.traverse(dress);
+  // The Feather cloak may hang nowhere for now.
+  fig.cloak?.surface.traverse(dress);
 }
