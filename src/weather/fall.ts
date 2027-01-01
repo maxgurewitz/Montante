@@ -55,9 +55,9 @@ void main(){
   vec3 p=seed.xyz*room+travel*pace, way=speed*pace;
   #ifdef SNOW
   // The wind tumbles it about.
-  float turn=seed.w*41.+daylight.seconds*(2.+3.*fract(seed.w*5.7));
+  float turn=seed.w*41.+daylight.seconds*(1.1+1.7*fract(seed.w*5.7));
   vec3 swirl=vec3(.34*sin(turn),.20*cos(1.3*turn),.34*cos(.9*turn));
-  p+=swirl; way+=vec3(.9*cos(turn),-.6*sin(1.3*turn),-.7*sin(.9*turn));
+  p+=swirl; way+=vec3(.5*cos(turn),-.35*sin(1.3*turn),-.4*sin(.9*turn));
   #endif
   p.xz=mod(p.xz-focus+.5*room.xz,room.xz)-.5*room.xz+focus;
   p.y=mod(p.y,room.y)+(${groundY.toFixed(3)});
@@ -189,7 +189,7 @@ void main(){
   gl_FragColor=vec4(tint.rgb,tint.a*min(1.,star)*(1.-smoothstep(.8,1.,r)));
 }`;
 
-const most = { rain: 4200, snow: 3000, splashes: 700, glitter: 900 } as const;
+const most = { rain: 4200, snow: 4200, splashes: 700, glitter: 900 } as const;
 export class Fall {
   readonly root = new T.Group();
   private readonly common = { focus: { value: new T.Vector2() }, pixels: { value: 1 } };
@@ -211,7 +211,7 @@ export class Fall {
     const { parts, common } = this, blow = Math.max(0, gale);
     common.focus.value.set(at.x, at.z);
     common.pixels.value = height;
-    for (const [part, amount, fall, drive] of [[parts.rain, rain, 12.5, .8 + 6.2 * blow], [parts.snow, snow, 1.7, 1.2 + 10.5 * blow], [parts.splashes, rain, 0, 0], [parts.glitter, glitter, 0, 0]] as const) {
+    for (const [part, amount, fall, drive] of [[parts.rain, rain, 12.5, .8 + 6.2 * blow], [parts.snow, snow, 1.25, .9 + 7 * blow], [parts.splashes, rain, 0, 0], [parts.glitter, glitter, 0, 0]] as const) {
       const { mesh, uniforms, many } = part;
       mesh.visible = amount > .002;
       // No more of them are sent than are to be seen.
