@@ -1,6 +1,6 @@
 # The Ford
 
-[Play the orchestral study](https://maxgurewitz.github.io/Montante/music/the-ford/) or open the [listening page](../../public/music/the-ford/index.html) locally in a browser.
+[Play the orchestral study](https://montante.maxgurewitz.com/music/the-ford/) or open the [listening page](../../public/music/the-ford/index.html) locally in a browser.
 
 This is an original score for an imagined run of Montante. It takes inspiration from the way Smetana develops a recurring melody through different scenes in *Vltava*. The player’s tune first emerges in the flutes, opens out in the strings and turns to D major after the Chimera falls. The next wave interrupts the resolution. As the body is dragged away, the cellos return to the tune and the flutes take us back to the title screen.
 
@@ -10,7 +10,7 @@ The revised performance gives the cellos a countermelody, turns the hunt into a 
 
 ## Playing the score
 
-[Montante](https://maxgurewitz.github.io/Montante/) plays the score by default. Use **Settings** to activate audio on the title screen and adjust the mix.
+[Montante](https://montante.maxgurewitz.com/) plays the score by default. Use **Settings** to activate audio on the title screen and adjust the mix.
 
 The New Game screen plays an extended version of *Before the Crossing*. Its 89.86-second loop moves from the flutes through the cellos, strings and horns to the oboe. [overture.py](overture.py) contains the notes and timing for this performance. Each pair in `beats` gives the duration of two beats in hundredths of a second. The `weights` distribute that time among the notes, and `offsets` let individual players lead or linger. The five recordings share the same performance and mix. The game loads the next one in advance and can leave any of them for the keeper’s dance. The listening page retains the shorter concert introduction.
 
@@ -46,7 +46,7 @@ Three more seasons have four waves each, beside the acts above, which belong to 
 | 3 | *Village Wedding*: a slow sousedská over a bagpipe drone | *Furiant*: three against two, with a verse for the oboe | *Ghost Mazurka*: a raised fourth, and a painful memory in G minor |
 | 4 | *The Flood*: the tune of The Thaw in the brass, over a river of strings | *Leaf Fall*: the lament in a gale, under falling runs | *The Blizzard*: the frozen tune in the horns, in chromatic snow |
 
-[piece.py](piece.py) holds what they share. `breathe` sets a tempo that gives way a little at the end of each phrase. `two` writes a bar as four eighths. `chords` and `run` lay out accompaniments, and `seat` changes the balance of the desks between two bars, in decibels. Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory, with the names of single pieces if you like. It writes the recordings, their endings, `periods.json` and `links.json` into `ford/year`, and those of the bosses into `ford/bosses`. Copy both folders’ files, apart from `links/`, to `src/ford`. The `exits` of a piece name its endings in [cadences.py](cadences.py), in turn, one for each bar after the first. Three interludes per season join the waves: *Eaves*, *Blossom* and *Freshet*; *Dusk*, *Clearing* and *Embers*; *Rime*, *Lantern* and *Whiteout*. Render a wave again after changing an ending that it uses. The [Music of the seasons](https://maxgurewitz.github.io/Montante/qa/?fixture=season-music) fixture plays every theme by itself.
+[piece.py](piece.py) holds what they share. `breathe` sets a tempo that gives way a little at the end of each phrase. `two` writes a bar as four eighths. `chords` and `run` lay out accompaniments, and `seat` changes the balance of the desks between two bars, in decibels. Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory, with the names of single pieces if you like. It writes the recordings, their endings, `periods.json` and `links.json` into `ford/year`, and those of the bosses into `ford/bosses`. Copy both folders’ files, apart from `links/`, to `src/ford`. The `exits` of a piece name its endings in [cadences.py](cadences.py), in turn, one for each bar after the first. Three interludes per season join the waves: *Eaves*, *Blossom* and *Freshet*; *Dusk*, *Clearing* and *Embers*; *Rime*, *Lantern* and *Whiteout*. Render a wave again after changing an ending that it uses. The [Music of the seasons](https://montante.maxgurewitz.com/qa/?fixture=season-music) fixture plays every theme by itself.
 
 ## Editing
 
@@ -80,7 +80,7 @@ The instruments use [Versilian Studios Chamber Orchestra 2 Community Edition](ht
 
 ## The Bosses
 
-[bosses.py](bosses.py) has three dances from the Poland of Chopin, Moniuszko and Wieniawski. The Chimera keeps the battle of the main score. Bosses sound the same in every season, and the [Music of the bosses](https://maxgurewitz.github.io/Montante/qa/?fixture=boss-music) fixture plays each theme by itself.
+[bosses.py](bosses.py) has three dances from the Poland of Chopin, Moniuszko and Wieniawski. The Chimera keeps the battle of the main score. Bosses sound the same in every season, and the [Music of the bosses](https://montante.maxgurewitz.com/qa/?fixture=boss-music) fixture plays each theme by itself.
 
 | Boss | Theme | Dance |
 | --- | --- | --- |
