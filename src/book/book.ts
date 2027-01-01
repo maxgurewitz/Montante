@@ -31,6 +31,7 @@ box.onchange = () => { box.blur(); show(); };
 again.onclick = () => {
   again.blur();
   book.classList.add("shut", "shown");
+  void import("./foley").then(({ rustle }) => setTimeout(rustle, 900, "open", .5));
   open();
   clearTimeout(away);
   away = window.setTimeout(() => book.classList.remove("shown"), 5000);
@@ -39,10 +40,31 @@ again.onclick = () => {
 tools.onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
 const show = () => { game.toggleAttribute("data-book", box.checked); };
 
+// The encyclopedia is made when somebody first opens it. Then it gets a real
+// book to be printed in.
+async function bind(dialog: HTMLDialogElement) {
+  // Nobody needs to see the flat pages first.
+  dialog.setAttribute("data-binding", "");
+  try {
+    const { Folio } = await import("./folio");
+    await new Folio(dialog, () => game.hasAttribute("data-book")).ready();
+  } catch (error) { console.error(error); }
+  finally { dialog.removeAttribute("data-binding"); }
+}
+const watch = new MutationObserver(() => {
+  const dialog = document.querySelector<HTMLDialogElement>("#encyclopedia");
+  if (!dialog) return;
+  watch.disconnect();
+  void bind(dialog);
+});
+
 export function wearBook() {
   if (worn) return;
   worn = true;
   game.append(book, tools);
   show();
   open();
+  watch.observe(game, { childList: true });
+  // What the first look into the encyclopedia needs, once the game has loaded.
+  setTimeout(() => { void import("./folio").catch(() => {}); }, 6000);
 }
