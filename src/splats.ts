@@ -1114,7 +1114,7 @@ flat varying vec2 clothUVStep;
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
 #ifdef TREE_SIGHTLINE
-uniform vec3 treeViewer;
+uniform vec3 treeViewers[2];
 #endif
 #ifdef TREE_BOTANY
 #ifdef TREE_TRANSFER
@@ -1347,13 +1347,16 @@ void main() {
     if (behindFront(depth)) discard;
   #endif
   #ifdef TREE_SIGHTLINE
-    // Open a small sightline through foreground foliage around the fighter.
-    vec3 viewerEye=(viewMatrix*vec4(treeViewer,1.)).xyz;
-    if(depth < -viewerEye.z) {
-      float gap=length(cameraSlope*(-viewerEye.z)-viewerEye.xy);
-      float coverage=smoothstep(.65,1.30,gap);
-      if(coverage<1. && coverage<=fract(dot(floor(gl_FragCoord.xy),vec2(.7548777,.5698403)))) discard;
+    // Open a small sightline through foreground foliage around each fighter.
+    float coverage=1.;
+    for(int i=0;i<2;i++) {
+      vec3 viewerEye=(viewMatrix*vec4(treeViewers[i],1.)).xyz;
+      if(depth < -viewerEye.z) {
+        float gap=length(cameraSlope*(-viewerEye.z)-viewerEye.xy);
+        coverage=min(coverage,smoothstep(.65,1.30,gap));
+      }
     }
+    if(coverage<1. && coverage<=fract(dot(floor(gl_FragCoord.xy),vec2(.7548777,.5698403)))) discard;
   #endif
   vec3 unitSurface = foot - surfaceOffset * localRay;
   // Sample curvature in small, partially softened brush-sized patches.

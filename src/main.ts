@@ -517,7 +517,7 @@ function draw(dt: number) {
     if (farewell.over && mode === "dying") desk.tell({ k: "settled" });
   } else if (dt) cameraman.follow(subject(), dt);
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
-  stage.center(cameraman.easingBack ? target : middle);
+  stage.center(cameraman.easingBack ? target : middle, show.ally);
   meadow?.update(middle, clock, camera);
   lawn?.update(middle, clock, camera);
   stage.trees.breathe(clock, camera.position);

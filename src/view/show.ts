@@ -98,6 +98,8 @@ export class Show implements Screen {
     const f = this.present(1 - this.seat as Seat), view = this.views[1 - this.seat];
     return f && view ? { f, view } : undefined;
   }
+  // Where the ally stands, as long as there is one to be seen.
+  get ally() { return this.views.find(view => view !== this.mine && view.visible)?.at; }
   private present(seat: Seat) {
     const f = fighterAt(seat);
     return Runner.has(f) ? f : undefined;

@@ -15,8 +15,8 @@ import { actOf, actShare } from "./rules/temper";
 //                        dazed, stumbling: nearly out       dead, blind: out
 //
 // There are two parts of it. The iris adds `eyeGlow` after the daylight has been
-// taken into account, and around each eye hangs a small soft halo. By day hardly
-// any of it shows.
+// taken into account, and around each eye hangs a small soft halo. It only
+// shows at night.
 
 // 0 leaves the eyes as they were. `flared` shows them as they are before a blow,
 // for the study of eyes.
@@ -38,7 +38,7 @@ const giant: Ember = { tint: gold(0xff8a22), calm: .45, halo: 2.1 };
 const heads: Partial<Record<number, Ember>> = { [Ram]: { tint: gold(0xffa030), calm: .40, halo: 1.9 }, [Lion]: { tint: gold(0xffb648), calm: .30, halo: 1.6 } };
 export const giantEmber = giant, headEmber = (head: number) => heads[head];
 
-const flare = 1.5, dull = .06;
+const flare = 1.2, dull = .06;
 // It rises over the whole of a windup, and fastest at its end.
 const gathering = (calm: number, t: number) => lerp(calm, flare, clamp(t, 0, 1) ** 1.6);
 
@@ -74,8 +74,9 @@ export function headHeat(head: number) {
   if (eyeShine.flared) return flare;
   return Mind.has(chimera) && attacksWith(head) && (isState("wind") || isState("rush")) ? flare : ember.calm;
 }
-// How much of it the daylight leaves.
-export const darkness = () => lerp(.16, 1, 1 - smoothstep(dayNight.uniform.value.solar.y, -.20, .34));
+// How much of it shows. Nothing does until the sun has set, and even at night it
+// is a glint and no lamp.
+export const darkness = () => .20 * (1 - smoothstep(dayNight.uniform.value.solar.y, -.22, 0));
 
 // How brightly one of them burns now. It catches quickly and dies down slowly.
 export class EyeFire {
@@ -121,7 +122,7 @@ export class EyeHalos {
         varying vec3 color;
         void main(){
           float r2=dot(offset,offset);
-          float glow=(.22*exp(-16.*r2)+.085*exp(-4.5*r2))*(1.-smoothstep(.45,1.,r2));
+          float glow=(.11*exp(-16.*r2)+.030*exp(-4.5*r2))*(1.-smoothstep(.45,1.,r2));
           gl_FragColor=vec4(color*glow,1.);
         }`,
     }));
