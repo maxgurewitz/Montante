@@ -494,7 +494,7 @@ export class DeathFX {
   private readonly points: Particle[] = [];
   private readonly links: Link[] = [];
   private readonly fragments: Fragment[] = [];
-  private readonly remains = new THREE.Group();
+  readonly remains = new THREE.Group();
   caster?: {root: THREE.Group; bones: {node: THREE.Group}[]};
   readonly blood: BloodSpill;
   private readonly floor: number;

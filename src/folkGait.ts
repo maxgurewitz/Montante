@@ -169,10 +169,13 @@ export function standFolk(rig: BeastRig, m: BeastMoment, phase: number, brace: n
   let top = Infinity;
   for (const [i, aim] of aims.entries()) {
     const sign = i ? 1 : -1, x = aim.x - hip.position.x - sign * folkBuild[look].pelvis, z = aim.z - hip.position.z, reach = .955 * leg;
-    top = min(top, aim.y + .02 + sqrt(max(.09 * leg * leg, reach * reach - x * x - z * z)));
+    const t = partOf(phase, i, stride.lope[e]), lets = !m.mood || leap || pivot ? 0 : t < stands ? smooth(t, .5 * stands, .95 * stands) : 1 - smooth((t - stands) / (1 - stands), .2, .8);
+    top = min(top, aim.y + .02 + sqrt(max(.09 * leg * leg, reach * reach - x * x - z * z)) + .6 * leg * lets);
   }
-  const over = hip.position.y - top, soft = .09 * leg;
-  hip.position.y -= over > soft ? over : over > -soft ? (over + soft) ** 2 / (4 * soft) : 0;
+  const over = hip.position.y - top, soft = .09 * leg, sinks = over > soft ? over : over > -soft ? (over + soft) ** 2 / (4 * soft) : 0;
+  // Whoever has somewhere to be runs faster than these legs can stride. The foot
+  // behind comes off the ground then, and the hips stay up.
+  hip.position.y -= m.mood && !leap ? .22 * leg * Math.tanh(sinks / (.22 * leg)) : sinks;
   const inverse = hip.quaternion.clone().invert();
   for (const [i, aim] of aims.entries()) {
     const foot = rig.feet[i], thigh = rig.thighs[i], shin = rig.shins[i];

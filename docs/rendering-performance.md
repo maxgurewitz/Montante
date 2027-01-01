@@ -124,10 +124,10 @@ class CorpseStore {
 
 ### The fighter's hidden layers were lit
 
-A fighter is made of about 86,000 splats at the usual distance, and most of them lie behind others. Each writes its own depth, so the card lit them all. `src/fighterFront.ts` now draws the depth of the solid ones first:
+A fighter is made of about 86,000 splats at the usual distance, and most of them lie behind others. Each writes its own depth, so the card lit them all. `src/solidFront.ts` now draws the depth of the solid ones first:
 
 ```ts
-front.draw(fighters);        // depth only, into a target of its own
+front.draw(bodies);        // depth only, into a target of its own
 // then in the shader of the picture, before any light
 if (frontKnown && depth > frontAt(pixel) + 0.001) discard;
 ```
@@ -135,6 +135,24 @@ if (frontKnown && depth > frontAt(pixel) + 0.001) discard;
 Only splats that are at least 99.5% solid count as cover, so soft edges still blend. Each splat also works out in the vertex shader which of the eight blood marks reach it, and its pixels look at no others.
 
 On an M1 Max, in eight moments of wave 23, the depth pass saved 1.1 to 6.6 ms a picture, 3.5 on average. What the fighter costs went from about 5.8 to 2.3 ms. Compare them in turn, many times over: the card changes its clock, and single measurements differ by more than that.
+
+### So were those of beasts and bodies
+
+The same pass now covers every beast whose skin is made of splats, alive, wounded or cut apart. Hair, feathers, eyes, the rim of a splat and whatever a wound has opened don't count as cover. The lion is left out: its soft mane is drawn along with its skin, and would show the meadow through it.
+
+Three smaller things go with it. A splat that lies wholly in the other half of a cut part is dropped in the vertex shader. Each splat knows which of the six wounds reach it. Skin that has withered away is discarded before it is lit. Each of these is hard to tell from noise by itself.
+
+| M1 Max, whole picture | Before | After |
+| --- | --- | --- |
+| Six bodies and four wounded: jackals | 25 ms | 18 ms |
+| The same with bulls | 22 ms | 14 ms |
+| The same with vultures | 17 ms | 13 ms |
+| The elder centipede, close by | 84 ms | 30 ms |
+| Six moments of wave 23, average | 17.6 ms | 15.7 ms |
+
+It costs the CPU about 1 ms a picture in wave 23, and 52 more programs while loading.
+
+`CorpseStore.skin` refills the uniforms of a used skin. It must leave alone those that everybody shares: it once emptied the depth of this pass, and every beast vanished.
 
 ### What it costs
 
@@ -167,7 +185,7 @@ Loading in the software renderer went from about 29 to 54 seconds, nearly all of
 
 ## Still open
 
-- **Drawing bodies.** We estimated that one covers about three times as much screen in overlapping layers as a living enemy (0.36 against 0.12 layers per pixel). Both halves of a cut part draw the whole part and discard the rest. Simpler models, without the hidden half, are the most promising next step for late waves.
+- **Triangles of the beastfolk.** Their skin is one closed surface of 160,000 to 310,000 triangles an animal, near or far, alive or dead. Wave 23 draws about 3.5 million of them, and half the resolution only saves 1 ms of 14. So lowering the resolution hardly helps there, and neither does the pass above. A simpler surface for animals that are small on the screen is the most promising next step. Both halves of a cut part still draw all of its triangles, which costs at most 0.8 ms. An index for each half would have to be made in the frame of the kill.
 - **Settled bodies.** Physics runs for a fixed four seconds, even if a body lies still sooner.
 - **Many skeletons at once.** Bodies that fall together also turn to bones together.
 - **Not covered by the rehearsal:** putting on the feather cloak at the lift. The partner's lift and the closing scenes haven't been checked.

@@ -25,7 +25,7 @@ export class AttackCircle {
     this.lastTime=-Infinity;
     this.travel=0;
   }
-  sample(x:number,y:number,time:number, sustainingDirection = 0) {
+  sample(x:number,y:number,time:number) {
     if(Math.hypot(x,y)<.42){this.reset();return 0;}
     if(time<this.lastTime)return 0;
     const angle=Math.atan2(y,x);
@@ -34,13 +34,6 @@ export class AttackCircle {
     if(this.angle!==undefined)this.travel+=delta;
     this.angle=angle;
     this.lastTime=time;
-    if (sustainingDirection) {
-      // Require new angular progress. A held stick or a small back-and-forth
-      // motion cannot keep extending the attack.
-      if (this.travel * sustainingDirection < turn / 10) return 0;
-      this.travel = 0;
-      return sustainingDirection;
-    }
     this.samples.push({time,travel:this.travel});
     while(this.samples[0].time<time-640)this.samples.shift();
     const total=this.travel-this.samples[0].travel;

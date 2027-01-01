@@ -212,7 +212,7 @@ export class FighterView {
       this.kit.hound?.draw(f, this.houndTrack, moment, this.clock);
     }
     this.figure.injuries!.setHealth(healthOf(f));
-    if (this.cape) this.cape.hang.reaching = Study.handling[arena] === 1 && Gait.grasp[f] > 0;
+    if (this.cape) this.cape.hang.reaching = Gait.grasp[f] > 0;
     // The Feather cloak needs both shoulders.
     this.wearCape(!owns(f, "feather-cloak") && GiftWalk.gift.of(f) !== "feather-cloak");
     if (!this.dressing(f, moment) && !this.pet(f, moment)) {
@@ -313,7 +313,7 @@ export class FighterView {
     belt.update(dt, now, flying.bombs.list().filter(e => Bomb.by[e] === f).map(e => ({ slot: Bomb.slot[e], from: Bomb.from.at(e),
       target: Bomb.target.at(e), thrownAt: Bomb.thrownAt[e], duration: Bomb.duration[e] })));
     pistol?.show(now, Drawing.has(f) ? drawOf(f) : undefined, wood.projectileContact, Gait.grasp[f],
-      Study.handling[arena] ? { knockedAt: Gait.knockedAt[f], knockOut: Gait.knockOut[f], slip: Gait.slip[f], sweep: Gait.sweep[f] } : undefined);
+      { knockedAt: Gait.knockedAt[f], knockOut: Gait.knockOut[f], slip: Gait.slip[f], sweep: Gait.sweep[f] });
     pistol?.update(now);
     const wave = Wave.has(f) ? { center: Wave.center.at(f), radius: Wave.radius[f], age: Wave.age[f], strike: Wave.strike[f] } : undefined;
     this.slamWave.show(wave, behind(moment), (center, distance, radius) => this.dirt.waveCrest(center, distance, radius));

@@ -106,27 +106,34 @@ test("the gloves rest for five seconds after each spin, however short it was",()
   }
 });
 
-test("angular progress sustains the spin on sparse and coalesced events, while holding and jitter expire",()=>{
-  for(const sign of [-1,1])for(const hz of [15,120]){
-    const detector=new AttackCircle();
-    let angle=sign*(Math.PI*2), time=600;
-    assert.deepEqual(trace(detector,0,angle,0,time),[sign]);
-    const whirl=spin(-sign);
-    for(let i=0;i<hz*4;i++){
-      time+=1000/hz;angle+=sign*6/hz;
-      for(let duplicate=0;duplicate<2;duplicate++){
-        if(detector.sample(Math.cos(angle),Math.sin(angle),time,sign))whirl.sustain();
-      }
-      whirl.advance(1/hz);
+test("one circle starts the spin, and holding still keeps it going until he lets go or tires",async()=>{
+  const {Hands}=await r.load("/src/hands.ts");
+  const controls={movement:way=>way.set(0,0),blade:{x:0,y:-1,lengthSq:()=>1},jumpHeld:false};
+  for(const held of [2,Infinity])for(const pull of [1,.1]){
+    const {f,now,tick}=gloved(), {Whirling}=r;
+    const hands=new Hands({yaw:0,view:()=>({eye:[0,9,9],look:[0,0,0],fov:46,aspect:1.6,yaw:0}),heading:(x,y)=>Math.atan2(-x,-y)},()=>f);
+    const play=()=>tick(...hands.read(controls).acts);
+    hands.startCircle();hands.press();
+    const from=now();
+    for(let i=0;!Whirling.has(f);i++){
+      assert.ok(i<40);
+      hands.trace(Math.cos(i/30*2*Math.PI),Math.sin(i/30*2*Math.PI),1000*(now()-from));play();
     }
-    assert.ok(whirl.age>3.99 && whirl.weight>.99 && whirl.pass>=6);
-    for(let i=0;i<hz;i++){
-      time+=1000/hz;
-      const jitter=angle+sign*(i%2)*.035;
-      if(detector.sample(Math.cos(jitter),Math.sin(jitter),time,sign))whirl.sustain();
-      whirl.advance(1/hz);
+    // The thumb rests where it is, or near the middle of the stick.
+    const start=now();
+    let free;
+    while(Whirling.has(f)){
+      if(free===undefined && now()-start>=held){hands.lift(true);free=now();}
+      if(free===undefined)hands.trace(pull,0,1000*(now()-from));
+      play();
     }
-    assert.ok(whirl.finished && whirl.age<4.51);
+    const lasted=now()-start;
+    if(held===2)assert.ok(lasted>=2 && lasted<2.4,`${lasted}`);
+    else{
+      assert.ok(Math.abs(lasted-whirlwindDuration)<.05,`${lasted}`);
+      // It doesn't begin again by itself.
+      for(let i=0;i<360;i++){hands.trace(pull,0,1000*(now()-from));play();assert.ok(!Whirling.has(f));}
+    }
   }
 });
 

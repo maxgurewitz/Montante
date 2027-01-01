@@ -21,8 +21,6 @@ export interface Fixture {
   // Who comes, and how many of them, is picked beside the picture. The same
   // fight then comes back each time it is won, without a gift from the keeper.
   picks?: true;
-  // The pistol is handled in the way that is being tried out.
-  handling?: true;
   // The enemies have a temper of their own. Without a choice it is wolves and hyenas.
   wits?: true;
   // A study of horns and teeth. One of each kind stands in an arc, in front of a
@@ -42,7 +40,6 @@ const besideOak = [7.5, 3] as const;
 export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
-  { id: "pistol-handling", label: "Pistol handling · new moves", wave: 3, gifts: ["wheellock"], picks: true, handling: true },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "weather", label: "Weather of the seasons", wave: 2, repeats: true, seasons: true, weather: true, ponds: true },
   { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },
@@ -59,7 +56,7 @@ export const fixtures = [
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: heirOf(monkeyForm) },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
-  { id: "tempers", label: "Enemy personalities · wolf and hyena", wave: 3, picks: true, wits: true },
+  { id: "tempers", label: "Enemy personalities", wave: 3, picks: true, wits: true },
   { id: "horns", label: "Horns and teeth · new surface", wave: 3, picks: true, horns: true, stand: [15, 10] },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },

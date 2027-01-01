@@ -49,7 +49,6 @@ export class StudyTools {
   private readonly foe = el("fight-foe") as HTMLSelectElement;
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
-  private readonly handling = input("handling-new");
   private readonly tempers = input("tempers-new");
   private readonly newHorns = input("horns-new");
   private readonly closer = input("horns-close");
@@ -115,7 +114,6 @@ export class StudyTools {
     this.sun.oninput = () => { this.time.value = String(Math.round(this.sun.valueAsNumber * 60)); this.applyTime(); };
     this.sun.onpointerup = () => this.sun.blur();
     this.tempers.onchange = () => { this.tempers.blur(); this.tell(); };
-    this.handling.onchange = () => { this.handling.blur(); this.tell(); };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
@@ -133,9 +131,8 @@ export class StudyTools {
     const { foe, count, point } = this, asks = new URL(location.href);
     el("fight-many").hidden = !!this.scene.horns || isBoss(foe.value as Foe);
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
-    el("fight-handling").hidden = !this.scene.handling;
     el("fight-tempers").hidden = !this.scene.wits;
-    foe.options[0].textContent = this.scene.horns ? "One of each" : this.scene.wits ? "Wolves and hyenas" : "A mix of enemies";
+    foe.options[0].textContent = this.scene.horns ? "One of each" : this.scene.wits ? "All six with a temper" : "A mix of enemies";
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
@@ -266,14 +263,14 @@ export class StudyTools {
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
-      handling: !!this.scene.handling && this.handling.checked, wits: !!this.scene.wits && this.tempers.checked, still: this.still.checked,
+      wits: !!this.scene.wits && this.tempers.checked, still: this.still.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
     this.scene = fixtureOf(fixture);
     if (this.scene.campaign) return { fixture };
-    const gloves = query.get("gloves") === "1" && (this.pistol || !!this.scene.handling), point = this.picksFoe && this.point.checked;
+    const gloves = query.get("gloves") === "1" && this.pistol, point = this.picksFoe && this.point.checked;
     return { fixture, study: this.settings(), ...((gloves || point) && { gifts: [...this.scene.gifts ?? [], ...gloves ? ["gale-gloves"] as const : [], ...point ? ["grafted-point"] as const : []] }) };
   }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
