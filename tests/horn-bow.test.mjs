@@ -7,14 +7,12 @@ const server = await createServer({ server: { middlewareMode: true, hmr: false, 
 after(() => server.close());
 const load = path => server.ssrLoadModule(path);
 const { greatbow, jackalForm } = await load("/src/bestiary.ts");
-const { hornBow } = await load("/src/greatbow.ts");
 
 test("the bow is two horns that clear from root to tip, and their tips hold the string while it is drawn", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { Figure } = await load("/src/figures.ts");
-  hornBow.value = true;
   const f = new Figure(true, jackalForm);
-  t.after(() => { f.dispose(); hornBow.value = false; });
+  t.after(() => f.dispose());
   const all = name => f.nodes.filter(node => node.name === name), grain = new Vector4(), at = new Vector3();
   const horn = mesh => {
     const { center, hornGrain } = mesh.geometry.attributes, rows = [];
