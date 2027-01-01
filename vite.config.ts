@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { dirname, join, posix, relative, resolve } from "node:path";
+import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { defineConfig, normalizePath } from "vite";
 import { cyclopsScript } from "./src/cyclopsScript";
 import { armbandWords, fairyScript } from "./src/fairyScript";
@@ -9,6 +9,7 @@ import { grizzlyScript } from "./src/grizzlyScript";
 import { bakeVoice } from "./tools/bake_fairy_voice.mjs";
 import { strayClips } from "./tools/encyclopedia/source.mjs";
 import { cutUp } from "./tools/file_sizes.mjs";
+import { formats, unbundle } from "./tools/model_pack.mjs";
 import { modelPath, shadePath } from "./tools/model_path.mjs";
 
 const speeches = new Map<string, readonly [name: string, script: ReadonlyMap<string, string>]>([
@@ -33,6 +34,10 @@ const modelFile = () => {
   if (building && !existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_models.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
   return existsSync(path) ? path : undefined;
 };
+// What is baked lies in the cache under a hash of all sources. The game must not
+// see that name, or every release would look like new models. So the files that
+// go into a build lie in a folder that has it instead.
+const named = (path: string) => join(dirname(path), "parts", basename(path, ".bin"));
 // The QA page is published in a folder of the game itself. There it takes all
 // that is large (models, music, pictures) from the game, whose build this names:
 //   SHARES_WITH=dist vite build --mode qa --base=./ --outDir dist/qa
@@ -81,10 +86,18 @@ export default defineConfig({
     load(source) {
       if (source !== "\0virtual:models") return;
       const path = modelFile();
-      if (!path) return "export const urls = [], size = 0;";
-      const parts = cutUp(path);
-      return parts.map((part, i) => `import part${i} from ${JSON.stringify(normalizePath(part) + "?url")};`).join("\n") + `
-        export const urls = [${parts.map((_, i) => "part" + i)}], size = ${statSync(path).size};`;
+      if (!path) return "export const packs = {}, sizes = {};";
+      const imports: string[] = [], packs: Record<string, string> = {}, sizes: Record<string, number> = {}, all = [...unbundle(readFileSync(path))];
+      for (const format of formats) {
+        const mine = all.filter(([name]) => name.endsWith("-" + format));
+        sizes[format] = mine.reduce((sum, [, { length }]) => sum + length, 0);
+        packs[format] = mine.map(([name, bytes]) => `[${cutUp(bytes, named(path), "models-" + name).map(part => {
+          imports.push(`import part${imports.length} from ${JSON.stringify(normalizePath(part) + "?url")};`);
+          return "part" + (imports.length - 1);
+        })}]`).join();
+      }
+      return `${imports.join("\n")}
+        export const packs = {${formats.map(format => `${format}:[${packs[format]}]`)}}, sizes = ${JSON.stringify(sizes)};`;
     },
   }, {
     name: "encyclopedia-clips",
@@ -111,7 +124,8 @@ export default defineConfig({
         path = made.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0] ?? path;
       }
       if (!existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_shade.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
-      return `import url from ${JSON.stringify(normalizePath(path) + "?url")}; export { url };`;
+      const [file] = cutUp(readFileSync(path), named(path), "shade", Infinity);
+      return `import url from ${JSON.stringify(normalizePath(file) + "?url")}; export { url };`;
     },
   }, {
     name: "bake-speech",

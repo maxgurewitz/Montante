@@ -1,22 +1,22 @@
 // Cloudflare takes no file of more than 25 MiB. So the models are cut into
 // parts, and this looks at everything that is about to be published:
 //   node tools/file_sizes.mjs dist
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MiB = 2 ** 20;
 export const limit = 25 * MiB, worry = 20 * MiB, partSize = 8 * MiB;
 
-// Cuts a file into equal parts that lie in a folder beside it, unless they are
-// there already. Put together again they are the same file, to the byte.
-export function cutUp(path, most = partSize) {
-  const { size } = statSync(path), count = Math.max(1, Math.ceil(size / most)), step = Math.ceil(size / count);
-  const folder = join(dirname(path), "parts"), name = basename(path, ".bin");
-  const parts = Array.from({ length: count }, (_, i) => join(folder, `${name}-${i + 1}of${count}.bin`));
+// Writes bytes to a folder as one file, or as equal parts if they are many,
+// unless that has been done. Put together again they are the same, to the byte.
+// What is in them is not in their names. The build puts a hash of it there, and
+// with anything else in it a browser would fetch again what it already has.
+export function cutUp(whole, folder, name, most = partSize) {
+  const size = whole.length, count = Math.max(1, Math.ceil(size / most)), step = Math.ceil(size / count);
+  const parts = Array.from({ length: count }, (_, i) => join(folder, count > 1 ? `${name}-${i + 1}of${count}.bin` : `${name}.bin`));
   const long = i => Math.min(size, (i + 1) * step) - i * step;
   if (parts.every((part, i) => existsSync(part) && statSync(part).size === long(i))) return parts;
-  const whole = readFileSync(path);
   mkdirSync(folder, { recursive: true });
   for (const [i, part] of parts.entries()) {
     // Several builds can do this at the same time.
