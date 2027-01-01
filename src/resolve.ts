@@ -6,6 +6,7 @@ import type { Atmosphere } from "./atmosphere";
 import { SolidFront } from "./solidFront";
 import { Pace } from "./pace";
 import { castOf, reveal, understudy } from "./rehearsal";
+import { dayNight } from "./dayNight";
 
 // Resolve the lit splats in linear color. Neighboring samples contribute across
 // a brush-width, with depth rejection to preserve the shape of a moving limb.
@@ -44,6 +45,9 @@ export class SplatResolve {
         dimensions: { value: this.size },
         clipRange: { value: new THREE.Vector2() },
         openView: { value: 0 },
+        toWorld: { value: new THREE.Matrix4() },
+        sunSlope: { value: dayNight.shadowSlope },
+        midst: { value: new THREE.Vector2() },
       },
       vertexShader: `
         varying vec2 uvScreen;
@@ -72,6 +76,23 @@ export class SplatResolve {
         }
         uniform vec2 dimensions, clipRange;
         uniform float openView;
+        uniform mat4 toWorld;
+        uniform vec2 sunSlope, midst;
+        float speck(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+        float soft(vec2 p){
+          vec2 i=floor(p), f=p-i; f*=f*(3.-2.*f);
+          return mix(mix(speck(i),speck(i+vec2(1,0)),f.x),mix(speck(i+vec2(0,1)),speck(i+1.),f.x),f.y);
+        }
+        // The light of the far land lies over the near one as well: a few pools,
+        // and dark between them. One of them always holds the fighter.
+        vec3 pooled(vec2 uv){
+          vec4 at=toWorld*vec4(vec3(uv,texture2D(depthMap,uv).r)*2.-1.,1.);
+          vec3 p=at.xyz/at.w;
+          vec2 q=p.xz+sunSlope*min(p.y,6.), own=q-midst;
+          float n=.72*soft(q*vec2(.085,.13)+3.7)+.28*soft(q*.34);
+          float on=max(smoothstep(.50,.68,n),exp(-dot(own,own)*.10));
+          return mix(vec3(.36,.41,.42),vec3(1.30,1.24,1.04),on);
+        }
         varying vec2 uvScreen;
         float eyeDepth(vec2 uv) {
           float n = clipRange.x, f = clipRange.y;
@@ -121,8 +142,10 @@ export class SplatResolve {
           color *= 1.-occlusion*.060;
           // The far land is a picture on the sky already. It stays sharp and clear.
           float beyond = openView>0. ? step(.97*clipRange.y, centerZ) : 0.;
-          // The near land is darker, and frames it.
-          color *= 1.-.26*openView;
+          if(openView>0. && beyond<1.){
+            vec2 edge=(uvScreen-vec2(.5,.36))*vec2(1.2,1.6);
+            color *= mix(vec3(1.),pooled(uv)*(1.-.45*smoothstep(.12,.80,dot(edge,edge))),openView);
+          }
           color = mix(color, center, beyond);
           if(veilOn){vec4 over=veil(uv,centerZ);color=color*over.a+over.rgb;}
           if(shaftsOn)color+=(1.-beyond)*shaftColor*scattering(uv,centerZ);
@@ -217,6 +240,8 @@ export class SplatResolve {
     this.target.setSize(this.size.x, this.size.y);
     killFlash.project(this.fighter, camera, this.size);
     this.material.uniforms.clipRange.value.set(camera.near, camera.far);
+    this.material.uniforms.toWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+    this.material.uniforms.midst.value.set(this.fighter.position.x, this.fighter.position.z);
     this.front.draw(this.renderer, camera, this.size, this.bodies());
     this.renderer.setRenderTarget(this.target);
     try { this.renderer.render(scene, camera); } finally { this.front.forget(); }

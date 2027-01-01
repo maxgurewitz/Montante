@@ -481,7 +481,7 @@ type Fragment = {
   // How far it has come round since death, and how it lay then.
   turn: THREE.Quaternion;
   rotation: THREE.Quaternion;
-  rib?: { point: Particle; rest: THREE.Vector3 };
+  rib?: { point: Particle; rest: THREE.Vector3; opposite?: Particle };
 };
 
 const segmentMass: Record<string, number> = {
@@ -507,6 +507,17 @@ const segmentMass: Record<string, number> = {
 };
 
 const sliver = .3;
+
+// How far the furthest of these spots is from the line.
+function aside(start: THREE.Vector3, end: THREE.Vector3, spots: readonly THREE.Vector3[]) {
+  const line = new THREE.Line3(start, end), near = new THREE.Vector3();
+  let most: THREE.Vector3 | undefined;
+  for (const spot of spots) {
+    const off = spot.clone().sub(line.closestPointToPoint(spot, false, near));
+    if (!most || off.lengthSq() > most.lengthSq()) most = off;
+  }
+  return most;
+}
 
 // How far the joints of a dead one give, next to those of most. A long armoured
 // back stays stiff, and a small monkey flops.
@@ -582,6 +593,15 @@ export class DeathFX {
       return pt;
     };
     const opened = new Set<string>();
+    // The joints that one side of a bone keeps: its own, and those of whatever hangs on it.
+    const socketOf = ({ node, base }: CorpseBone) => node.localToWorld(base ? v(base) : new THREE.Vector3());
+    const heldAt = (bone: CorpseBone, side: number, plane?: THREE.Plane) => {
+      const keeps = (at: THREE.Vector3) => {
+        const depth = plane?.distanceToPoint(at) ?? 0;
+        return !side || Math.abs(depth) < .08 || (depth < 0 ? -1 : 1) === side;
+      };
+      return [...bone.parent ? [socketOf(bone)] : [], ...fig.bones.filter(({ parent }) => parent === bone).map(socketOf)].filter(keeps);
+    };
     for (const bone of fig.bones) {
       const mesh = bone.node.children[0] as THREE.Mesh;
       const kind = bone.kind ?? bone.node.name.split("-")[0];
@@ -664,6 +684,17 @@ export class DeathFX {
           startPos = center.clone().addScaledVector(axis, -halfLength);
           endPos = center.clone().addScaledVector(axis, halfLength);
         }
+        // A piece hangs on by the joints that are left to it. One may be far to the
+        // side of the bone, as at a muzzle that was cut off. So a cut piece reaches
+        // from a joint through the middle of its weight.
+        const held = this.joints ? heldAt(bone, sign, plane) : [];
+        if (split && held.length) {
+          const center = startPos.clone().add(endPos).multiplyScalar(.5);
+          if (held[0].distanceTo(center) > startPos.distanceTo(endPos) / 2) {
+            startPos = held[0].clone();
+            endPos = center.multiplyScalar(2).sub(held[0]);
+          }
+        }
         if (fig.form !== undefined && (kind === "spine" || kind === "head"))
           this.fur.push(
             new FurSpring(
@@ -683,7 +714,7 @@ export class DeathFX {
           node, tip: bone.tip, skeleton, boneToCut,
           start,
           end,
-          axis,
+          axis: endPos.clone().sub(startPos).normalize(),
           turn: new THREE.Quaternion(),
           rotation,
           side: sign,
@@ -710,7 +741,7 @@ export class DeathFX {
             connect(end, point);
           }
           connect(rib, other);
-          f.rib = { point: rib, rest: lateral };
+          f.rib = { point: rib, rest: lateral, opposite: other };
         } else if (bone.rib) {
           const lateral = bone.node.localToWorld(v(bone.rib)).sub(socket).multiplyScalar(Math.cbrt(fraction));
           const rib = particle(startPos.clone().add(lateral), mass * .65, girth * .8);
@@ -718,6 +749,21 @@ export class DeathFX {
           connect(start, rib);
           connect(end, rib);
           f.rib = { point: rib, rest: lateral };
+        } else {
+          // A line can't tell which way up it lies. If another joint is well off it,
+          // the piece needs some width, or nothing could hold the two together and
+          // they would throw each other round without end.
+          const lateral = aside(startPos, endPos, held);
+          if (lateral && lateral.length() > .3 * startPos.distanceTo(endPos)) {
+            const [rib, other] = [1, -1].map(side => particle(startPos.clone().add(endPos).multiplyScalar(.5).addScaledVector(lateral, side), mass * .4, girth * .45));
+            for (const point of [rib, other]) {
+              this.fall.track(point, bone.node, kind, incoming);
+              connect(start, point);
+              connect(end, point);
+            }
+            connect(rib, other);
+            f.rib = { point: rib, rest: rib.p.clone().sub(startPos), opposite: other };
+          }
         }
       }
       const parent = bone.parent && byBone.get(bone.parent);
@@ -742,7 +788,7 @@ export class DeathFX {
         }
       }
     }
-    this.joints?.settle();
+    this.joints?.settle(connect);
     if (this.joints) this.mendJoints(byBone, pulse);
     this.fall.prepare(this.connectedPieces(),this.links,blow,massScale);
     for (const f of this.fragments) this.remains.attach(f.node);
