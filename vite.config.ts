@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { defineConfig, normalizePath } from "vite";
 import { cyclopsScript } from "./src/cyclopsScript";
 import { armbandWords, fairyScript } from "./src/fairyScript";
 import { grizzlyScript } from "./src/grizzlyScript";
 import { bakeVoice } from "./tools/bake_fairy_voice.mjs";
+import { strayClips } from "./tools/encyclopedia/source.mjs";
 import { modelPath, shadePath } from "./tools/model_path.mjs";
 
 const speeches = new Map<string, readonly [name: string, script: ReadonlyMap<string, string>]>([
@@ -47,6 +48,9 @@ export default defineConfig({
         export { url };
         export const size = ${statSync(path).size};` : "export const url = undefined, size = 0;";
     },
+  }, {
+    name: "encyclopedia-clips",
+    writeBundle({ dir }) { for (const file of strayClips) rmSync(`${dir}/encyclopedia/${file}`, { force: true }); },
   }, {
     // The samples of the fighter's face. A build has it among its models.
     name: "hero-face",

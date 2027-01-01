@@ -10,11 +10,11 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { blind, Game, launch, serve } from "../qa/game.mjs";
-import { clipFolder, sceneIds, sourceStamp } from "./source.mjs";
+import { clipFolder, filmedIds, sceneIds, sourceStamp } from "./source.mjs";
 
 const { values: { check, out }, positionals } = parseArgs({ allowPositionals: true,
   options: { check: { type: "boolean" }, out: { type: "string", default: clipFolder } } });
-const ids = positionals.length ? positionals : sceneIds(), fps = 30, width = 640, height = 360, folder = resolve(out);
+const ids = positionals.length ? positionals : filmedIds(), fps = 30, width = 640, height = 360, folder = resolve(out);
 
 // Lent to performer.ts from inside src/main.ts.
 const theater = `

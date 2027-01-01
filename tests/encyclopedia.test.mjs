@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { createServer } from "vite";
-import { sceneIds } from "../tools/encyclopedia/source.mjs";
+import { filmedIds, sceneIds } from "../tools/encyclopedia/source.mjs";
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true } });
 test.after(() => server.close());
@@ -33,6 +33,11 @@ test("controls are drawn only for entries that have some of their own", () => {
   const without = entries.filter(e => !hasControls(e));
   assert.deepEqual(without.filter(e => e.kind !== "enemy").map(e => e.id), ["feathered-moccasins", "sanguine-amethyst", "berserker-armbands", "grafted-point", "dog-collar"]);
   assert.ok(entries.every(e => e.kind !== "enemy" || !hasControls(e)));
+});
+
+test("no film is made for a gift that is put aside", async () => {
+  const { pausedGifts } = await server.ssrLoadModule("/src/keeperVisit.ts");
+  assert.deepEqual(sceneIds().filter(id => !filmedIds().includes(id)), [...pausedGifts]);
 });
 
 test("whatever the normal game doesn't have yet stays out of sight", async () => {

@@ -224,7 +224,7 @@ export class Show implements Screen {
   get hounds() { return this.views.flatMap(({ kit: { hound } }) => hound?.root.visible ? [hound.model] : []); }
   heat(heat: HeatHaze) {
     for (const { steam, wokenFor, wokenAt } of this.views) {
-      steam.heat(heat, this.stage.clock);
+      steam?.heat(heat, this.stage.clock);
       // The light rushes away from the one it woke, and bends the air as it goes.
       const t = wokenFor / .75;
       if (t < 1) heat.pulseAt(wokenAt, 2.7, .06 + .94 * t, .42 * (1 - t));
@@ -276,11 +276,9 @@ export class Show implements Screen {
     },
     shooed: who => { if (this.isMine(who)) this.guide.shooed(); },
     shoved: who => { this.view(who).shoved(); },
-    // Only the armbands bring it on, and no build has them.
     rage: (who, tier, velocity) => {
-      if (!import.meta.env.DEV) return;
       this.stage.sound.rage(tier, this.from(who));
-      this.view(who).steam.burst(tier, this.stage.clock, velocity);
+      this.view(who).steam?.burst(tier, this.stage.clock, velocity);
     },
     cut: (who, blow, lethal, first) => {
       if (first) this.stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), lethal);

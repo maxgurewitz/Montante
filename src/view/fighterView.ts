@@ -71,7 +71,8 @@ export class FighterView {
   readonly livery: Livery;
   readonly dirt: GroundDirt;
   readonly kit: Kit;
-  readonly steam: RageSteam;
+  // Only the armbands bring it on, and no build has them (see armbands.ts).
+  readonly steam?: RageSteam;
   readonly blood: FighterBlood;
   readonly track = new StanceTrack();
   // Their dog, for as long as they own its collar.
@@ -137,7 +138,7 @@ export class FighterView {
     figure.root.traverse(part => {
       if (part instanceof T.Mesh && part.material instanceof T.ShaderMaterial && part.material.uniforms.weather) part.material.defines.BAKED_FIGHTER = 1;
     });
-    this.steam = new RageSteam(this.head);
+    if (import.meta.env.DEV) this.steam = new RageSteam(this.head);
     this.healing = new FairyHealing(this.fairy, figure.root);
     const bind = (mesh: T.Mesh) => this.healing.bind(mesh);
     for (const { node } of figure.bones) bind(node.children[0] as T.Mesh);
@@ -148,13 +149,13 @@ export class FighterView {
     this.kit = new Kit(figure, stage, this.livery, bind);
     // Cut it while the game loads, not in the first picture.
     this.wearCape(true);
-    scene.add(figure.root, this.fairy.root, this.steam.mesh, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh);
+    scene.add(figure.root, this.fairy.root, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh, ...this.steam ? [this.steam.mesh] : []);
   }
   get clock() { return this.stage.clock; }
   // What flares up around them now and then, for the shader compiler.
   get effects() {
     const { slamWave, healing, steam, kit: { bombs: { burst } } } = this;
-    return [slamWave.mesh, healing.sparks, burst.smoke, burst.shards, burst.nails, steam.mesh];
+    return [slamWave.mesh, healing.sparks, burst.smoke, burst.shards, burst.nails, ...steam ? [steam.mesh] : []];
   }
   get visible() { return this.figure.root.visible; }
 
@@ -167,7 +168,7 @@ export class FighterView {
     this.at.copy(at);
     this.blood.reset();
     this.dirt.reset();
-    this.steam.reset();
+    this.steam?.reset();
     this.slamWave.reset();
     this.healing.finish();
     this.kit.bombs.reset(blast());
@@ -330,7 +331,7 @@ export class FighterView {
     const winged = owns(f, "feathered-moccasins"), speed = velocity.length(), falling = Knocked.has(f), leaping = Leaping.has(f);
     const spin = Whirling.has(f) ? Whirling.direction[f] * whirlWeight(Whirling, f) : 0;
     this.dirt.update(dt, velocity, Runner.motion.at(f), gait, !leaping && !rebounds(f) && !falling, winged);
-    this.steam.update(dt, this.clock);
+    this.steam?.update(dt, this.clock);
     this.wind.update(dt, live && !spin, figure.bladeHeel, figure.bladeTip);
     this.gale.update(dt, live && spin !== 0, figure.bladeHeel, figure.bladeTip, 1.42 * Math.abs(spin));
     const breeze = falling ? 0 : smoothstep(Runner.stride[f], .76, 1);
