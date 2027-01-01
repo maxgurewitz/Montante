@@ -7,6 +7,7 @@ import { putRow } from "./rules/columns";
 import { drillAgain } from "./rules/drill";
 import { destroy } from "./rules/ecs";
 import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { swingOf } from "./rules/fighter";
 import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, Study, Wave } from "./rules/schema";
@@ -27,6 +28,10 @@ const foeNames: Record<Foe, string> = {
   "turkey-vulture": "Turkey vulture", chimera: "The Hollow Chimera", centipede: "The Contankerous Centipede",
   cyclops: "The Mistaken Cyclops", grizzly: "The Hungry Bear",
 };
+
+const clockTime = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
+// When the far land is first seen.
+const vistaHour = 9.5;
 
 // The switches and sliders that come with some of the fixtures. What the rules
 // have to know about them is written in the game's Study row.
@@ -57,6 +62,11 @@ export class StudyTools {
   private readonly closer = input("horns-close");
   private readonly still = input("horns-still");
   private readonly sun = input("horns-hour");
+  // The far land: only the view, or packs with the view between them.
+  private waves = false;
+  private swung = false;
+  private readonly vistaTime = input("vista-time");
+  private readonly vistaQuiet = input("vista-quiet");
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -81,6 +91,24 @@ export class StudyTools {
         if (this.enemies.checked || this.scene.music === "bosses") nextWave();
       });
     };
+    const look = (waves: boolean) => {
+      this.waves = waves;
+      this.hours = 0;
+      this.showVista();
+      if (!waves) this.applyVistaTime();
+      change(() => {
+        putRow(Study, arena, this.settings());
+        for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
+        Wave.number[arena] = this.scene.wave;
+        Wave.queued[arena] = Wave.size[arena] = Wave.intermission[arena] = 0;
+      });
+    };
+    on(button("vista-look"), () => look(false));
+    on(button("vista-waves"), () => look(true));
+    this.vistaTime.oninput = () => this.applyVistaTime();
+    this.vistaQuiet.oninput = () => { this.showVista(); this.tell(); };
+    for (const slider of [this.vistaTime, this.vistaQuiet]) slider.onpointerup = () => slider.blur();
+    el("vista-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
     // The change runs out from the fighter. The slider holds it at any moment,
     // and the button lets it run on.
     on(this.turnSeason, () => {
@@ -266,14 +294,15 @@ export class StudyTools {
   private get picksFoe() { return !!this.scene.picks && !this.scene.music; }
   private get studied() { return !!this.scene.seasons; }
   // The season that is picked. The address can ask for one.
-  get picked() { return this.studied ? this.season.value as SeasonName : undefined; }
+  get picked() { return this.scene.vista ? "summer" : this.studied ? this.season.value as SeasonName : undefined; }
   // The light of a wave, moved to the hour that the address asks for.
   // The slider of the winter study keeps it still.
-  hour(wave: number, progress?: number) { return (this.studied || this.scene.horns ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
+  hour(wave: number, progress?: number) { return (this.studied || this.scene.horns || this.scene.vista && !this.waves ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || this.shows, drill: this.shows, drillAuto: this.auto.checked,
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || this.shows || !!this.scene.vista && !this.waves, drill: this.shows, drillAuto: this.auto.checked,
+      ...this.scene.vista && { quiet: this.vistaQuiet.valueAsNumber },
       still: this.still.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
@@ -295,16 +324,21 @@ export class StudyTools {
     // Nobody disturbs the music until they are asked to.
     if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.scene = fixtureOf(fixture);
+    if (devFixtures && this.scene.vista) {
+      this.waves = query.get("view") === "waves";
+      void import("./vista/vista").then(module => this.stage.overlook(module));
+    }
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     this.stage.weather?.clear();
     if (this.scene.weather) void this.openWeather();
     const { scene } = this;
-    const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : scene.horns ? hornsHour : start;
+    const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : scene.vista && !this.waves ? vistaHour : scene.horns ? hornsHour : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);
     this.time.value = String(Math.round(dayNight.hour * 60) % 1440);
     this.snowfall.value = "";
     this.showTime();
+    if (scene.vista) { this.vistaTime.value = this.time.value; this.showVista(); }
     const begins = seasonNames.find(name => name === query.get("season")) ?? (query.get("fixture") === "winter" ? "winter" : "spring");
     this.season.value = begins;
     this.applySnow();
@@ -312,6 +346,32 @@ export class StudyTools {
     this.sun.value = String(dayNight.hour);
     this.lookAtHorns();
     this.cameraman.range = devFixtures && this.pistol;
+  }
+  // Whether the view may lift: whenever it is quiet, and for a while yet. It is
+  // down again before anybody comes, and as soon as somebody draws the sword.
+  overlooks() {
+    if (!this.scene.vista || !this.stage.overlooks) return false;
+    if (!this.waves) return true;
+    const quiet = Wave.intermission[arena], { me } = this.show;
+    if (!quiet) this.swung = false;
+    else if (me !== undefined && swingOf(me) >= 0 && quiet > .6) this.swung = true;
+    return !this.swung && quiet > .6 && quiet < Study.quiet[arena] - 3.1;
+  }
+  private showVista() {
+    const { waves, vistaTime, vistaQuiet } = this, asks = new URL(location.href);
+    button("vista-look").setAttribute("aria-pressed", String(!waves));
+    button("vista-waves").setAttribute("aria-pressed", String(waves));
+    vistaTime.closest("label")!.hidden = waves;
+    vistaQuiet.closest("label")!.hidden = !waves;
+    el("vista-hour").textContent = clockTime(vistaTime.valueAsNumber);
+    el("vista-seconds").textContent = `${vistaQuiet.value} s`;
+    if (waves) asks.searchParams.set("view", "waves"); else asks.searchParams.delete("view");
+    if (asks.href !== location.href) history.replaceState(history.state, "", asks);
+  }
+  private applyVistaTime() {
+    this.time.value = this.vistaTime.value;
+    this.applyTime();
+    this.showVista();
   }
   private lookAtHorns() {
     const { horns } = this.scene;
@@ -330,8 +390,7 @@ export class StudyTools {
     stage.turnSeason(this.picked!, at);
   }
   private showTime() {
-    const minutes = this.time.valueAsNumber;
-    el("winter-hour").textContent = [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
+    el("winter-hour").textContent = clockTime(this.time.valueAsNumber);
   }
   private applyTime() {
     const usual = waveHour(this.scene.wave);
@@ -372,5 +431,8 @@ export class StudyTools {
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
+    const vista = devFixtures && !!this.scene.vista && playing;
+    el("vista-tools").hidden = !vista;
+    game.toggleAttribute("data-vista", vista);
   }
 }

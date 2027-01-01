@@ -39,7 +39,7 @@ const pickedBoss = () => {
   const foe = Study.foe.of(arena);
   return fixture().picks && isBoss(foe) ? foe : undefined;
 };
-const aliveLimit = () => fixture().picks ? Study.foeCount[arena] : aliveAtOnce(Wave.number[arena], !!fixture().campaign);
+const aliveLimit = () => fixture().picks ? Study.foeCount[arena] : aliveAtOnce(Wave.number[arena], !!(fixture().campaign || fixture().vista));
 
 // Nobody is left to fight on.
 export function runLost() {
@@ -78,6 +78,7 @@ export function nextWave(staged = false, lead = 0) {
   dismissCyclops();
   dismissGrizzly();
   Wave.number[arena]++;
+  if (scene.vista && isBossWave(Wave.number[arena])) Wave.number[arena]++;
   giveLuck(arena, Run.seed[arena], Wave.number[arena]);
   bringWeather();
   // The same small encounter again, at the same hour.
@@ -90,7 +91,8 @@ export function nextWave(staged = false, lead = 0) {
     welcomeBack();
     save("fight");
   }
-  if (Study.alone[arena]) return;
+  // It opens with the view, before anybody comes.
+  if (Study.alone[arena] || scene.vista && staged) return;
   const first = Wave.number[arena] === scene.wave;
   if (scene.id === "wheellock") {
     Wave.size[arena] = 3;
@@ -206,11 +208,12 @@ export function advanceWave(dt: number) {
   if (everyFighter().some(f => Downed.has(f) || Away.has(f))) return;
   if (living.enemies.count || flying.shots.count || flying.drops.count || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives()) return;
   if (Wave.intermission[arena] === 0 && (scene.picks || !isBossWave(Wave.number[arena])))
-    for (const f of everyFighter()) startRefill(f, "wave", scene.picks ? maxHealth : waveHealTarget(Wave.number[arena], healthOf(f), maxHealth));
+    for (const f of everyFighter()) startRefill(f, "wave", scene.picks || scene.vista ? maxHealth : waveHealTarget(Wave.number[arena], healthOf(f), maxHealth));
   Wave.intermission[arena] += dt;
-  if (Wave.intermission[arena] <= 2.8 || everyFighter().some(f => Refill.has(f))) return;
+  if (Wave.intermission[arena] <= Study.quiet[arena] || everyFighter().some(f => Refill.has(f))) return;
   // On one machine the music may finish its bar first.
   const { score } = inputOf(0);
+  if (scene.vista && !Wave.size[arena]) Wave.number[arena]--;
   if (!score?.hold) nextWave(false, score?.lead ?? 0);
 }
 

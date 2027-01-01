@@ -79,7 +79,7 @@ void finish(vec3 p,vec3 n,vec3 tone,float through){
   skin=position;
   float sun=sunAt(p), facing=dot(n,daylight.direction);
   light=tone*(daylight.ambient*(.70+.36*n.y)+daylight.direct*sun*mix(max(0.,facing),.30+.6*abs(facing),through)+lampsAt(p,n));
-  vec4 mvPosition=viewMatrix*vec4(p,1.);
+  vec4 mvPosition=viewMatrix*vec4(p.x,p.y-fallAway(p.xz),p.z,1.);
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 }
@@ -283,7 +283,7 @@ void main(){
   light=vec3(.020,.040,.048)*lit;
   skin=position;
   mark=vec4(position.x,position.z,pose.x*(limb.y>.5 ? .30 : .92-.9*deep),own);
-  vec4 mvPosition=viewMatrix*vec4(p,1.);
+  vec4 mvPosition=viewMatrix*vec4(p.x,p.y-fallAway(p.xz),p.z,1.);
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 }`, tail(/* glsl */`

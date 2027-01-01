@@ -43,6 +43,7 @@ export class SplatResolve {
         depthMap: { value: this.target.depthTexture },
         dimensions: { value: this.size },
         clipRange: { value: new THREE.Vector2() },
+        openView: { value: 0 },
       },
       vertexShader: `
         varying vec2 uvScreen;
@@ -70,6 +71,7 @@ export class SplatResolve {
           return sum.x/max(.2,sum.y);
         }
         uniform vec2 dimensions, clipRange;
+        uniform float openView;
         varying vec2 uvScreen;
         float eyeDepth(vec2 uv) {
           float n = clipRange.x, f = clipRange.y;
@@ -117,8 +119,13 @@ export class SplatResolve {
           }
           color /= coverage;
           color *= 1.-occlusion*.060;
+          // The far land is a picture on the sky already. It stays sharp and clear.
+          float beyond = openView>0. ? step(.97*clipRange.y, centerZ) : 0.;
+          // The near land is darker, and frames it.
+          color *= 1.-.26*openView;
+          color = mix(color, center, beyond);
           if(veilOn){vec4 over=veil(uv,centerZ);color=color*over.a+over.rgb;}
-          if(shaftsOn)color+=shaftColor*scattering(uv,centerZ);
+          if(shaftsOn)color+=(1.-beyond)*shaftColor*scattering(uv,centerZ);
           gl_FragColor = vec4(gradeScene(color),1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -135,6 +142,9 @@ export class SplatResolve {
     triangle.frustumCulled = false;
     this.screen.add(triangle);
   }
+
+  // How far the camera looks out over the far land.
+  set openView(much: number) { this.material.uniforms.openView.value = much; }
 
   prepareFront(bodies: readonly THREE.Object3D[], camera: THREE.Camera) { return this.front.prepare(this.renderer, camera, bodies); }
   rehearseFront(camera: THREE.Camera) { this.front.rehearse(this.renderer, camera); }

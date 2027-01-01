@@ -4,6 +4,7 @@ import type { BloodPigment } from "./enemyWounds";
 import { flowerColor, flowering, paintFlower, readFlower, type Flower } from "./blossoms";
 import { cloudShader } from "./cloudLight";
 import { dayNight, daylightShader } from "./dayNight";
+import { browShader } from "./brow";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { grassPigmentShader, springTurf } from "./groundSurface";
 import { bakedBytes, canopySize, horizonShader } from "./lightingBake";
@@ -279,8 +280,11 @@ export class LawnGrid {
     const wanted = (i: number, j: number) => Math.max(Math.abs(i - cx), Math.abs(j - cz)) <= near ||
       (!!view && this.distance(i, j, x, z) < lawnRange.end && view.intersectsBox(this.bounds(i, j, 3)));
     for (const [name, tile] of this.tiles) if (!wanted(tile.x, tile.z)) this.retire(name, tile);
+    // As the view lifts over the brow of a hill, many come into sight at once.
+    let few = dayNight.uniform.value.brow.z > 0 ? 3 : Infinity;
     for (let j = cz - reach; j <= cz + reach; j++) for (let i = cx - reach; i <= cx + reach; i++) {
       if (this.tiles.has(key(i, j)) || !wanted(i, j)) continue;
+      if (Math.max(Math.abs(i - cx), Math.abs(j - cz)) > near && few-- <= 0) continue;
       const tile = this.spare.pop() ?? new LawnTile(this.model, i, j);
       tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)), this.allYear);
       this.tiles.set(key(i, j), tile);
@@ -383,7 +387,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     fog: true, side: T.DoubleSide,
     uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms,
       liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, partnerCanvas: { value: partnerCanvas }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, ...yearUniforms, snowCover: winter.cover, seasonTurn: winter.turn, focus: { value: new T.Vector2() } },
-    vertexShader: daylightShader + cloudShader + fairyLightShader + horizonShader + seasonShader + grassPigmentShader + gustShader + canvasPressShader + grassFallShader + /* glsl */`
+    vertexShader: daylightShader + browShader + cloudShader + fairyLightShader + horizonShader + seasonShader + grassPigmentShader + gustShader + canvasPressShader + grassFallShader + /* glsl */`
     #include <fog_pars_vertex>
     uniform float time, shadowSpan, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
@@ -453,7 +457,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
         vec3 n=normalize(tangent+.55*eye), u=normalize(cross(n,vec3(.31,.12,.94))), v=cross(n,u);
         p+=(u*position.x+v*position.y)*open*(.047+.024*own)*coverage+vec3(0.,.014,0.);
       } else p+=across*position.x*(.0125+.006*own)*(.62+.45*site.x)*(site.w>0. ? yearLook.x : 1.)*coverage;
-      p.y+=modelMatrix[3].y;
+      p.y+=modelMatrix[3].y-fallAway(root);
       if(liftOpening.w>0. && distance(root,liftOpening.xy)<liftOpening.z){
         p.y+=liftOpening.w;
       }else if(canvasLies()){

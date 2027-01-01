@@ -1,5 +1,6 @@
 import { giveShader, grassFallShader, tallGive } from "./grassFall";
 import * as T from "three";
+import { browShader } from "./brow";
 import { daylightShader } from "./dayNight";
 import { cloudShader } from "./cloudLight";
 import { canvasPressShader } from "./rewardCanvas";
@@ -203,7 +204,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
       liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},partnerCanvas:{value:partnerCanvas},stainOpacity:{value:1},
       fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},...yearUniforms,snowCover:winter.cover,seasonTurn:winter.turn,time:{value:0},focus:{value:new T.Vector2()}},
-    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+seasonShader+yearShader+grassFallShader+stalkShader+/*glsl*/`
+    vertexShader:daylightShader+browShader+cloudShader+fairyLightShader+horizonShader+gustShader+seasonShader+yearShader+grassFallShader+stalkShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
@@ -265,7 +266,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
         p+=across*position.x*size*(.80+.24*axis.y)*coverage;
       }
       remaining=track.w-h*plant.z;
-      p.y+=modelMatrix[3].y;
+      p.y+=modelMatrix[3].y-fallAway(root);
       // The lift carries only its soil plug. The roll presses stalks down
       // temporarily without changing their underlying cut or trampled state.
       if(liftOpening.w>0. && distance(root,liftOpening.xy)<liftOpening.z){
