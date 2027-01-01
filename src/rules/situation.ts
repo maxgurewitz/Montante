@@ -24,6 +24,9 @@ import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, li
 // A plain cut is sure of what is nearer than this, and a driving step makes up
 // for the rest. The edge gets there a moment after the press.
 export const sureReach = 3.4, longestStep = 1.5;
+// Who comes in faster than this hardly needs the step, and whoever ends up this
+// near by running doesn’t need it at all.
+const jogging = 1, ontoThem = 1.5;
 const contactIn = .6, cone = .45, farthest = 6;
 // An ordinary enemy is measured to its middle, a boss to its hide.
 const hideToMiddle = .6;
@@ -37,12 +40,11 @@ const pointReach = 3.3, longestLunge = 2.2;
 // The same for the cut from overhead. It takes whoever is a step away, and the
 // lunge whoever is further off.
 const overheadReach = 3.35, longestDive = 1.4, stepAway = 4.5;
-// How far off to the side they are still the answer. Near by, where any cut gets
-// there, only close to straight ahead. Further off that widens, until they are
-// the only ones that reach.
-const slimmest = MathUtils.degToRad(7.5), slim = MathUtils.degToRad(45), widest = MathUtils.degToRad(75);
-const straightWithin = (gap: number) => gap < stepAway ? MathUtils.mapLinear(Math.max(gap, sureReach), sureReach, stepAway, slimmest, slim)
-  : Math.min(widest, MathUtils.mapLinear(gap, stepAway, sureReach + longestStep, slim, widest));
+// How far off to the side they are still the answer. Within reach any cut gets
+// there, so only close to straight ahead. A step away they have the front, and
+// the cut with a driving step has both sides. Past that nothing else reaches.
+const slimmest = MathUtils.degToRad(7.5), slim = MathUtils.degToRad(20), widest = MathUtils.degToRad(75);
+const straightWithin = (gap: number) => gap <= sureReach ? slimmest : gap < sureReach + longestStep ? slim : widest;
 // A grafted point moves all of this further out. The steps stay as long. An
 // ordinary cut slopes down, so not all of the extra length goes forward.
 const graft = .81 * (swordPoint.tip - greatsword.tip);
@@ -150,13 +152,17 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
     // His distance at the press decides between the two, however fast he is met.
     : straight && target!.gap > sure && target!.gap <= step ? "near"
     : straight && target!.gap > step && gap < pointReach + longestLunge + extra ? "lone"
-    : gap > sure && gap < sure + longestStep ? "far"
+    // Here as well, or whoever runs in would hardly ever take the step. But it
+    // comes up too late for someone upright whom the run alone takes him to.
+    : target && target.gap > sure && gap < sure + longestStep && (!high || target.gap - contactIn * speed > ontoThem) ? "far"
     : aside > 1 && crowded ? "across"
     : target?.beside ? "beside"
     : target?.boss && target.height > overhead ? "raised"
     : straight && target!.gap <= sure ? "near"
     : "plain";
-  return { situation, high, crowded };
+  // The cut that comes down is too late for whoever runs in. The one that comes
+  // up is low from the start.
+  return { situation, high: high || situation === "far" && closing(f, toward) > jogging, crowded };
 }
 // Which way the target of a straight strike lies: whoever is closest to the
 // line of the aim, not whoever is nearest.
@@ -175,7 +181,8 @@ export function targetAlong(f: Entity, toward: number, within: number): { x: num
 }
 export function stepNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
-  return Math.min(longestStep, Math.max(.6, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - sureReach + .4));
+  // A little to spare, for someone at the very edge who is off to the side.
+  return Math.min(longestStep + .1, Math.max(closing(f, toward) > jogging ? .05 : .6, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - sureReach + .4));
 }
 export function diveNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
