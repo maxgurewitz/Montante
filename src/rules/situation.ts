@@ -9,7 +9,7 @@ import { skullOf } from "./bodies";
 import { bossesSeen } from "./companionSenses";
 import { cyclopsAimPoint } from "./cyclops";
 import type { Entity } from "./ecs";
-import { owns } from "./fighter";
+import { owns, swingOf } from "./fighter";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { grizzlyAimPoint } from "./grizzlyWounds";
 import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study } from "./schema";
@@ -156,7 +156,7 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const situation: Situation =
     target?.open && gap <= sure ? "open"
     : speed > 1 && closing(f, toward) < -.4 * speed ? "yielding"
-    : Study.pommel[arena] && aside < pommelAim && skullInReach(f, toward) ? "tight"
+    : Study.pommel[arena] && aside < (swingOf(f) > 0 ? turnsInto : pommelAim) && skullInReach(f, toward) ? "tight"
     // His distance at the press decides between the two, however fast he is met.
     : straight && target!.gap > sure && target!.gap <= step ? "near"
     : straight && target!.gap > step && gap < pointReach + longestLunge + extra ? "lone"
@@ -200,6 +200,9 @@ export function pushNeeded(f: Entity, toward: number) {
   const skull = skullInReach(f, toward);
   return MathUtils.clamp((skull ? gapAtContact(f, toward, skull.away) : 0) - pommelReach + (skull ? .25 * MathUtils.clamp((skull.height - 1.5) / .4, 0, 1) : 0), .04, longestPush);
 }
+// In the middle of a combination he is turning already, and has the whole way up
+// to come round to them.
+const turnsInto = MathUtils.degToRad(85);
 // The head that the pommel can come down on: the nearest one in front of him.
 export function skullInReach(f: Entity, toward: number, reach = upClose): { x: number; z: number; height: number; away: number } | undefined {
   const at = Position.at(f);

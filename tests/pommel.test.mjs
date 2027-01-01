@@ -102,6 +102,47 @@ test("his hands stay on the hilt, and the blade stays out of him", () => {
   }
 });
 
+test("it goes into the middle of a combination, and a cut follows from it", () => {
+  for (const lead of [0, 1]) for (const turn of [0, 1.1]) {
+    const { passes, ticks } = play({ fixture: "pommel", form: formOf("hyena"), lead, strikes: 3, press: () => .6, distance: n => {
+      // It looks at him.
+      for (const e of r.living.enemies) r.setYaw(e, (n ? turn : 0) + Math.PI);
+      return n === 1 ? 1.45 : 2.6;
+    }, heading: n => n ? turn : 0 });
+    const moves = passes.map(({ attack }) => attack);
+    assert.ok(moves[0] !== "pommel" && moves[1] === "pommel" && moves[2] !== "pommel", moves.join());
+    assert.ok(ticks.some(tick => tick.pass === 1 && tick.struck), `it misses at ${turn}`);
+    // He goes straight on.
+    for (const tick of ticks.filter(tick => tick.swinging)) assert.ok(Math.max(...tick.off) < .03 && tick.trunk > .1, `${tick.pass}: ${tick.phase}`);
+  }
+});
+
+test("after a kill the pommel goes before the cuts that follow from one", () => {
+  const game = new r.Game().enter();
+  r.setInputs([r.idle()]);
+  r.layRun({ seed: 7, players: 1, fixture: "pommel", study: { alone: true } });
+  const f = r.fighterAt(0), step = (acts = []) => r.advance([{ ...r.idle(), acts }]);
+  step([{ k: "begin" }]);
+  for (let i = 0; i < 40; i++) step();
+  for (const e of r.living.enemies.list()) r.destroy(e);
+  r.setYaw(f, 0);
+  const at = r.Position.at(f), first = r.addEnemy(formOf("hyena"), at.x, at.z - 2.5);
+  r.Health.left[first] = .1;
+  step([{ k: "strike", heading: 0 }]);
+  let next, moves = [], pass = -1;
+  for (let i = 0; i < 160; i++) {
+    if (![...r.living.enemies].includes(first) && next === undefined) {
+      next = r.addEnemy(formOf("hyena"), at.x, at.z - 1.45);
+      step([{ k: "strike", heading: 0 }]);
+    }
+    if (next !== undefined && [...r.living.enemies].includes(next)) { r.Health.left[next] = 900; r.Position.x[next] = at.x; r.Position.z[next] = at.z - 1.45; r.setYaw(next, Math.PI); }
+    step();
+    if (r.Wheeling.has(f) && r.Wheeling.pass[f] !== pass) { pass = r.Wheeling.pass[f]; moves.push(r.Wheeling.attack.of(f)); }
+  }
+  assert.notEqual(moves[0], "pommel");
+  assert.equal(moves[1], "pommel", moves.join());
+});
+
 test("it comes down on the head from above, with the blade standing up behind it", () => {
   for (const foe of ["hyena", "monkey"]) {
     const ticks = demonstrate(5, { study: { foe } }).strikes[0].ticks, hit = ticks.findIndex(tick => tick.skull);
