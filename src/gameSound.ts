@@ -803,6 +803,16 @@ export class GameSound {
     this.lastSwing = (this.lastSwing + 1 + Math.floor(Math.random()*2)) % bladePasses.length;
     this.play("combat", bladePasses[this.lastSwing], at, .69+.16*carry, .94+.18*carry, .15*side);
   }
+  // A move that cuts nobody, and the slow ones among them.
+  flourish(slow: boolean, side: number, at: Point = this.listener) {
+    this.play("combat", bladePasses[0], at, slow ? .26 : .40, slow ? .66 : .82, .15*side);
+  }
+  // A blade stops against horn or claw, and rings.
+  clang(at: Point) {
+    const ring = [[1130,1,7],[1870,.72,9],[2930,.55,12],[4310,.38,17],[6050,.22,26]];
+    this.playMade("clang",.9,at,.74,(t,noise)=>.9*noise*Math.exp(-120*t)+.5*Math.sin(2*Math.PI*240*t)*Math.exp(-38*t)
+      +.34*ring.reduce((sum,[pitch,level,fade])=>sum+level*Math.sin(2*Math.PI*pitch*t)*Math.exp(-fade*t),0));
+  }
   takeoff(forward: boolean, speed: number, at:Point) {
     const effort = Math.min(1, speed / 14);
     const rate=forward ? .94+.10*effort : 1.04;

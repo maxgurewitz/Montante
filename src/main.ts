@@ -444,7 +444,7 @@ function nextFrame(at: number) {
   }
   if (!halted) stage.adapt(elapsed);
   redraw = whole = false;
-  const dt = halted ? 0 : Math.min(.2, elapsed);
+  const dt = halted ? 0 : Math.min(.2, elapsed) * study.pace;
   advance(dt);
   report();
   draw(dt);
@@ -491,7 +491,7 @@ function moment(dt: number): Moment {
 function draw(dt: number) {
   const { camera, target, meadow, lawn, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
   show.handsOff = !live() || !!dawn;
-  if (!dawn) show.draw(moment(dt));
+  if (!dawn) { show.draw(moment(dt)); show.ringAround(live() && study.showsRing); }
 
   // The camera, and whatever only has to be right around it.
   if (dawn) dawn.frame(cameraman);
