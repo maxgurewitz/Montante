@@ -4,6 +4,7 @@ import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
+import { hornBow } from "./greatbow";
 import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
 import { drillAgain, shownOn } from "./rules/drill";
@@ -54,6 +55,7 @@ export class StudyTools {
   private boss: BossKind = "chimera";
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
+  private readonly bow = input("horn-bow");
   private readonly foe = el("fight-foe") as HTMLSelectElement;
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
@@ -143,6 +145,7 @@ export class StudyTools {
     for (const slider of [this.time, this.moment]) slider.onpointerup = () => slider.blur();
     el("winter-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
     wheel.onchange = () => this.tell();
+    this.bow.onchange = () => this.showBow();
     lead.value = String(greatbow.aimLead);
     lead.oninput = () => { this.showLead(); this.tell(); };
     this.showLead();
@@ -343,6 +346,7 @@ export class StudyTools {
   private get shows() { return !!this.scene.pommel && this.demo.checked || !!this.scene.relics && !!this.shown.value; }
   private get strike() { return this.scene.relics && this.shown.value ? this.shown.value as "drink" | "skewer" | "slide" : "pommel"; }
   get pace() { return devFixtures && (this.scene.pommel || this.scene.relics) ? Number(this.speed.value) : 1; }
+  private showBow() { hornBow.value = !!this.scene.hornBow && this.bow.checked; }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 
   // Where the gifts are shown he begins with all of them on.
@@ -474,6 +478,8 @@ export class StudyTools {
     if (playing) this.showFight();
     el("wheel-setting").hidden = !this.canCompareStyles;
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
+    el("horn-bow-setting").hidden = !this.scene.hornBow;
+    this.showBow();
     game.toggleAttribute("data-winter", this.studied && playing);
     game.toggleAttribute("data-music", !!this.scene.music);
     el("season-music").hidden = !this.scene.music;

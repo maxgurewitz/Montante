@@ -1,5 +1,7 @@
-import { Color } from "three";
+import { Color, Vector3 } from "three";
 import type { Sculpt, TubeRing } from "./enemySurface";
+import { skinOfHand } from "./humanSkin";
+import type { Splat } from "./splats";
 
 type V = [number, number, number];
 export const jackalHock:V = [0,-.47,.15];
@@ -26,6 +28,23 @@ function nail(angle:number,t:number) {
   return nailRoot.clone().lerp(horn,.11+.53*t*t+.11*Math.max(0,Math.cos(angle*3)));
 }
 
+// The palm runs forward from the wrist, and the fingers on from it.
+const at=new Vector3(), tone=new Color();
+function humanHand(splat:Splat,[x,y,z]:V) {
+  at.set(splat.p[0]+x,splat.p[1]+y,splat.p[2]+z);
+  skinOfHand(tone.set(splat.c),at,jackalWrist(1)[2]-at.z,true);
+  splat.c=tone.clone();
+}
+// The end of the forearm has some of it too, where it runs into the hand.
+export function humanWrist(splats:Splat[]) {
+  const length=Math.max(...splats.map(splat=>-splat.p[1]))-.03;
+  for(const splat of splats){
+    skinOfHand(tone.set(splat.c),at.fromArray(splat.p),-at.y-length,true);
+    splat.c=tone.clone();
+  }
+  return splats;
+}
+
 export function sculptJackalExtremity(p:Sculpt,part:JackalExtremity,side:number) {
   const sockets:Record<JackalExtremity,V>={foot:[0,0,0],toes:jackalToeJoint,hand:jackalWrist(side),
     fingers:jackalKnuckles(side),fingertips:jackalFingerJoint(side),thumb:jackalThumbJoint(side)};
@@ -34,7 +53,11 @@ export function sculptJackalExtremity(p:Sculpt,part:JackalExtremity,side:number)
     const local:TubeRing[]=rings.map(([x,y,z,w,h])=>[side*x-origin[0],y-origin[1],z-origin[2],w,h]);
     const first=p.splats.length;
     p.loft(local,keratin ? nail : skin,around,along);
-    if(keratin)for(let j=first;j<p.splats.length;j++)p.splats[j].rough=.4;
+    for(let j=first;j<p.splats.length;j++){
+      const splat=p.splats[j];
+      if(keratin)splat.rough=.4;
+      else if(part!=="foot" && part!=="toes")humanHand(splat,origin);
+    }
   }
   if(part==="foot" || part==="toes"){
     // The medial edge rises between the calcaneus and the ball of the big toe.

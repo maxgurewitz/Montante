@@ -15,7 +15,7 @@ import { Chimera } from "../chimera";
 import { Grizzly } from "../grizzly";
 import { ChimeraWake } from "../chimeraWake";
 import type { Undo } from "../cueLog";
-import { beastHeat, emberOf, EyeFire, EyeHalos, giantEmber, giantHeat, headEmber, headHeat } from "../eyeGlow";
+import { beastHeat, darkness, drawOf, emberOf, EyeFire, EyeHalos, giantEmber, giantHeat, headEmber, headHeat } from "../eyeGlow";
 import { EnemyProjectiles } from "../enemyProjectiles";
 import { DeathFX, Figure } from "../figures";
 import type { GroundDirt, PawContact } from "../groundDirt";
@@ -315,6 +315,7 @@ export class FieldView {
     halos.begin();
     for (const { id, fig, fire } of this.beasts.values()) {
       const ember = emberOf(fig.form), { gaze } = fig;
+      fig.strainBow(drawOf(id), darkness());
       if (!ember || !gaze) continue;
       const heat = fire.update(beastHeat(id), dt);
       gaze.glow.value.copy(ember.tint).multiplyScalar(heat);

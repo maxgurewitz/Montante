@@ -28,6 +28,8 @@ export interface Fixture {
   // A study of horns and teeth. One of each kind stands in an arc, in front of a
   // low sun, and they can hold still.
   horns?: true;
+  // The jackals carry a bow of horn, and a box changes it for the old one.
+  hornBow?: true;
   // The menus are pages of an old book (see book/book.ts).
   book?: true;
   // A study of the four seasons, with a switch between them.
@@ -63,7 +65,7 @@ export const fixtures = [
   ...import.meta.env.DEV ? [{ id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, gifts: ["berserker-armbands"] }] as const : [],
   { id: "dog-collar", label: "Dog collar combat", wave: 3, offer: "dog-collar", stand: besideOak },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: apeFolk },
-  { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
+  { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, hornBow: true, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
   { id: "pommel", label: "Pommel strike", wave: 3, picks: true, pommel: true },
   { id: "relics", label: "Strikes of the magic items", wave: 3, picks: true, relics: true, gifts: ["sanguine-amethyst", "grafted-point", "feathered-moccasins"] },

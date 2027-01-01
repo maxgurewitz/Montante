@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { bestiary, bullForm, isFolk, jackalForm, vultureForm } from "./bestiary";
-import { isJackalExtremity, sculptJackalExtremity, type JackalExtremity } from "./jackalAnatomy";
+import { humanWrist, isJackalExtremity, sculptJackalExtremity, type JackalExtremity } from "./jackalAnatomy";
 import { jackalSculpted, sculptJackal } from "./jackalSculpt";
 import { sculptSamples, sculptLayout, type SculptLayout } from "./creatureSculpt";
 import { sculptFolk } from "./beastfolk";
@@ -263,7 +263,7 @@ export function buildEnemyPart(
   const scale = new THREE.Vector3(...beastDimensions(part, form));
   if (form === vultureForm) return sculptVulture(new Sculpt(scale), part, side, layout);
   if (form === bullForm && minotaurSculpted(part)) return sculptMinotaur(new Sculpt(new THREE.Vector3(1,1,1)), part, side, scale);
-  if (layout) return sculptSamples(layout);
+  if (layout) return form === jackalForm && part === "forearm" ? humanWrist(sculptSamples(layout)) : sculptSamples(layout);
   const p = new Sculpt(scale);
   if (part === "tail") return sculptTail(p, form, index);
   if (jackalSculpted(part)) return sculptJackal(p, part, side);

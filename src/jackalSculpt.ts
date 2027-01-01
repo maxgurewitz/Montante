@@ -1,7 +1,9 @@
 import * as T from "three";
+import { jackalForm } from "./bestiary";
 import { orbitalSculpt } from "./chimeraEyes";
 import type { EnemyPart, Sculpt, TubeRing } from "./enemySurface";
 import { growAlong } from "./hornSurface";
+import { ringAround, skinAroundEyes } from "./humanSkin";
 import { jackalCoatFlow } from "./jackalCoat";
 
 type V = [number,number,number];
@@ -94,6 +96,20 @@ function throat(s:Sculpt) {
   hackles(s,"neck");
 }
 
+// Its eyes are bigger for its head than those of the others, so the ring is narrower.
+const ring={...jackalOrbit,radius:.9*jackalOrbit.radius};
+function personInside(s:Sculpt) {
+  const at=new T.Vector3(), color=new T.Color();
+  for(let i=s.splats.length;i--;){
+    const splat=s.splats[i];
+    at.fromArray(splat.p);
+    if(splat.fiber && ringAround(ring,jackalForm,at.x,at.y,at.z)>.3){ s.splats.splice(i,1); continue; }
+    color.set(splat.c);
+    skinAroundEyes(color,ring,jackalForm,at);
+    splat.c=color.clone();
+  }
+}
+
 function skull(s:Sculpt) {
   // A high human forehead and hollow temples over a narrow sagittal crest.
   const sections=new T.CatmullRomCurve3([
@@ -161,6 +177,7 @@ function skull(s:Sculpt) {
   }
   teeth(s,false);
   hackles(s,"head");
+  personInside(s);
   s.splats.push(...orbitalSculpt(jackalOrbit,s.splats));
 }
 

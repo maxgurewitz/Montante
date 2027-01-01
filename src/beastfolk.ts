@@ -1,10 +1,11 @@
-import { Color, Matrix4, Quaternion, Vector3 } from "three";
+import { type Color, Matrix4, Quaternion, Vector3 } from "three";
 import { apeFolk, bestiary, crocForm, hyenaFolk, ramFolk, wolfFolk } from "./bestiary";
 import { abs, bump, Clay, clamp01, cloudy, cos, edgeOf, egg, exp, max, min, PI, rod, sin, skinClay, step, strand, type V3, within } from "./carve";
 import { sculptCrocodile } from "./crocodile";
 import type { EnemyPart } from "./enemySurface";
 import { layStudy } from "./folkStudy";
 import { growAlong, growHorn } from "./hornSurface";
+import { ink, ringAround, shadeOf, skinAroundEyes, skinOfHand } from "./humanSkin";
 import type { Splat } from "./splats";
 
 // The beastfolk: a hyena, a wolf, a ram and a macaque that are nearly people, and
@@ -44,10 +45,7 @@ export function spotted({ x, y, z }: { x: number; y: number; z: number }, many =
   return ink_;
 }
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-export const shadeTo = (out: Color, c: number, t: number) => { if (t > 0) out.lerp(shadeOf(c), clamp01(t)); return out; };
-const ink = shadeTo;
-const shades = new Map<number, Color>();
-const shadeOf = (c: number) => { let s = shades.get(c); if (!s) shades.set(c, s = new Color(c)); return s; };
+export const shadeTo = ink;
 // Skin is never one colour: blood under it, liver spots on it, and old scars.
 function hide(out: Color, base: number, blood: number, stain: number, p: Vector3, spots = .5) {
   out.set(shadeOf(base));
@@ -88,36 +86,8 @@ export const folkPupil: Record<number, number> = { [apeFolk]: 0, [ramFolk]: 1, [
 const anguish = (y: number, front: number) => (x: number, py: number, z: number) => step(-z, front - .10, front - .05) * bump(abs(x), .075) * (
   .0036 * bump(py - y - .045, .032) * cos((py - .55 * max(0, .05 - abs(x))) * 260) - .0050 * bump(abs(x) - .011, .0045) * bump(py - y - .010, .022));
 
-// The person's own skin shows in two places, around the eyes and on the hands. The
-// eyes have a bare ring of it, plainest at the lids, that fades little by little
-// into the hide. From 0 to 1.
-export function ringOf(form: number, x: number, y: number, z: number) {
-  const { place: [cx, cy, cz], normal: [nx, ny, nz], radius: r } = folkOrbit[form], a = abs(x) - cx, b = y - cy, c = z - cz, n = Math.hypot(nx, ny, nz), deep = (a * nx + b * ny + c * nz) / n;
-  if (deep < -1.3 * r || abs(a) > 4 * r || abs(b) > 4 * r) return 0;
-  const away = Math.sqrt(max(0, a * a + b * b * 1.25 + c * c - deep * deep)) / r;
-  return (1 - step(away + .6 * (cloudy(x * 55, y * 55, z * 55 + form) - .5), 1.0, 2.9)) * step(deep / r, -1.3, -.8);
-}
-function humanSkin(out: Color, form: number, p: Vector3) {
-  const ring = ringOf(form, p.x, p.y, p.z);
-  if (!ring) return;
-  const { place: [cx, cy], radius: r } = folkOrbit[form], down = (p.y - cy) / r, across = (abs(p.x) - cx) / r;
-  ink(out, 0xc4977a, .62 * ring);
-  // Blood under it, a tired shadow below the eye, and red along the lids.
-  ink(out, 0xb98062, ring * .18 * step(cloudy(p.x * 40, p.y * 40, p.z * 40), .45, .8));
-  ink(out, 0x94605a, ring * .32 * bump(down + 1.35, .40) * bump(across, 1.3)); ink(out, 0xa04c40, ring * .28 * bump(Math.hypot(across, down * 1.5) - 1, .22));
-}
-// The hands have it from the fingertips up, and lose it over the wrist. `down` is
-// how far below the wrist it is.
-function humanHand(out: Color, form: number, p: Vector3, down: number) {
-  const bare = step(down + .07 * (cloudy(p.x * 34, p.y * 34, p.z * 34) - .5), -.045, .085);
-  if (!bare) return;
-  // Against a dark hide a little of it goes a long way.
-  const dark = form === wolfFolk || form === crocForm;
-  ink(out, 0xc4977a, (dark ? .38 : .54) * bare);
-  // Raw over the knuckles and at the tips, and grimy in between.
-  ink(out, 0xa65f4c, bare * (dark ? .6 : 1) * (.24 * step(cloudy(p.x * 48 + 4, p.y * 48, p.z * 48), .50, .82) + .20 * step(down, .10, .17)));
-  ink(out, 0x4a352a, bare * .30 * step(cloudy(p.x * 27, p.y * 27 + 8, p.z * 27), .55, .85));
-}
+// The bare ring around their eyes (see humanSkin.ts).
+export const ringOf = (form: number, x: number, y: number, z: number) => ringAround(folkOrbit[form], form, x, y, z);
 
 // ---- Heads
 // A neck as deep as the skull is high: it starts at the crown and goes straight
@@ -400,7 +370,7 @@ export function mouthParts(h: Head, lower: boolean, lip: number, tongue: number)
     const inside = clay.uncut(p.x, p.y, p.z) < -.0035, line = mouth(p.x, p.z), off = lower ? line - gap(p.x, p.z) * .5 - p.y : p.y - line - gap(p.x, p.z) * .5;
     if (inside) { out.set(shadeOf(0x4a1a1c)); ink(out, 0x5e302e, .8 * (1 - step(-clay.uncut(p.x, p.y, p.z), .004, .026))); return; }
     tint(p, n, shade, out);
-    if (!lower && h.form !== undefined) humanSkin(out, h.form, p);
+    if (!lower && h.form !== undefined) skinAroundEyes(out, folkOrbit[h.form], h.form, p);
     if (p.z < back - .02) ink(out, lip, .8 * (1 - step(off, .002, .011)));
   } });
   if (!lower) return skin;
@@ -705,7 +675,7 @@ function limb(form: number, part: "arm" | "forearm" | "thigh" | "shin" | "foot",
     if (form === hyenaFolk && part !== "foot") ink(out, 0x8d7350, .5 * (part === "forearm" ? 1 - step(-p.y, .5 * b.fore, .8 * b.fore) : 1));
     if (form === hyenaFolk && part !== "foot") ink(out, 0x170d08, .90 * spotted(p, part === "arm" || part === "thigh" ? 1 : .7));
     if (croc) { const g = 44, cell = max(abs(cos(PI * g * p.x)), abs(cos(PI * g * p.y)), abs(cos(PI * g * p.z)) * .8); ink(out, 0x2f3a30, .32 * step(cell, .84, 1)); ink(out, 0xb0ad88, .35 * step(-p.x * side, .01, .05)); }
-    if (part === "forearm") humanHand(out, form, p, -p.y - b.fore);
+    if (part === "forearm") skinOfHand(out, p, -p.y - b.fore, form === wolfFolk || form === crocForm);
   };
   const splats = skinClay(clay, { from, to, grain, paint: tint }), claws = skinClay(nails, { from, to, grain: ram && part === "foot" ? .009 : .0036, rough: .3, shade: .4, paint: (p, _n, _s, out) => { out.set(shadeOf(nail)); ink(out, 0x8c7858, .30 * step(cloudy(p.x * 60, p.y * 20, p.z * 60), .5, .8)); } });
   if (tips.length) growTeeth(claws, tips, "claw");

@@ -1,11 +1,12 @@
 import * as T from "three";
 import { bestiary, bullForm, jackalForm, ramFolk, wolfFolk } from "./bestiary";
 import { dayNight } from "./dayNight";
+import { jackalGesture } from "./jackalMotion";
 import { cyclopsTempo } from "./rules/cyclops";
 import type { Entity } from "./rules/ecs";
 import { attacksWith, isState } from "./rules/chimera";
 import { hasHead } from "./rules/chimeraPose";
-import { Attacking, chimera, Cyclops, cyclops, Enemy, Lion, Mind, Ram, Reeling, Temper } from "./rules/schema";
+import { Attacking, Bow, chimera, Cyclops, cyclops, Enemy, Lion, Mind, Ram, Reeling, Temper } from "./rules/schema";
 import { actOf, actShare } from "./rules/temper";
 
 // Golden eyes give off a little light of their own, as an animal's do when they
@@ -54,6 +55,8 @@ export function beastHeat(e: Entity) {
   if (act === "bellow" || act === "glare" || act === "howl") return lerp(calm, flare, .6 * Math.sin(Math.PI * t));
   return calm;
 }
+// How far its bow is drawn, if that is what it is doing.
+export const drawOf = (e: Entity) => Bow.has(e) && Attacking.has(e) ? jackalGesture("bow", Attacking.cycle[e]).tension : 0;
 export function giantHeat() {
   if (!Cyclops.left[cyclops] || Cyclops.blind[cyclops]) return 0;
   const state = Cyclops.state.of(cyclops), age = Cyclops.age[cyclops];
