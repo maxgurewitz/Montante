@@ -95,3 +95,31 @@ test("a weaker boss hits more softly and attacks less often", () => {
     assert.ok(weak.length < full.length, `${weak.length} blows, against ${full.length}`);
   }
 });
+
+test("a run carries its weather along, and a boss clears the sky", async () => {
+  const { forecast } = await r.load("/src/forecast.ts"), { Wave, Run, arena } = r;
+  let seed = 1;
+  while (!forecast(seed, 4)) seed++;
+  const due = forecast(seed, 4), resume = wave => {
+    new r.Game().enter();
+    r.setInputs([r.idle()]);
+    r.layRun({ players: 1, seed });
+    r.resume({ version: 1, seed, wave, stage: "fight", health: 100, kills: 0, played: 5000, owned: [], defeated: [] });
+  };
+  resume(4);
+  assert.equal(Wave.weather.of(arena), due.kind);
+  assert.equal(Wave.weatherFrom[arena], Run.played[arena] + Math.round(due.after * 60));
+  r.nextWave();
+  assert.equal(Wave.number[arena], 5);
+  assert.equal(Wave.weather.of(arena), undefined);
+  // What began late may go on into the next pack.
+  seed = 1;
+  while (!forecast(seed, 2)) seed++;
+  resume(2);
+  const { kind } = forecast(seed, 2), from = Wave.weatherFrom[arena];
+  r.nextWave();
+  assert.equal(Wave.weather.of(arena), kind);
+  assert.equal(Wave.weatherFrom[arena], from);
+  r.layRun({ players: 1, seed });
+  assert.equal(Wave.weather.of(arena), undefined, "a new run has a clear sky");
+});

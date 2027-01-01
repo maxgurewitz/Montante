@@ -240,6 +240,12 @@ export class Veil {
     flows.reverse();
     u.airMap.value = flows[0].texture;
   }
+  // Draw all of it once while the game loads.
+  rehearse(renderer: T.WebGLRenderer) {
+    for (const flow of this.flows) { this.air.material.uniforms.was.value = this.empty; (this.air as { target: T.WebGLRenderTarget }).target = flow; this.air.paint(renderer); }
+    this.uniforms.sceneDepth.value = this.empty;
+    this.painter.paint(renderer);
+  }
   render(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, depth: T.DepthTexture, size: T.Vector2) {
     this.out.veilMap.value = this.view.texture;
     if (!this.on) return;

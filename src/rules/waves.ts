@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import { nextBoss } from "../bestiary";
 import type { Checkpoint } from "../checkpoint";
+import { forecast } from "../forecast";
 import { entranceSeconds } from "../fordTiming";
 import { aliveAtOnce, bossStrength, isBossWave, packSize, waveHealTarget } from "../waves";
 import { centipedeEntryDistance, centipedeFallen, centipedeLives, dismissCentipede, elderVictoryDelay, raiseCentipede } from "./centipede";
@@ -18,7 +19,7 @@ import { giveLuck } from "./luck";
 import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterAt, flying, grizzly, GrizzlyDying, Health,
   living, OwedGift, Position, Refill, Run, SpawnBag, Study, Wave } from "./schema";
 import { welcomeBack } from "./presence";
-import { now } from "./time";
+import { now, ticksPerSecond } from "./time";
 import { destroy, type Entity } from "./ecs";
 import { chimeraSize } from "../chimeraRig";
 
@@ -50,6 +51,15 @@ export function runLost() {
 
 const save = (stage: Checkpoint["stage"]) => { if (fixture().campaign && living.standing.count) fx.checkpoint(stage); };
 
+// ---- The sky over it
+function bringWeather() {
+  const wave = Wave.number[arena], next = fixture().campaign ? forecast(Run.seed[arena], wave) : undefined;
+  if (next) {
+    Wave.weather.set(arena, next.kind);
+    Wave.weatherFrom[arena] = Run.played[arena] + Math.round(next.after * ticksPerSecond);
+  } else if (isBossWave(wave)) Wave.weather.set(arena, undefined);
+}
+
 // ---- A wave comes
 const pickedBossWave = 5;
 // Clear the field and begin this fight, in full health. Without a foe it is a mix.
@@ -69,6 +79,7 @@ export function nextWave(staged = false, lead = 0) {
   dismissGrizzly();
   Wave.number[arena]++;
   giveLuck(arena, Run.seed[arena], Wave.number[arena]);
+  bringWeather();
   // The same small encounter again, at the same hour.
   if (scene.repeats) Wave.number[arena] = scene.wave;
   const picked = pickedBoss();
