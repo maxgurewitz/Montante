@@ -1,5 +1,5 @@
 import { treeWind } from "../crown";
-import { dramaAt, onMeadow, thunderBetween } from "../vista/drama";
+import { dramaAt, onMeadow, thunderBetween, windAt } from "../vista/drama";
 import * as T from "three";
 import { AirWake } from "../airWake";
 import { Atmosphere } from "../atmosphere";
@@ -76,6 +76,8 @@ export class Stage {
   // The far land, in the fixture that looks out over it.
   private vista?: import("../vista/vista").Vista;
   get overlooks() { return !!this.vista; }
+  // How steeply the near land falls away there, against the usual.
+  bend = 1;
   get farLand() { return this.vista; }
   readonly snow: Snow;
   readonly season = new SeasonTurn();
@@ -289,7 +291,7 @@ export class Stage {
   beyond(at: T.Vector3, lifted: number, on: boolean) {
     const { vista } = this, { brow } = dayNight.uniform.value;
     if (!vista) return;
-    brow.set(at.x, at.z, on ? .02 : 0, lifted);
+    brow.set(at.x, at.z, on ? .02 * this.bend : 0, lifted);
     // The same storm goes over the meadow, and its gusts come here a little later.
     treeWind.gale = on;
     if (on) vista.follow(this.clock);
@@ -298,7 +300,9 @@ export class Stage {
       this.weather.guide = on ? sky => {
         const now = this.clock + vista.ahead, thunder = thunderBetween(told, now);
         told = now;
-        onMeadow(dramaAt(now - 1.6), sky);
+        const late = dramaAt(now - 1.6);
+        late.wind = windAt(late.wind, vista.pace);
+        onMeadow(late, sky);
         return { flash: .8 * vista.drama.flash, thunder };
       } : undefined;
       if (!on) this.weather.clear();

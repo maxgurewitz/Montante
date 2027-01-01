@@ -1,9 +1,9 @@
 import * as T from "three";
 import { dayNight, daylightShader, skyShader } from "../dayNight";
-import { year } from "../season";
+import { winter, year } from "../season";
 import coastURL from "./coast.webp?url";
 import skylineURL from "./skyline.webp?url";
-import { dramaAt, type Drama } from "./drama";
+import { dramaAt, paceOf, windAt, type Drama } from "./drama";
 import cloudAURL from "./cloudA.avif?url";
 import cloudBURL from "./cloudB.avif?url";
 import shapeURL from "./shape.avif?url";
@@ -243,7 +243,7 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   // How far it is decides how soft it is. At the skyline that is known from below.
   float soft=softness(1000.*pow(50.,max(around(when,uv,1.).b,textureLod(when,uv-vec2(0.,.010),0.).b)));
   uv+=(textureLod(ripple,uv*vec2(150.,15.),0.).rg-.5)*soft*vec2(1.5,1.1)/vec2(6144.,640.);
-  float side=atan(ray.x,-ray.z), gust=act.x*smoothstep(.42,.72,textureLod(ripple,vec2(side*2.6-beam.w*.011*(.88*cos(side)-.47*sin(side)),ray.y*4.+beam.w*.002),0.).g);
+  float side=atan(ray.x,-ray.z), gust=act.x*smoothstep(.42,.72,textureLod(ripple,vec2(side*2.6-beam.w*.008*(.88*cos(side)-.47*sin(side)),ray.y*4.+beam.w*.002),0.).g);
   uv.x+=sin(seconds*3.1+side*1400.+ray.y*900.)*gust*.55/6144.;
   vec3 a=softly(tone,uv,soft), b=softly(shape,uv,soft), c=softly(when,uv,min(soft,1.5));
   share=smoothstep(.05,.95,b.b);
@@ -497,7 +497,7 @@ vec3 heavens(vec3 ray,float az){
   float gale=storm(az);
   color=mix(color,gloom()*1.7,.78*gale*smoothstep(-.01,.10,rise));
   if(ray.y>.035){
-    vec2 q=ray.xz/(ray.y+.26)+beam.w*vec2(.0210,-.0110), sunward=normalize(key.xz+1e-4)*.20;
+    vec2 q=ray.xz/(ray.y+.26)+beam.w*vec2(.0330,-.0175), sunward=normalize(key.xz+1e-4)*.20;
     float more=.12*smoothstep(.16,.52,ray.y)-.05+.20*gale+.17*act.y;
     float d=heap(q)+more, before=heap(q+sunward)+more;
     float deck=smoothstep(.47,.60,d)*smoothstep(mix(.10,.04,gale),mix(.27,.13,gale),ray.y), thick=smoothstep(.50,.72,d);
@@ -514,7 +514,7 @@ vec3 heavens(vec3 ray,float az){
   }
   float up=(rise-cloudSpan.x)/(cloudSpan.y-cloudSpan.x);
   if(up>0. && up<1.){
-    vec2 uv=vec2(az/tau+.5-beam.w*.00042,up);
+    vec2 uv=vec2(az/tau+.5-beam.w*.00085,up);
     // They swell and turn very slowly.
     vec2 boil=textureLod(ripple,uv*vec2(34.,4.2)+(seconds*.5+beam.w)*vec2(.0060,-.0100),0.).rg-.5;
     uv+=boil*vec2(.0017,.0160)*smoothstep(0.,.10,up);
@@ -563,7 +563,7 @@ float banners(float az,float rise){
   float wind=act.x;
   if(rise<.05 || rise>.52)return 0.;
   float lat=downwind.x*cos(az)+downwind.y*sin(az); lat=(lat<0. ? -1. : 1.)*max(.40,abs(lat));
-  float reach=mix(.080,.23,wind), run=beam.w*.030*lat, sum=0.;
+  float reach=mix(.080,.23,wind), run=beam.w*.022*lat, sum=0.;
   // It rolls as it goes, in large waves and small ones.
   float roll=.030*(textureLod(ripple,vec2(az*1.5-run*.6,rise*1.2+beam.w*.003),1.).g-.5)+.011*(textureLod(ripple,vec2(az*5.-run*2.2,rise*4.),1.).r-.5);
   float powder=textureLod(ripple,vec2(az*31.-run*9.,rise*47.),0.).b;
@@ -621,7 +621,24 @@ void main(){
   vec3 color;
   // The land covers what is behind it, and the sea ends in a line of haze.
   float sea=1.-smoothstep(horizon-soft,horizon+soft,ray.y);
-  vec3 land=uv.y<.99 ? landAt(uv,ray,share) : vec3(0.);
+  // The picture was made from the brow of the hill, and the slope right below it is
+  // only a smear. While the camera comes up it looks down there for a moment. So
+  // the woods of the western slope go on there, and sink into mist.
+  float below=-.146-rise, more=0.;
+  vec3 land=uv.y<.99 && below<.030 ? landAt(uv,ray,share) : vec3(0.);
+  if(below>0.){
+    // Back and forth over one piece of forest, and larger the nearer it is.
+    float big=1.+2.5*below;
+    vec2 q=vec2(az/big/.62,below/big/.062), fold=abs(fract(q*.5)*2.-1.);
+    vec2 from=vec2((mix(-1.95,-1.33,fold.x))/tau+.5,(mix(-.098,-.036,fold.y)-landSpan.x)/(landSpan.y-landSpan.x));
+    float turned=az+1.1*textureLod(ripple,vec2(az*.9,rise*3.),2.).r;
+    vec3 wood=landAt(from,vec3(sin(turned),-.13,-cos(turned)),more);
+    land=mix(land,wood,smoothstep(0.,.030,below));
+    share=max(share,smoothstep(0.,.012,below));
+    float wisps=textureLod(ripple,vec2(az*1.7+beam.w*.004,rise*5.),1.).g;
+    vec3 vale=(daylight.ambient*.16+daylight.horizon*.24+daylight.direct*.05)*mix(.72,1.3,textureLod(ripple,vec2(az*1.1+beam.w*.006,rise*3.2),1.).r);
+    land=mix(land,vale,clamp(smoothstep(.0,.19,below+.14*(wisps-.5))*.94,0.,1.));
+  }
   if(share>.995)color=land;
   else{
     vec3 behind=vec3(0.);
@@ -673,6 +690,7 @@ export class Vista {
   // When the picture that is being painted was begun.
   private begun = NaN;
   private lit = false;
+  private readonly looked = new T.Quaternion();
   private fresh = false;
   private readonly size = new T.Vector2();
   private readonly eye = new T.PerspectiveCamera();
@@ -709,7 +727,18 @@ export class Vista {
     return new Vista(await Promise.all([load(toneURL, true), load(shapeURL), load(whenURL), load(cloudAURL), load(cloudBURL), load(coastURL), load(skylineURL)]));
   }
   // The storm goes on by the clock alone.
-  follow(seconds: number) { return this.drama = dramaAt(seconds + this.ahead, this.calm.matches); }
+  // But how fast the air goes by also depends on the hour and the season, and on
+  // `haste`, which the test page sets. So its way is added up, and never jumps.
+  haste = 1;
+  pace = 1;
+  private blown = 0;
+  follow(seconds: number) {
+    const was = this.drama.carried, now = dramaAt(seconds + this.ahead, this.calm.matches), way = now.carried - was;
+    this.pace = this.haste * paceOf(dayNight.hour, year.look.value.x, year.look.value.y, winter.cover.value);
+    if (way > 0 && way < 20) this.blown += way * this.pace;
+    now.wind = windAt(now.wind, this.pace);
+    return this.drama = now;
+  }
   // All of it once, before anybody looks, so that nothing has to be built or sent
   // to the graphics card then.
   async ready(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
@@ -727,6 +756,10 @@ export class Vista {
   rest() { this.fresh = false; this.done = halves; }
   paint(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, lifted = 1) {
     const { size, eye, pane } = this, moment = this.uniforms.seconds.value + this.ahead;
+    // While the camera turns, all of a smaller picture is painted each time. It costs
+    // the same, and nothing at the edges comes too late.
+    const moving = lifted < .99 || this.looked.angleTo(camera.quaternion) > .012;
+    this.looked.copy(camera.quaternion);
     const lit = this.drama.flash > .01 || this.lit;
     this.lit = this.drama.flash > .01;
     // After a jump nothing of the old picture is of use, and a flash waits for none.
@@ -734,7 +767,7 @@ export class Vista {
     if (this.done >= halves) {
       const { next } = this;
       renderer.getDrawingBufferSize(size);
-      const wide = Math.ceil(size.x * most), high = Math.ceil(size.y * most), share = (lifted < .97 ? .72 : 1) * this.detail / most;
+      const wide = Math.ceil(size.x * most), high = Math.ceil(size.y * most), share = (moving ? .72 : 1) * this.detail / most;
       if (next.target.width !== wide || next.target.height !== high) next.target.setSize(wide, high);
       next.part.set(Math.round(wide * share) / wide, Math.round(high * share) / high);
       camera.updateMatrixWorld();
@@ -757,7 +790,7 @@ export class Vista {
       renderer.setRenderTarget(target);
       renderer.render(this.easel, eye);
       // Lightning would leave a seam between two halves.
-    } while ((!this.fresh || lit) && this.done < halves);
+    } while ((!this.fresh || lit || moving) && this.done < halves);
     renderer.setRenderTarget(was);
     renderer.autoClear = clears;
     if (this.done < halves) return;
@@ -785,7 +818,7 @@ export class Vista {
     clock.value = seconds % 7200;
     act.value.set(drama.wind, drama.cover, drama.rain, drama.swell);
     storming.value.set(drama.front, drama.strength, drama.steam, drama.bow * (1 - light.twilight * .3));
-    beam.value.set(drama.beamAt, drama.beamUp, drama.beam, drama.carried % 20000);
+    beam.value.set(drama.beamAt, drama.beamUp, drama.beam, this.blown % 20000);
     bolt.value.set(drama.bolt.az, drama.bolt.light, drama.bolt.seed);
     slide.value.set(drama.slide.az, drama.slide.rise, drama.slide.part, drama.slide.drift);
     slideFall.value = drama.slide.fall;

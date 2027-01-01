@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { openRules } from "./rules.support.mjs";
 
 const r = await openRules();
-const { acts, carriedAt, dramaAt, onMeadow, thunderBetween, wholeDrama } = await r.load("/src/vista/drama.ts");
+const { acts, carriedAt, dramaAt, onMeadow, paceOf, thunderBetween, wholeDrama } = await r.load("/src/vista/drama.ts");
 const { clear } = await r.load("/src/weather/course.ts");
 after(() => r.close());
 
@@ -38,4 +38,13 @@ test("the meadow gets the storm in the words of the game's weather", () => {
   for (let at = 0; at < wholeDrama; at += .5) for (const [name, value] of Object.entries(onMeadow(dramaAt(at), clear()))) assert.ok(value <= 1 && value >= (name === "gale" ? -1 : 0), `${name} ${value} at ${at}`);
   assert.equal(onMeadow(dramaAt(20), clear()).rain, 0);
   assert.ok(onMeadow(dramaAt(140), clear()).rain > .6);
+});
+
+test("the air rests at night, and autumn is the wildest season", () => {
+  const summer = [3, 7, 12, 15.5, 20.5].map(hour => paceOf(hour, 0, 0, 0));
+  assert.equal(summer[2], 1);
+  assert.ok(summer[0] < summer[1] && summer[1] < summer[2] && summer[3] > summer[2] && summer[4] < summer[2]);
+  assert.ok(Math.abs(paceOf(0, 0, 0, 0) - paceOf(23.999, 0, 0, 0)) < 1e-3);
+  const noon = [[0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0]].map(season => paceOf(12, ...season));
+  assert.deepEqual(noon, [...noon].sort((a, b) => a - b));
 });

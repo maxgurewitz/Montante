@@ -70,9 +70,15 @@ export class StudyTools {
   private readonly sun = input("horns-hour");
   // The far land: only the view, or packs with the view between them.
   private waves = false;
+  // What the button asked of the camera, and what it would do by itself.
+  private asked?: boolean;
+  private usual?: boolean;
   private swung = false;
   private readonly vistaTime = input("vista-time");
   private readonly vistaQuiet = input("vista-quiet");
+  private readonly vistaPace = input("vista-pace");
+  private readonly vistaBend = input("vista-bend");
+  private readonly vistaHaste = input("vista-haste");
   private readonly vistaAct = el("vista-act") as HTMLSelectElement;
   private readonly rate = new Speed();
   // How far from its usual hour a fixture plays.
@@ -111,8 +117,9 @@ export class StudyTools {
         Wave.queued[arena] = Wave.size[arena] = Wave.intermission[arena] = 0;
       });
     };
-    on(button("vista-look"), () => look(false));
-    on(button("vista-waves"), () => look(true));
+    on(button("vista-move"), () => { this.asked = !this.overlooks(); });
+    for (const slider of [this.vistaPace, this.vistaBend, this.vistaHaste]) slider.oninput = () => this.showVista();
+    input("vista-waves").onchange = () => { const box = input("vista-waves"); box.blur(); look(box.checked); };
     this.vistaTime.oninput = () => this.applyVistaTime();
     for (const { name, label } of acts) this.vistaAct.add(new Option(label, name));
     this.vistaAct.onchange = () => {
@@ -121,7 +128,9 @@ export class StudyTools {
       this.vistaAct.blur();
     };
     this.vistaQuiet.oninput = () => { this.showVista(); this.tell(); };
-    for (const slider of [this.vistaTime, this.vistaQuiet]) slider.onpointerup = () => slider.blur();
+    for (const slider of [this.vistaTime, this.vistaQuiet, this.vistaPace, this.vistaBend, this.vistaHaste]) slider.onpointerup = () => slider.blur();
+    // On a phone they would cover the view.
+    if (innerWidth < 900) el("vista-tools").querySelector("details")!.open = false;
     el("vista-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
     // The change runs out from the fighter. The slider holds it at any moment,
     // and the button lets it run on.
@@ -387,8 +396,6 @@ export class StudyTools {
   private bind() {
     if (devFixtures && (this.scene.book || query.get("look") === "book")) void import("./book/book").then(({ wearBook }) => wearBook());
   }
-  // Whether the view may lift: whenever it is quiet, and for a while yet. It is
-  // down again before anybody comes, and as soon as somebody draws the sword.
   // Once for each picture, while the game goes on.
   clocked(lifted: number) {
     const { farLand } = this.stage;
@@ -396,23 +403,40 @@ export class StudyTools {
     const ms = this.rate.frame(lifted);
     if (ms && lifted === 1) farLand.timed(ms);
     if (!this.rate.due) return;
-    const { act, seconds } = farLand.drama;
+    const { act, seconds } = farLand.drama, haste = this.vistaHaste.valueAsNumber;
+    farLand.haste = haste;
+    // What the slider asks, and what becomes of it at this hour and season.
+    el("vista-wind").textContent = `${haste.toFixed(1)} (now ${farLand.pace.toFixed(1)})`;
     if (document.activeElement !== this.vistaAct) this.vistaAct.value = act;
     el("vista-now").textContent = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
     el("vista-speed").textContent = `${this.rate.told} · far land at ${Math.round(100 * farLand.detail)}%`;
   }
+  // Whether the camera is up. The button says so, until something else happens that
+  // would move it.
   overlooks() {
     if (!this.scene.vista || !this.stage.overlooks) return false;
+    const usual = this.quietEnough();
+    if (usual !== this.usual) { this.usual = usual; this.asked = undefined; }
+    const up = this.asked ?? usual, words = `${up ? "Lower" : "Raise"} the camera`, move = button("vista-move");
+    if (move.textContent !== words) move.textContent = words;
+    return up;
+  }
+  // Whether the view may lift: whenever it is quiet, and for a while yet. It is
+  // down again before anybody comes, and as soon as somebody draws the sword.
+  private quietEnough() {
     if (!this.waves) return true;
     const quiet = Wave.intermission[arena], { me } = this.show;
     if (!quiet) this.swung = false;
     else if (me !== undefined && swingOf(me) >= 0 && quiet > .6) this.swung = true;
-    return !this.swung && quiet > .6 && quiet < Study.quiet[arena] - 3.1;
+    return !this.swung && quiet > .6 && quiet < Study.quiet[arena] - 1.2 - this.cameraman.descent;
   }
   private showVista() {
     const { waves, vistaTime, vistaQuiet } = this, asks = new URL(location.href);
-    button("vista-look").setAttribute("aria-pressed", String(!waves));
-    button("vista-waves").setAttribute("aria-pressed", String(waves));
+    input("vista-waves").checked = waves;
+    this.cameraman.climb = this.vistaPace.valueAsNumber;
+    this.stage.bend = this.vistaBend.valueAsNumber;
+    el("vista-curve").textContent = this.vistaBend.valueAsNumber.toFixed(1);
+    el("vista-takes").textContent = `${this.vistaPace.valueAsNumber.toFixed(1)} s`;
     vistaTime.closest("label")!.hidden = waves;
     vistaQuiet.closest("label")!.hidden = !waves;
     el("vista-hour").textContent = clockTime(vistaTime.valueAsNumber);

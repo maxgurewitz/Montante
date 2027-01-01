@@ -19,8 +19,9 @@ import type { Stage } from "./stage";
 
 const { clamp, damp, degToRad, lerp, smoothstep } = T.MathUtils;
 export const gameplayFrame = { height: 12.5, back: 8.4, aim: .5, lead: 1.1 };
-// From here one looks out over the land. It takes so many seconds up and down.
-const outlookFrame = { height: 4.3, back: 9.6, pitch: 1.4, up: 2.4, down: 1.9 };
+// From here one looks out over the land. The way down takes a
+// little less time than the way up.
+const outlookFrame = { height: 4.3, back: 9.6, pitch: 1.4, down: .8 };
 const closeFrame = { height: 2.5, back: 3.4, aim: 1.55, lead: 3 };
 const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead);
 // Past the farthest useful view the camera returns to its own fighter, and an
@@ -59,6 +60,9 @@ export class Cameraman implements Eyes {
   private returning = 0;
   // The view may lift from the fight to the far land, while this is set.
   outlook = false;
+  // The seconds that it takes to get up there.
+  climb = 2.4;
+  get descent() { return outlookFrame.down * this.climb; }
   // How far it has come up, from 0 to 1, and how fast it moves.
   private raised = 0;
   private raising = 0;
@@ -167,7 +171,7 @@ export class Cameraman implements Eyes {
   private raise(dt: number) {
     const { outlook, stage: { camera, target }, usual, yaw, turned, tilt } = this;
     if (!outlook && !this.raised) return;
-    this.raising = damp(this.raising, outlook ? 1 / outlookFrame.up : -1 / outlookFrame.down, 7, dt);
+    this.raising = damp(this.raising, outlook ? 1 / this.climb : -1 / this.descent, 7, dt);
     this.raised = clamp(this.raised + this.raising * dt, 0, 1);
     if (this.raised === (outlook ? 1 : 0)) this.raising = 0;
     if (!this.raised) return;

@@ -655,6 +655,9 @@ small {
 :is(#combat-footer, #fairy-speech) { transition:opacity .6s; }
 #vista-tools { gap:.3rem .8rem; padding:.3rem .7rem; }
 #vista-tools button { min-width:6.5rem; font-variant:small-caps; text-transform:none; }
+#vista-tools details[open] { flex-basis:100%; }
+#vista-tools details[open]::details-content { display:flex; flex-wrap:wrap; justify-content:center; gap:.3rem .8rem; }
+#vista-tools summary { min-height:34px; line-height:34px; cursor:pointer; text-align:center; }
 #vista-tools button[aria-pressed=true] { background:#8a5f2f; border-color:#ffdea2; }
 #vista-tools input[type=range] { width:8rem; }
 #season-music { flex:1 1 100%; display:flex; flex-wrap:wrap; justify-content:center; gap:.3rem 1rem; padding:.3rem 0; }
