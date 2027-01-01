@@ -54,7 +54,7 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 Two browsers play through a small room server, which lives in a private repository. [docs/online-design.md](docs/online-design.md) explains how it all fits together. A build that knows no server offers only the AI companion. Playing alone never calls the server.
 
-**Co-op** on the title leads to the clearing. A run of your own stays behind the title meanwhile. The clearing is the waiting room, and it asks one question at a time (`src/ux`, `src/coopView.ts`). **Invite a friend** makes a link, which leads your friend straight there, and a five-letter code for someone who can't open links. **Find a partner** pairs you with whoever else is looking.
+**Co-op** on the title leads to the clearing. A run of your own stays behind the title meanwhile. The clearing is the waiting room, and it asks one question at a time (`src/ux`, `src/coopView.ts`). **Invite a friend** makes a link, which leads your friend straight there. The same link stands beside it as a QR code (`src/scanCode.ts`), for the phone of somebody next to you, and there is a five-letter code for someone who can't open links. **Find a partner** pairs you with whoever else is looking.
 
 The server knows your browser again, so a link to a room leads you back to your own place, also after a reload. Invites don't run out: a link to a room that the server has forgotten opens it again. Two tabs of one browser are one player, so to try both sides alone, use another browser or a private window.
 
