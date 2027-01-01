@@ -154,7 +154,7 @@ The rest of the loading screen builds the shaders and draws everything once. `sr
 
 ### Publishing
 
-Every push to `main` is tested, built and published by [one workflow](.github/workflows/pages.yml). The game lies at Cloudflare as plain files, at `montante.maxgurewitz.com`, and [wrangler.jsonc](wrangler.jsonc) is all there is to set there. The workflow needs two secrets in the repository's settings: `CLOUDFLARE_API_TOKEN`, made from Cloudflare's template “Edit Cloudflare Workers”, and `CLOUDFLARE_ACCOUNT_ID`. Without them it publishes the game to GitHub Pages instead.
+Every push to `main` is built and published by [one workflow](.github/workflows/pages.yml), while [another](.github/workflows/test.yml) runs the tests. Publishing does not wait for them: [CLAUDE.md](CLAUDE.md) says what to run before a push and what to do if they fail. The game lies at Cloudflare as plain files, at `montante.maxgurewitz.com`, and [wrangler.jsonc](wrangler.jsonc) is all there is to set there. The workflow needs two secrets in the repository's settings: `CLOUDFLARE_API_TOKEN`, made from Cloudflare's template “Edit Cloudflare Workers”, and `CLOUDFLARE_ACCOUNT_ID`. Without them it publishes the game to GitHub Pages instead.
 
 The game used to live at GitHub Pages. A browser keeps runs and settings for one address alone, so the old pages send visitors on with theirs in the link, and the game puts them away when it starts (`src/moving.ts`). That happens once. Whatever somebody has already played at the new address stays.
 
