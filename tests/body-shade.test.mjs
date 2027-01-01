@@ -4,12 +4,11 @@ import { Vector3 } from "three";
 import { createServer } from "vite";
 import { bakeFigure } from "../tools/shade_bake.mjs";
 
-let server, shade, Figure, RidingOutfit;
+let server, shade, Figure;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   shade = await server.ssrLoadModule("/src/bodyShade.ts");
   ({ Figure } = await server.ssrLoadModule("/src/figures.ts"));
-  ({ RidingOutfit } = await server.ssrLoadModule("/src/ridingOutfit.ts"));
 });
 after(() => server?.close());
 
@@ -23,7 +22,6 @@ test("a direction comes back from two small numbers as it was", () => {
 
 test("every shaded part of a dressed fighter and of a Minotaur has a name of its own", () => {
   const hero = new Figure(false, 0);
-  hero.outfit = new RidingOutfit(hero);
   for (const fig of [hero, new Figure(true, 0)]) {
     const parts = [...shade.shadedParts(fig)], keys = parts.map(({ key }) => key);
     assert.ok(parts.length > 12);

@@ -14,7 +14,6 @@ import { HoundModel } from "./houndModel";
 import { treeSeeds } from "./lightingBake";
 import { LiftKeeper, moccasin } from "./rewardModels";
 import { RidingCape } from "./ridingCape";
-import { RidingOutfit } from "./ridingOutfit";
 import { buildRigs } from "./rules/rigs";
 import { growTree } from "./trees";
 import { beltHook, wheellockModel } from "./wheellockModel";
@@ -25,9 +24,7 @@ export function buildModels(record: (name: string, model: unknown) => void) {
   recordModels(record);
   try {
     for (const crest of ["sun", "moon"] as const) {
-      const hero = new Figure(false, 0);
-      hero.outfit = new RidingOutfit(hero);
-      new RidingCape(hero).embroider(crest);
+      new RidingCape(new Figure(false, 0)).embroider(crest);
     }
     for (const form of cast) new Figure(true, form);
     new Cyclops(new CorpseStore(new Scene()).skeletons); new Chimera(); new Centipede(); new Grizzly(); new HoundModel();

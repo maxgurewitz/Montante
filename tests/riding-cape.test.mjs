@@ -3,13 +3,12 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Vector2, Vector3 } from "three";
 
-let server, Figure, RidingCape, RidingOutfit, capeLine, breastAt, dressCape;
+let server, Figure, RidingCape, capeLine, breastAt, dressCape;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   const load = path => server.ssrLoadModule(path);
   ({ Figure } = await load("/src/figures.ts"));
   ({ RidingCape } = await load("/src/ridingCape.ts"));
-  ({ RidingOutfit } = await load("/src/ridingOutfit.ts"));
   ({ capeLine } = await load("/src/capeCut.ts"));
   ({ dressCape } = await load("/src/livery.ts"));
   ({ breastAt } = await load("/src/cuirassierCut.ts"));
@@ -18,7 +17,6 @@ after(() => server?.close());
 
 const dressed = () => {
   const figure = new Figure(false, 0);
-  figure.outfit = new RidingOutfit(figure);
   const cape = new RidingCape(figure);
   figure.wearCape(cape);
   return { figure, cape, node: figure.root.getObjectByName("cape") };

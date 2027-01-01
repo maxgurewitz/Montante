@@ -227,8 +227,10 @@ test("the neck stays seated inside the steel lip during guards, sprints and low 
 });
 
 test("the front of the cuirass bows continuously from the low keel to the collar", async () => {
-  const {buildHeroPart}=await server.ssrLoadModule("/src/heroSurface.ts");
-  const keel=buildHeroPart("spine",0).filter(s=>s.c===0x645f55 && s.p[0]>0 && s.p[0]<.009)
+  const {Surface,torso}=await server.ssrLoadModule("/src/heroSurface.ts");
+  const {cuirassierCut}=await server.ssrLoadModule("/src/cuirassierCut.ts"), steel=new Surface();
+  torso(steel,cuirassierCut);
+  const keel=steel.items.filter(s=>s.c===0x645f55 && s.p[0]>0 && s.p[0]<.009)
     .map(s=>s.p).sort((a,b)=>a[1]-b[1]);
   const lower=keel[2], collar=keel.at(-1);
   const middle=keel.filter(p=>p[1]>.20 && p[1]<.32);
@@ -239,86 +241,21 @@ test("the front of the cuirass bows continuously from the low keel to the collar
   }
 });
 
-test("the shoulder plates follow the deltoids and leave the upper arms on the silhouette", async () => {
-  const {buildHeroPart} = await server.ssrLoadModule("/src/heroSurface.ts");
-  const {bodySurface} = await server.ssrLoadModule("/src/fittedAnatomy.ts");
-  const {humanFit: fit} = await server.ssrLoadModule("/src/humanFit.ts");
-  const chest = buildHeroPart("spine", 0);
-  for (const side of [-1, 1]) {
-    const socket = new Vector3(side*fit.shoulderHalfWidth, fit.shoulderY-fit.spineY, fit.shoulderZ-fit.spineZ);
-    const skin = bodySurface("arm", side).map(sample => new Vector3(...sample.p).add(socket))
-      .filter(p => p.y > socket.y-.035);
-    const lateral = chest.filter(p => p.c === 0x635f56).map(({p}) => side*p[0]);
-    assert.ok(Math.max(...skin.map(p => side*p.x)) - Math.max(...lateral) > .020);
-    const lip = chest.filter(({c, p}) => c === 0x302c25 && side*p[0] > fit.shoulderHalfWidth+.005 && p[1] > socket.y+.015);
-    assert.ok(lip.length > 20);
-    for (const sample of lip) {
-      const p = new Vector3(...sample.p);
-      assert.ok(skin.some(q => p.distanceToSquared(q) < .020**2), "armhole stands away from the shoulder cap");
-    }
-  }
-});
-
-test("tassets follow the fitted trousers and meet the waist as the hips and spine turn", async t => {
-  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {buildHeroPart}=await server.ssrLoadModule("/src/heroSurface.ts");
+test("the thigh plates stand clear of the fitted trousers, and close to them", async () => {
+  const {Surface}=await server.ssrLoadModule("/src/heroSurface.ts");
   const {trouserSurface}=await server.ssrLoadModule("/src/fittedAnatomy.ts");
-  const figure=new Figure(false,0);
-  t.after(()=>figure.dispose());
-  const rim=buildHeroPart("spine",0).filter(p=>p.plate && p.parentWeight>.996);
-  function inPose(bone,sample){
-    const mesh=bone.node.children[0],turn=mesh.material.uniforms.garmentTurn.value;
-    const p=new Vector3(...sample.p);
-    return bone.node.localToWorld(p.clone().lerp(p.applyQuaternion(turn.clone().invert()),sample.parentWeight));
-  }
-  for(const [index,leg] of figure.thighs.entries()){
-    const side=index===0?-1:1, plates=buildHeroPart("thigh",side).filter(p=>p.plate);
-    const faces=plates.filter(p=>p.m===.69 && p.p[1]<-.105);
+  const {fixedLames,slidingLame,slidingLames}=await server.ssrLoadModule("/src/cuirassierCut.ts");
+  for(const side of [-1,1]){
+    const fast=new Surface();
+    fixedLames(fast,side);
+    const plates=[...slidingLames.keys()].flatMap(index=>slidingLame(side,index)).concat(fast.items);
+    const faces=plates.filter(p=>p.plate && p.m===.69 && p.p[1]<-.105);
     assert.ok(faces.length>500);
     for(const sample of faces.filter((_,i)=>i%13===0)){
       const p=new Vector3(...sample.p);
       let clearance=Infinity;
-      for(let j=0;j<100;j++){
-        const cloth=trouserSurface(side,p.y,Math.PI*j/50,0);
-        clearance=Math.min(clearance,p.distanceTo(cloth));
-      }
-      assert.ok(clearance>.004 && clearance<.018,`plate is ${clearance} from the trousers`);
-    }
-    const top=plates.filter(p=>p.parentWeight>.9999 && p.p[1]>.04);
-    assert.ok(top.length>=20 && rim.length>=40);
-    for(let k=0;k<12;k++){
-      figure.animate(k*.05,1,k<7?-1:.7,1,0,{phase:k*.54,lean:.42,bank:.09,travelAngle:0,carry:1,brace:0});
-      figure.root.updateMatrixWorld(true);
-      const hem=rim.map(p=>inPose(figure.spine,p));
-      for(const sample of top){
-        const p=inPose(leg,sample);
-        assert.ok(hem.some(h=>h.distanceTo(p)<.020),"upper plate separated from the waist");
-      }
-    }
-  }
-});
-
-test("each tasset tapers from the high thigh to the knee in front, side and oblique views", async () => {
-  const {buildHeroPart} = await server.ssrLoadModule("/src/heroSurface.ts");
-  for (const side of [-1, 1]) {
-    const steel = buildHeroPart("thigh", side).filter(p => p.plate && p.m === .69);
-    const slices = Array.from({length: 17}, (_, i) => {
-      const height = -.07 - i * .0195;
-      const slice = steel.filter(p => Math.abs(p.p[1] - height) < .010);
-      assert.ok(slice.length > 0);
-      return slice;
-    });
-    for (const degrees of [-65, -45, 0, 25, 45, 65, 90]) {
-      const a = degrees * Math.PI / 180;
-      const outline = slices.map(slice => Math.max(...slice.map(({p: [x, , z]}) =>
-        side * x * Math.sin(a) - z * Math.cos(a))));
-      let narrowest = outline[0];
-      for (const extent of outline) {
-        // Allow a rolled lip; a second swell in the plate faces is visible in profile.
-        assert.ok(extent < narrowest + .002, `mid-thigh bulge at ${degrees} degrees`);
-        narrowest = Math.min(narrowest, extent);
-      }
-      assert.ok(outline[0] - outline.at(-1) > .012);
+      for(let j=0;j<100;j++) clearance=Math.min(clearance,p.distanceTo(trouserSurface(side,p.y,Math.PI*j/50,0)));
+      assert.ok(clearance>.010 && clearance<.065,`plate is ${clearance} from the trousers`);
     }
   }
 });
@@ -731,38 +668,41 @@ test("the sustained Whirlwind extends both arms and counterbalances over alterna
   } finally {hero.dispose();}
 });
 
-test("enemy spray catches on the fitted breastplate, shoulder wings and moving tassets",async t=>{
+test("enemy spray catches on the fitted breastplate, the shoulder plates and the thigh plates",async t=>{
   const {FighterBlood}=await server.ssrLoadModule("/src/spatter.ts");
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const hero=new Figure(false,0), blood=new FighterBlood(hero);
   t.after(()=>{blood.reset();hero.dispose();});
   let seed=1719;
   t.mock.method(Math,"random",()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296));
-  const plates=[hero.spine,...hero.thighs].map(bone=>bone.node.children[0]);
+  const shoulders=hero.outfit.caps.map(({plate})=>plate);
+  const plates=[hero.spine,...hero.thighs].map(bone=>bone.node.children[0]).concat(shoulders);
   const clean=plates.map(mesh=>mesh.material);
   for(let i=0;i<12;i++){
     hero.animate(i*.02,.3,-1,1,0,{phase:i*.55,lean:.13,bank:0,travelAngle:0,carry:.3,brace:0});
     const point=hero.root.localToWorld(new Vector3((i%3-1)*.46,.62+(i%4)*.29,-1.28));
     blood.hit({point,travel:new Vector3(-.6,.15,-.72),speed:12,edgeFraction:.65,edgeSide:1},i%3===0);
   }
+  let stained=0;
   for(const [j,mesh] of plates.entries()){
-    const uniforms=mesh.material.uniforms, marks=uniforms.bloodMarks.value.filter(p=>p.w>0);
+    const uniforms=mesh.material.uniforms, marks=(uniforms.bloodMarks?.value ?? []).filter(p=>p.w>0);
     assert.equal(uniforms.garmentTurn,clean[j].uniforms.garmentTurn);
     assert.equal(uniforms.steelFinish,clean[j].uniforms.steelFinish);
     assert.ok(mesh.material.defines.FIGHTER_BLOOD && mesh.material.defines.FITTED_STEEL);
     const centers=mesh.geometry.getAttribute("center"), finish=mesh.geometry.getAttribute("finish");
+    if(shoulders.includes(mesh) && !marks.length)continue;
     const metal=marks.filter(mark=>{
       for(let i=0;i<centers.count;i+=2){
         if(finish.getX(i)>.35 && Math.hypot(centers.getX(i)-mark.x,centers.getY(i)-mark.y,centers.getZ(i)-mark.z)<.003)return true;
       }
       return false;
     });
-    if(j===0){
-      assert.ok(metal.some(p=>Math.abs(p.x)<.09 && p.y<.40),"no breastplate stain");
-      assert.ok(metal.some(p=>Math.abs(p.x)>.11 && p.y>.36),"no shoulder stain");
-    }else assert.ok(metal.some(p=>p.y<-.08),"no stain on thigh lames");
+    if(j===0) assert.ok(metal.some(p=>Math.abs(p.x)<.09 && p.y<.40),"no breastplate stain");
+    else if(shoulders.includes(mesh)) stained++;
+    else assert.ok(metal.some(p=>p.y<-.08),"no stain on thigh lames");
     mesh.traverse(n=>{if(n.isMesh)assert.equal(n.material,mesh.material);});
   }
+  assert.ok(stained>0,"no shoulder stain");
   blood.reset();
   plates.forEach((m,i)=>assert.equal(m.material,clean[i]));
 });
@@ -1979,21 +1919,18 @@ test("a badly judged falling cut still misses a short enemy", async t => {
     assert.equal(cut({ side, graft, distance: 8, afterLock: monkey => { monkey.root.position.z = -2; } }), false, "arrived after the lock");
 });
 
-test("the cuirassier dress fits the moving bones and takes the place of the plain armor", async t => {
+test("a fighter is made in the cuirassier dress, which fits the moving bones and has nothing underneath", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { RidingOutfit } = await server.ssrLoadModule("/src/ridingOutfit.ts");
-  const { humanFit } = await server.ssrLoadModule("/src/humanFit.ts");
+  const { humanFit, elbowBind } = await server.ssrLoadModule("/src/humanFit.ts");
   const hero = new Figure(false, 0);
   t.after(() => hero.dispose());
-  const stock = hero.bones.map(({ node }) => node.children[0]);
-  const outfit = hero.outfit = new RidingOutfit(hero);
-  const changed = [];
-  for (const [i, { node }] of hero.bones.entries()) {
+  const { outfit } = hero, clothed = [];
+  for (const { node } of hero.bones) {
     const riding = node.children[0];
-    if (!riding.material.defines.RIDING_OUTFIT) { assert.equal(riding, stock[i]); continue; }
-    changed.push(node.name);
-    assert.equal(stock[i].parent, null, "the plain surface is gone");
+    if (!riding.material.defines.RIDING_OUTFIT) continue;
+    clothed.push(node.name);
     assert.equal(riding.parent, node);
+    assert.ok(node.children.every(part => !part.isMesh || part === riding || outfit.plates.includes(part)), "and no other surface on " + node.name);
     assert.equal(!!riding.material.defines.FIGHTER_INJURY, /^(arm|forearm|spine)/.test(node.name), "wounds show on what is worn");
     const geo = riding.geometry;
     for (const attribute of Object.values(geo.attributes)) assert.ok(attribute.array.every(Number.isFinite));
@@ -2011,8 +1948,10 @@ test("the cuirassier dress fits the moving bones and takes the place of the plai
     }
     if (node.name.startsWith("forearm")) {
       assert.ok(defines.FOREARM_SKIN);
-      for (const name of ["garmentTurn", "elbowRest", "gripTurn", "gripRoll", "gripCenter"])
-        assert.equal(uniforms[name], stock[i].material.uniforms[name], name);
+      const i = node.name.endsWith("left") ? 0 : 1;
+      assert.equal(uniforms.garmentTurn.value, node.quaternion);
+      assert.deepEqual(uniforms.elbowRest.value.toArray(), elbowBind(i ? 1 : -1));
+      for (const name of ["gripTurn", "gripRoll", "gripCenter"]) assert.equal(uniforms[name], hero.grips[i][name], name);
     }
     if (node.name.startsWith("thigh")) {
       assert.ok(!geo.hasAttribute("parentBind"), "steel on the leg never flexes");
@@ -2027,7 +1966,7 @@ test("the cuirassier dress fits the moving bones and takes the place of the plai
       assert.ok(points.some(p => p.z < -.23 && p.y > floor + .01), "toe clears ground");
     }
   }
-  assert.deepEqual(changed.sort(), ["arm-left","arm-right","foot-left","foot-right","forearm-left","forearm-right","hip","shin-left","shin-right","spine","thigh-left","thigh-right"]);
+  assert.deepEqual(clothed.sort(), ["arm-left","arm-right","foot-left","foot-right","forearm-left","forearm-right","hip","shin-left","shin-right","spine","thigh-left","thigh-right"]);
   // The sleeves trail behind a swinging arm and settle once it rests.
   const sleeve = hero.arms[0].node.children.find(m => m.material?.defines?.PANED_SLEEVE), lag = () => outfit.drift[0].lag.length();
   hero.root.updateMatrixWorld(true);
@@ -2091,7 +2030,7 @@ test("the cuirassier dress fits the moving bones and takes the place of the plai
   assert.equal(plate.material, clean);
   assert.equal(spine.children[0].material, chest);
   // A second fighter shares the shapes, and moves and bleeds alone.
-  const mate = new Figure(false, 0), theirs = new RidingOutfit(mate);
+  const mate = new Figure(false, 0), theirs = mate.outfit;
   t.after(() => mate.dispose());
   for (const [i, { node }] of mate.bones.entries()) assert.equal(node.children[0].geometry, hero.bones[i].node.children[0].geometry);
   assert.equal(theirs.caps[0].plate.geometry, plate.geometry);

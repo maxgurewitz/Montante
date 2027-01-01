@@ -1,6 +1,6 @@
 """Bake the CC0 MakeHuman hand onto the Montante grip.
 
-Uses the same four source files and argument order as bake_anatomy.py.
+Usage: python3 tools/bake_glove.py base.obj male.target skeleton.json weights.json src/gloveFit.json
 Coordinates in the output are relative to the centre of the hilt.
 """
 import json

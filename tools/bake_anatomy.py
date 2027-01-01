@@ -1,6 +1,6 @@
-"""Bake arm topology and garment-fitting sections of MakeHuman's CC0 hm08 adult male.
+"""Bake the garment-fitting sections of MakeHuman's CC0 hm08 adult male.
 
-Usage: python3 tools/bake_anatomy.py base.obj male.target skeleton.json weights.json src/bodyFit.json
+Usage: python3 tools/bake_anatomy.py base.obj male.target skeleton.json src/bodyFit.json
 Only the morphed body mesh is sampled. Helpers, joint geometry, hair and proxies are excluded.
 """
 import base64
@@ -39,7 +39,7 @@ def down_frame(origin, tip):
     return np.column_stack((x, y, np.cross(x,y)))
 
 
-def bake(obj, target, rig, skinning, output):
+def bake(obj, target, rig, output):
     vertices, faces = load_mesh(obj)
     morph = np.loadtxt(target)
     vertices[morph[:,0].astype(int)] += morph[:,1:4]
@@ -50,59 +50,22 @@ def bake(obj, target, rig, skinning, output):
     # The Z reflection reverses OBJ winding.
     faces = faces[:, ::-1]
     skeleton = json.loads(Path(rig).read_text())
-    weights = json.loads(Path(skinning).read_text())["weights"]
 
     def joint(bone, end="head"):
         return vertices[skeleton["joints"][skeleton["bones"][bone][end]]].mean(axis=0)
 
     shoulder, elbow, wrist = [joint(name+".L") for name in ["upperarm01","lowerarm01","wrist"]]
-    hip, knee, ankle = [joint(name+".L") for name in ["upperleg01","lowerleg01","foot"]]
-    pelvis = np.array([0,hip[1],hip[2]])
-    spine = np.array([0,1.1158,.0275])
-    sole = vertices[faces].min(axis=(0,1))[1]
-    # Use the foot's own forward axis, independent of the upstream A-pose splay.
-    foot_dir = joint("foot.L","tail")-ankle
-    foot_dir[1]=0
-    foot_dir=unit(foot_dir)
-    foot_frame=np.column_stack((unit(np.cross([0,1,0],-foot_dir)), [0,1,0], -foot_dir))
+    hip, knee = [joint(name+".L") for name in ["upperleg01","lowerleg01"]]
     frames = {
         "arm":(shoulder,down_frame(shoulder,elbow)),
         "forearm":(elbow,down_frame(elbow,wrist)),
         "thigh":(hip,down_frame(hip,knee)),
-        "shin":(knee,down_frame(knee,ankle)),
-        "hip":(pelvis,np.eye(3)), "spine":(spine,np.eye(3)),
-        "foot":(ankle,foot_frame)
     }
-    def weighted(bones):
-        w=np.zeros(len(vertices))
-        for b in bones:
-            data=np.asarray(weights.get(b,[]))
-            if len(data): w[data[:,0].astype(int)]+=data[:,1]
-        return w
-
-    result={"meshes":{},"profiles":{}}
+    result={"profiles":{}}
     lengths={"arm":np.linalg.norm(elbow-shoulder),"forearm":np.linalg.norm(wrist-elbow),
-             "thigh":np.linalg.norm(knee-hip),"shin":np.linalg.norm(ankle-knee)}
-    for key,bones in {
-        "arm":["upperarm01.L","upperarm02.L","lowerarm01.L","clavicle.L"],
-        "forearm":["upperarm02.L","lowerarm01.L","lowerarm02.L","wrist.L"],
-    }.items():
-        origin,frame=frames[key]
-        local=(vertices-origin)@frame
-        centers=local[faces].mean(axis=1)
-        lo,hi=-lengths[key]-.014,.052
-        if key=="forearm": hi=.107  # Skin reaches the humerus across the bent elbow.
-        w=weighted(bones)
-        valid=(w[faces].max(axis=1)>.052)&(centers[:,1]>lo)&(centers[:,1]<hi)
-        if key=="arm":
-            valid &= (centers[:,0]>-.092)&(np.linalg.norm(centers[:,[0,2]],axis=1)<.115)
-        ff=faces[valid]
-        ii,indices=np.unique(ff,return_inverse=True)
-        result["meshes"][key]={"p":encode(np.round(local[ii]*32767),"<i2"),"f":encode(indices,"<u2")}
-
-    limits={"hip":(-.15,.15),"spine":(-.04,.48),"arm":(-lengths["arm"]+.01,-.002),
-            "forearm":(-lengths["forearm"]+.01,-.006),"thigh":(-lengths["thigh"]+.004,-.007),
-            "shin":(-lengths["shin"]+.008,-.006)}
+             "thigh":np.linalg.norm(knee-hip)}
+    limits={"arm":(-lengths["arm"]+.01,-.002),"forearm":(-lengths["forearm"]+.01,-.006),
+            "thigh":(-lengths["thigh"]+.004,-.007)}
     for key,(lo,hi) in limits.items():
         origin,frame=frames[key]
         local=(vertices-origin)@frame
@@ -141,18 +104,12 @@ def bake(obj, target, rig, skinning, output):
                 row[bad]=np.interp(np.flatnonzero(bad),good,row[good],period=32)
             # A ray through an axilla can reach the far arm. Limit it using
             # the adjoining shell's envelope, never a remote body part.
-            bound={"hip":.205,"spine":.245,"arm":.105,"forearm":.085,"thigh":.125,"shin":.09}[key]
+            bound={"arm":.105,"forearm":.085,"thigh":.125}[key]
             rows.append(np.clip(row,.018,bound))
         rows=np.asarray(rows)
         result["profiles"][key]={"lo":round(lo,5),"hi":round(hi,5),"r":encode(np.round(rows*1000),"u1")}
         center=rows[len(rows)//2]
         print(key,"halfway width/depth",np.round([center[8]+center[24],center[0]+center[16]],4))
-    origin,frame=frames["foot"]; local=(vertices-origin)@frame
-    w=weighted([name for name in weights if (name.startswith("foot") or name.startswith("toe")) and name.endswith(".L")])
-    pts=local[w>.16]
-    result["foot"]={"heel":round(float(pts[:,2].max()),5),"toe":round(float(pts[:,2].min()),5),
-                    "halfWidth":round(float(np.ptp(pts[:,0])/2),5),"floor":round(float(sole-ankle[1]),5)}
-    print("foot",result["foot"],"bone lengths",lengths)
     Path(output).write_text(json.dumps(result,separators=(",",":"))+"\n")
 
 

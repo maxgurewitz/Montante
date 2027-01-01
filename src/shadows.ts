@@ -48,7 +48,7 @@ export class FigureShadows {
 
   private material(source?: THREE.ShaderMaterial) {
     const defines: Record<string,number> = { PLANAR_SHADOW:1 };
-    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","CHARTED_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","LIVING_FAT","BENDING_BACK","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
+    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","CHARTED_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","LIVING_FAT","BENDING_BACK","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
       if (source?.defines[name]) defines[name]=source.defines[name];
     return new THREE.ShaderMaterial({
       defines,
@@ -146,7 +146,7 @@ export class FigureShadows {
       const coarse = lod?.levels.at(-1)?.object as THREE.Mesh | undefined;
       const shader = source.material as THREE.ShaderMaterial;
       let material = this.rigid;
-      if (shader.defines.SWORD_BLADE || shader.defines.HOUND_SKIN || shader.defines.VULTURE_PLUMAGE || shader.defines.PARENT_HINGE || shader.defines.SHOULDER_SKIN || shader.defines.FOREARM_SKIN || shader.defines.PANED_SLEEVE || shader.defines.KEEPER_SLEEVE || shader.defines.KEEPER_HAND || shader.defines.LION_LIMB || shader.defines.CUT_SECTION || shader.defines.CHIMERA_SPINE || shader.defines.CHIMERA_SERPENT || shader.defines.FLOWING_HAIR || shader.defines.CAPE_CLOTH || shader.defines.KEEPER_CLOTH || shader.defines.REBUILT_CREATURE) {
+      if (shader.defines.SWORD_BLADE || shader.defines.HOUND_SKIN || shader.defines.VULTURE_PLUMAGE || shader.defines.PARENT_HINGE || shader.defines.FOREARM_SKIN || shader.defines.PANED_SLEEVE || shader.defines.KEEPER_SLEEVE || shader.defines.KEEPER_HAND || shader.defines.LION_LIMB || shader.defines.CUT_SECTION || shader.defines.CHIMERA_SPINE || shader.defines.CHIMERA_SERPENT || shader.defines.FLOWING_HAIR || shader.defines.CAPE_CLOTH || shader.defines.KEEPER_CLOTH || shader.defines.REBUILT_CREATURE) {
         const cached = this.materials.get(shader);
         if (cached) material = cached;
         else {

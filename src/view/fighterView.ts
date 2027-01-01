@@ -15,7 +15,6 @@ import { dress, dressCape, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
 import { RidingCape } from "../ridingCape";
-import { RidingOutfit } from "../ridingOutfit";
 import { Handover } from "../rewardFitting";
 import { refillPhase } from "../fairyRefill";
 import { liftGuiding } from "../keeperVisit";
@@ -128,7 +127,6 @@ export class FighterView {
     const { figure } = this, { scene } = stage, joint = (name: string) => figure.root.getObjectByName(name)!;
     this.livery = seat ? "bone" : "midnight";
     this.slide = stage.footprints.slide();
-    const { plates } = figure.outfit = new RidingOutfit(figure);
     dress(figure, this.livery);
     this.fairy = new Fairy(!!seat);
     this.torso = joint("spine");
@@ -143,7 +141,7 @@ export class FighterView {
     this.healing = new FairyHealing(this.fairy, figure.root);
     const bind = (mesh: T.Mesh) => this.healing.bind(mesh);
     for (const { node } of figure.bones) bind(node.children[0] as T.Mesh);
-    for (const plate of plates) bind(plate);
+    for (const plate of figure.outfit!.plates) bind(plate);
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
     this.dirt.stone = (x, z) => stage.wilds?.stone(x, z);
