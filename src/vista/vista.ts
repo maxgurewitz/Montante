@@ -1,5 +1,6 @@
 import * as T from "three";
 import { dayNight, daylightShader, skyShader } from "../dayNight";
+import { year } from "../season";
 import cloudAURL from "./cloudA.avif?url";
 import cloudBURL from "./cloudB.avif?url";
 import shapeURL from "./shape.avif?url";
@@ -53,6 +54,9 @@ function noiseTile(size = 256) {
 const fragment = daylightShader + skyShader + /* glsl */`
 uniform sampler2D tone,shape,when,cloudA,cloudB,ripple;
 uniform float hour,seconds,haze;
+uniform vec3 leafLight;
+// How much the lights lean to gold: less in the middle of a summer's day.
+uniform float varnish;
 varying vec3 skyRay;
 const float eyeHigh=640., round=7.3e6, tau=6.2831853;
 const vec2 landSpan=vec2(${(-15 * Math.PI / 180).toFixed(6)},${(25 * Math.PI / 180).toFixed(6)}), cloudSpan=vec2(${(-Math.PI / 180).toFixed(6)},${(30 * Math.PI / 180).toFixed(6)});
@@ -76,18 +80,46 @@ float shadeAt(vec2 p){
   float n=textureLod(ripple,q,1.5).r+.5*(textureLod(ripple,q*2.7+.3,1.5).g-.5);
   return 1.-.90*smoothstep(.40,.55,n);
 }
-// The eye of the painter: two places that the sun always finds, the great
-// summit and the needles by the bay.
-float chosen(float az,float rise){
-  vec2 peak=(vec2(az,rise)-vec2(-.345,.235))/vec2(.15,.13), crag=(vec2(az,rise)-vec2(.209,.0))/vec2(.07,.05);
-  // And behind the fighter, the broad wall of the second mountain.
-  vec2 wall=(vec2(az,rise)-vec2(-1.42,.20))/vec2(.17,.12);
-  return max(max(exp(-dot(peak,peak)),.9*exp(-dot(crag,crag))),.9*exp(-dot(wall,wall)));
+vec3 keyLight(){return dayPart()>.4 ? normalize(vec3(daylight.solar.x,max(daylight.solar.y,-.02),daylight.solar.z)) : daylight.direction;}
+// The land is not lit as the game is. A painter decides where the light falls:
+// on a few chosen places, and all around them lets the land sink into the dark.
+// Which way, how high, how wide and how tall.
+const vec4 chosen[8]=vec4[8](
+  vec4(-.335,.245,.150,.110), vec4(.055,.150,.085,.070), vec4(.205,.005,.050,.040), vec4(-.66,.120,.090,.045),
+  vec4(-1.40,.205,.210,.095), vec4(-2.30,.150,.130,.070), vec4(2.92,.085,.120,.055), vec4(.56,.030,.060,.040));
+float lightOn(float az,float rise,vec2 p,float far){
+  // The edge of the light is ragged, for it fell through clouds.
+  vec2 rag=textureLod(ripple,vec2(az*1.3+seconds*.0006,rise*2.6),1.).rg-.5;
+  float much=0.;
+  for(int i=0;i<8;i++){
+    vec4 c=chosen[i];
+    float a=az-c.x; a-=tau*floor(a/tau+.5);
+    vec2 d=(vec2(a,rise-c.y)+rag*vec2(.16,.10))/c.zw;
+    much=max(much,(1.-smoothstep(.40,1.6,length(d)))*(.86+.14*sin(seconds*.07+float(i)*2.1)));
+  }
+  // Over the low land it goes in long pools, with sharp borders.
+  vec2 q=p/vec2(9000.,5200.)+seconds*vec2(.00055,-.0002);
+  float n=.68*textureLod(ripple,q,1.).g+.32*textureLod(ripple,q*3.1+.4,1.).r;
+  return max(much,smoothstep(.49,.63,n)*(1.-smoothstep(9500.,12500.,far)));
+}
+// It rakes over the land from the sun's side, at every hour, so that each ridge
+// has a bright and a dark side.
+vec3 raking(vec3 ray,float remote){
+  vec2 key=normalize(keyLight().xz+1e-4), view=normalize(ray.xz), side=vec2(-view.y,view.x);
+  float ahead=dot(key,view), across=dot(key,side);
+  return normalize(vec3(view*min(ahead,mix(-.25,-.85,remote))*.8+side*(across<0. ? -1. : 1.)*max(.75,abs(across)),.62).xzy);
+}
+// Where the sky opens: around the sun, and behind the great mountain.
+float opening(float az,float rise,float toward){
+  float a=az+.12, b=az+1.05, rag=textureLod(ripple,vec2(az*.45+seconds*.0005,rise*.9),1.).r-.5;
+  a-=tau*floor(a/tau+.5); b-=tau*floor(b/tau+.5);
+  float gap=max(exp(-a*a*9.-pow((rise-.22)/.20,2.)),.8*exp(-b*b*14.-pow((rise-.20)/.17,2.)));
+  return smoothstep(.12,.72,max(gap,pow(toward,5.))+rag*.9);
 }
 // Warm where it is light, cool where it is dark, and far apart.
 vec3 painted(vec3 c){
   float y=dot(c,vec3(.25,.62,.13)), day=dayPart();
-  c*=mix(vec3(1.),mix(vec3(.91,.93,1.09),vec3(1.14,.98,.80),smoothstep(.04,.62,y)),.35+.65*day);
+  c*=mix(vec3(1.),mix(vec3(.91,.93,1.09),mix(vec3(1.05,1.,.93),vec3(1.14,.98,.80),varnish),smoothstep(.04,.62,y)),.35+.65*day);
   c*=mix(.66,1.16,smoothstep(0.,mix(.16,.50,day),y))*mix(1.35,1.,day);
   // What is brightest keeps its color.
   c/=1.+.62*max(0.,y-.42);
@@ -95,7 +127,7 @@ vec3 painted(vec3 c){
   float blue=max(0.,c.b-max(c.r,c.g));
   c+=blue*vec3(.16,.10,-.42)*(.4+.6*day);
   // And yellow to gold.
-  c.g-=.25*max(0.,min(c.r,c.g)-c.b)*smoothstep(.15,.6,y);
+  c.g-=.25*varnish*max(0.,min(c.r,c.g)-c.b)*smoothstep(.15,.6,y);
   return max(vec3(0.),mix(vec3(dot(c,vec3(.25,.62,.13))),c,1.08));
 }
 // Two storms stand over the land, one of them beyond the bay.
@@ -111,7 +143,6 @@ float rainAt(float az,float rise){
   return s*smoothstep(.30,.74,n)*smoothstep(-.06,.02,rise)*(1.-smoothstep(.16,.34,rise));
 }
 vec3 gloom(){return daylight.ambient*.20+daylight.horizon*.07+daylight.direct*.022;}
-vec3 keyLight(){return dayPart()>.4 ? normalize(vec3(daylight.solar.x,max(daylight.solar.y,-.02),daylight.solar.z)) : daylight.direction;}
 // Shafts fan out from the sun through the gaps in the clouds. The more air lies
 // in between, the more of them is seen.
 vec3 shafts(float az,float rise,float far){
@@ -173,10 +204,13 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   // A mountain's shadow fills the air before it as well. Only where the sun
   // comes over the ridge are there beams, and glowing mist. The moon has no such
   // hours of its own.
-  vec2 wide=textureLod(when,uv,4.).rg*6.4+vec2(5.6,12.);
-  float reached=mix(1.,smoothstep(wide.x-.15,wide.x+.35,hour)*(1.-smoothstep(wide.y-.35,wide.y+.15,hour)),smoothstep(-.06,.02,daylight.solar.y));
+  vec2 wide=textureLod(when,uv,5.5).rg*6.4+vec2(5.6,12.);
+  float reached=mix(1.,smoothstep(wide.x-.9,wide.x+.9,hour)*(1.-smoothstep(wide.y-.9,wide.y+.9,hour)),smoothstep(-.06,.02,daylight.solar.y));
   float sun=max(0.,dot(n,daylight.solar))*shone*dayPart(), az=atan(ray.x,-ray.z), rise=asin(ray.y);
-  sun*=max(shadeAt(p)*(1.-.75*storm(az)),chosen(az,rise));
+  // Where the sun is behind the mountains they stand black, but it still finds
+  // its way down into the valleys.
+  float high01=smoothstep(600.,1800.,high), on=lightOn(az,rise,p,far)*mix(mix(.70,.10,high01),1.,reached);
+  float remote=smoothstep(10500.,18000.,far), face=smoothstep(mix(-.05,-.25,remote),mix(.98,.80,remote),dot(n,raking(ray,remote))), gold=on*face;
   float moon=max(0.,dot(n,daylight.direction))*(1.-dayPart());
   // Just before the sun comes and after it has gone, the heights glow.
   float glow=daylight.twilight*smoothstep(1100.,3600.,high)*(.35+.65*max(0.,dot(normalize(n.xz+1e-4),normalize(daylight.solar.xz))))*(1.-smoothstep(.10,.30,daylight.solar.y))*smoothstep(-.16,-.02,daylight.solar.y);
@@ -189,16 +223,27 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   falls*=.35+.65*smoothstep(.35,.6,textureLod(ripple,vec2(az*31.,high/900.),1.).g);
   a*=1.-.6*(whole-falls);
   a*=1.+falls*(.9*textureLod(ripple,vec2(az*19.,high/420.+seconds*.055),0.).b-.25);
-  vec3 lit=a*(daylight.direct*(sun*1.62+moon*2.1)*mix(vec3(1.),vec3(1.10,1.,.84),dayPart())+sky*.80+bounce+glow*vec3(1.10,.40,.30)*.95+falls*daylight.ambient*.9);
+  // In the dark the land is one mass, and hides what is in it.
+  float gray=dot(a,vec3(.25,.62,.13)), leafy=smoothstep(.02,.24,(a.g-max(a.r,a.b))/max(.01,a.g))*(1.-smoothstep(.16,.42,gray));
+  vec3 mass=mix(a,textureLod(tone,uv,3.).rgb,.55);
+  mass=mix(vec3(dot(mass,vec3(.25,.62,.13))),mass,.45);
+  vec3 shaded=mass*(sky*mix(vec3(.30,.29,.26),vec3(.66,.74,.92),remote)+daylight.direct*(sun*.10+.015));
+  // And light is a color: the green of summer turns fresh and yellow in it, the
+  // woods of autumn turn to gold, and snow and rock only grow warm.
+  vec3 gilt=mix(a*vec3(1.10,1.,.84),gray*leafLight,.72*leafy)*(1.+.9*leafy)*(1.-.42*smoothstep(.34,.80,gray));
+  vec3 lit=shaded+gilt*(daylight.direct*gold*mix(2.3,1.75,dayPart())+sky*.35*on)+a*(bounce*.3+moon*daylight.direct*.25+glow*vec3(1.10,.40,.30)*.95+falls*daylight.ambient*.35);
   vec3 mirrored=skyLight(normalize(vec3(ray.x,.10+.10*a.g,ray.z)));
-  lit=mix(lit,mirrored*.80+daylight.direct*.35*pow(max(0.,dot(normalize(vec3(ray.x,0.,ray.z)),normalize(vec3(daylight.solar.x,0.,daylight.solar.z)))),10.)*dayPart(),wet);
-  vec3 T=pow(through(far,high),vec3(vapor(az,rise)));
+  lit=mix(lit,mirrored*mix(.45,.85,on)+daylight.direct*.35*pow(max(0.,dot(normalize(vec3(ray.x,0.,ray.z)),normalize(vec3(daylight.solar.x,0.,daylight.solar.z)))),10.)*dayPart(),wet);
+  // What is near is dark and full of color, what is far pales, and the farthest
+  // peaks all but melt into the sky. More so than the air alone would do it.
+  vec3 T=pow(through(far,high),vec3(vapor(az,rise)*mix(.28,mix(1.,6.,smoothstep(800.,3800.,high)),remote)));
   // Mist gathers in the low land when the sun is low.
-  float pool=.55*daylight.twilight*exp(-high/260.)*smoothstep(2200.,9000.,far)*(.6+.8*textureLod(ripple,p/9000.+seconds*vec2(.0006,0.),1.).b);
+  float pool=.30*daylight.twilight*exp(-high/260.)*smoothstep(2200.,9000.,far)*(.6+.8*textureLod(ripple,p/9000.+seconds*vec2(.0006,0.),1.).b);
   T*=1.-min(.8,pool);
-  lit=lit*T+air(ray,reached)*(1.-T);
+  lit=lit*T+mix(air(ray,reached),skyLight(ray),.75*remote)*(1.-T);
   vec4 cloud=mist(az,rise,mix(.22,1.,reached));
-  lit=mix(lit,cloud.rgb,cloud.a*smoothstep(8200.,12500.,far));
+  cloud.rgb*=mix(.50,1.12,on);
+  lit=mix(lit,cloud.rgb,cloud.a*mix(.45,1.,on)*smoothstep(8200.,12500.,far));
   lit=mix(lit,gloom()*1.25,.72*rainAt(az,rise)*smoothstep(7000.,15000.,far));
   return lit+shafts(az,rise,far)*reached;
 }
@@ -262,6 +307,7 @@ vec3 seaAt(vec2 uv,vec3 ray){
   vec3 T=pow(through(far,60.),vec3(vapor(atan(ray.x,-ray.z),asin(ray.y))));
   float turn=atan(ray.x,-ray.z);
   color*=1.-.55*storm(turn)*(1.-.8*road);
+  color*=mix(.34,1.12,max(smoothstep(.40,.85,shade),min(1.,road*.5)));
   color=color*T+air(ray,1.)*(1.-T);
   color=mix(color,gloom()*1.25,.6*rainAt(turn,asin(ray.y))*smoothstep(7000.,16000.,far));
   return color+shafts(atan(ray.x,-ray.z),asin(ray.y),far)*.8;
@@ -337,7 +383,11 @@ vec3 heavens(vec3 ray,float az){
     lit=mix(air(ray,1.),lit,T);
     color=mix(color,lit,smoothstep(.02,.95,a.r)*smoothstep(0.,.045,up)*(1.-.35*gale*smoothstep(.45,.9,up)));
   }
+  // The sky is dark as well, but for where it opens.
+  float open=opening(az,rise,toward), bright=dot(color,vec3(.25,.62,.13));
+  color*=mix(mix(.46,.84,smoothstep(.25,1.1,bright)),1.12,open);
   vec4 cloud=mist(az,rise,1.);
+  cloud.rgb*=mix(.45,1.,open);
   color=mix(color,cloud.rgb,cloud.a*.8);
   color=mix(color,gloom()*1.15,.80*rainAt(az,rise));
   // With the sun low they stand up from behind the ridges.
@@ -367,13 +417,15 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+const summerLeaf = new T.Vector3(1.16, 1.34, .36), autumnLeaf = new T.Vector3(1.75, 1.12, .30);
+
 export class Vista {
   readonly mesh: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
   private readonly uniforms;
   private constructor([tone, shape, when, cloudA, cloudB]: T.Texture[]) {
     const of = (value: T.Texture) => ({ value });
     this.uniforms = { daylight: dayNight.uniform, tone: of(tone), shape: of(shape), when: of(when), cloudA: of(cloudA), cloudB: of(cloudB), ripple: of(noiseTile()),
-      hour: { value: 12 }, seconds: { value: 0 }, haze: { value: 0 } };
+      hour: { value: 12 }, seconds: { value: 0 }, haze: { value: 0 }, leafLight: { value: new T.Vector3() }, varnish: { value: 0 } };
     this.mesh = new T.Mesh(new T.SphereGeometry(1, 48, 24), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: this.uniforms, fragmentShader: fragment,
       vertexShader: `varying vec3 skyRay;
         void main(){skyRay=position; vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
@@ -386,9 +438,11 @@ export class Vista {
     return new Vista(await Promise.all([load(toneURL, true), load(shapeURL), load(whenURL), load(cloudAURL), load(cloudBURL)]));
   }
   update(seconds: number) {
-    const { hour, haze, seconds: clock } = this.uniforms;
+    const { hour, haze, seconds: clock, leafLight, varnish } = this.uniforms;
     hour.value = dayNight.hour;
     clock.value = seconds;
+    leafLight.value.lerpVectors(summerLeaf, autumnLeaf, year.look.value.y);
+    varnish.value = Math.max(year.look.value.y, .7 * dayNight.uniform.value.twilight);
     // Clear at noon, and deep in the evening and the morning.
     haze.value = 1 / T.MathUtils.lerp(25000, 15000, T.MathUtils.smoothstep(dayNight.fog.density, .0025, .011));
   }
