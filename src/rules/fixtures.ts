@@ -23,6 +23,8 @@ export interface Fixture {
   picks?: true;
   // The pommel is shown here.
   pommel?: true;
+  // The strikes that some of the keeper's gifts bring along are shown here.
+  relics?: true;
   // A study of horns and teeth. One of each kind stands in an arc, in front of a
   // low sun, and they can hold still.
   horns?: true;
@@ -64,6 +66,7 @@ export const fixtures = [
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
   { id: "pommel", label: "Pommel strike", wave: 3, picks: true, pommel: true },
+  { id: "relics", label: "Strikes of the magic items", wave: 3, picks: true, relics: true, gifts: ["sanguine-amethyst", "grafted-point", "feathered-moccasins"] },
   { id: "book", label: "The menus as an old book", wave: 3, picks: true, book: true },
   { id: "horns", label: "Horns and teeth · new surface", wave: 3, picks: true, horns: true, stand: [15, 10] },
   // Where the recordings of the encyclopedia are made.

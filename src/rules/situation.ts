@@ -10,9 +10,10 @@ import { bossesSeen } from "./companionSenses";
 import { cyclopsAimPoint } from "./cyclops";
 import type { Entity } from "./ecs";
 import { owns, swingOf } from "./fighter";
+import { linedUp, slidePast, thirsty } from "./relics";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { grizzlyAimPoint } from "./grizzlyWounds";
-import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study } from "./schema";
+import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study, Sword, Wheeling } from "./schema";
 
 // What a strike has to answer. The player says where. What lies there, and
 // which way the fighter is going, say how. The same moment always gets the same
@@ -143,6 +144,10 @@ const closing = (f: Entity, toward: number) => {
 };
 const gapAtContact = (f: Entity, toward: number, gap: number) => gap - contactIn * Math.max(0, closing(f, toward));
 
+// The side that the sword is on when this strike begins. The one before it may
+// still be on its way there.
+const nextSide = (f: Entity) => Wheeling.has(f) && Wheeling.clock[f] > 0 ? -Sword.side[f] : Sword.side[f];
+
 // The first of these that holds.
 export function readMoment(f: Entity, facing: number, toward: number): { situation: Situation; high: boolean; crowded: boolean } {
   if (!Study.answers[arena]) return { situation: "plain", high: false, crowded: true };
@@ -156,7 +161,9 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const situation: Situation =
     target?.open && gap <= sure ? "open"
     : speed > 1 && closing(f, toward) < -.4 * speed ? "yielding"
-    : aside < (swingOf(f) > 0 ? turnsInto : pommelAim) && skullInReach(f, toward) ? "tight"
+    : aside < (swingOf(f) > 0 ? turnsInto : pommelAim) && skullInReach(f, toward) ? thirsty(f) ? "thirsty" : "tight"
+    : aside < widest && slidePast(f, toward, nextSide(f)) ? "running"
+    : aside < widest && twoInLine(f, toward) ? "linedUp"
     // His distance at the press decides between the two, however fast he is met.
     : straight && target!.gap > sure && target!.gap <= step ? "near"
     : straight && target!.gap > step && gap < pointReach + longestLunge + extra ? "lone"
@@ -215,6 +222,15 @@ export function skullInReach(f: Entity, toward: number, reach = upClose): { x: n
     found = { x, z, height, away };
   }
   return found;
+}
+// Two of them that one thrust goes through. It gets a little further than a stab.
+export function twoInLine(f: Entity, toward: number) {
+  return linedUp(f, toward, pointReach + extraReach(f) + longestLunge);
+}
+// So deep that the point comes out behind the second one.
+export function skewerNeeded(f: Entity, toward: number) {
+  const line = twoInLine(f, toward), deepest = longestLunge + .25;
+  return lungeStance + (line ? MathUtils.clamp(line.far - contactIn * Math.max(0, closing(f, toward)) - extraReach(f) - pointReach + .75, .7, deepest) : .7);
 }
 export function diveNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);

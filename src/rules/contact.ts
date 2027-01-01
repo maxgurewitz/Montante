@@ -17,6 +17,7 @@ import { everyFighter, owns, rigOf } from "./fighter";
 import { strike } from "./hits";
 import { lastArc, withinArmReach } from "./moves";
 import { wheelPommel } from "../wheelingStroke";
+import { pin, pins, releasePins } from "./relics";
 import { Enemy, Facing, Gait, Health, living, Position, SlamWave, Sword, Whirling, Wheeling, Wounded } from "./schema";
 import { Stepping } from "./stride";
 import { openness } from "./ways";
@@ -77,8 +78,9 @@ function drivePommel(f: Entity, from: Matrix4, to: Matrix4, dt: number) {
       const hit = joint.skin && bladeContact(joint, start, finish, knob);
       if (!hit) continue;
       const blow = bladeBlow(start, finish, hit.point, dt);
-      Sword.struck.add(f, e);
       Sword.spent[f] = 1;
+      if (pins(f)) { pin(e, f, blow, i, openness(e)); return; }
+      Sword.struck.add(f, e);
       strike(e, f, openness(e), blow, { source: "pommel", strike: Sword.strike[f], joint: i, carry: Sword.carry[f],
         push: { x: Position.x[e] - Position.x[f], y: Position.z[e] - Position.z[f] } });
       return;
@@ -86,14 +88,29 @@ function drivePommel(f: Entity, from: Matrix4, to: Matrix4, dt: number) {
   }
 }
 
-function sweepStep(f: Entity, from: Matrix4, to: Matrix4, dt: number) {
-  const length = rigOf(f).restingBladeLength, special = Gait.special.of(f);
+// Where the edge has gone in this time.
+function span(f: Entity, from: Matrix4, to: Matrix4) {
+  const length = rigOf(f).restingBladeLength;
   start.a.setFromMatrixPosition(from);
   start.b.set(0, length, 0).applyMatrix4(from);
   start.c.set(0, length, 0).applyMatrix4(to);
   finish.c.setFromMatrixPosition(to);
   finish.a.copy(start.a);
   finish.b.copy(start.c);
+}
+// Whoever is on the sword comes off it, the way that the blade goes out.
+export function pullOut(dt: number) {
+  releasePins((f, at) => {
+    if (!Stepping.cutting[f]) return;
+    span(f, Stepping.from.at(f), Stepping.to.at(f));
+    const edge = across.copy(finish.b).sub(finish.c), along = MathUtils.clamp(at.clone().sub(finish.c).dot(edge) / edge.lengthSq(), 0, 1);
+    return swordBlow(f, finish.c.clone().addScaledVector(edge, along), dt);
+  });
+}
+
+function sweepStep(f: Entity, from: Matrix4, to: Matrix4, dt: number) {
+  const special = Gait.special.of(f);
+  span(f, from, to);
   fx.blade(f, start.a, start.b, finish.c, finish.b, Whirling.has(f) ? Whirling.direction[f] * whirlWeight(Whirling, f) : 0, dt);
   const falling = !!special && !Sword.slamImpact[f];
   const radius = falling ? slamRadius(lastArc(f).peak[f]) : 0, reach = radius * slamDamageFraction;
@@ -151,6 +168,8 @@ function findHits(f: Entity, from: Matrix4, to: Matrix4, dt: number, slamReach: 
       if (!hit || !inReach(hit.point)) continue;
       const blow = swordBlow(f, hit.point, dt), hurt = damage * openness(e), survives = Health.left[e] > hurt;
       blow.edgeSide = Math.sign(blow.travel.dot(edgeAxis.setFromMatrixColumn(to, 0).normalize()));
+      // Anybody on the line of the thrust is on the blade now.
+      if (pins(f)) { pin(e, f, blow, i, hurt); break; }
       if (!Wounded.has(e)) fx.cut(f, blow, !survives, true);
       if (survives) {
         Sword.struck.add(f, e);

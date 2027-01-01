@@ -283,13 +283,13 @@ test("with the grafted point every strike is for someone further off, and each s
   assert.equal(play({ ...behind, crowd: [[5.4, -2.2]], strikes: 1 }).passes[0].attack, "about");
   assert.equal(play({ ...behind, crowd: [[5.4, -2.2]], strikes: 1, gifts }).passes[0].attack, "spinning");
 });
-const { graftPoint } = await r.load("/src/rules/gifts.ts");
+const { wear } = await r.load("/src/rules/gifts.ts");
 test("the grafted point goes on and off in the middle of a fight", () => {
   const { step } = fight("wolf", 2), f = r.fighterAt(0), length = () => r.rigOf(f).bladeTip.position.y;
   step(60);
   const plain = length();
   for (const on of [true, true, false, false, true]) {
-    graftPoint(f, on);
+    wear(f, "grafted-point", on);
     step(5);
     assert.equal(r.owns(f, "grafted-point"), on);
     assert.ok(on ? length() > plain + 1 : Math.abs(length() - plain) < 1e-9);

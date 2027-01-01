@@ -175,7 +175,6 @@
     .screen > video { filter:grayscale(1) contrast(1.18) brightness(1.22); mix-blend-mode:multiply; }
     .missing { color:var(--ink); font-style:italic; }
     nav { grid-area:5 / 1; gap:4px; margin-top:12px; }
-    nav::before { content:"Fig. I."; justify-self:center; font:italic 18px/1 var(--type); }
     .kinds { justify-content:center; gap:4px 18px; }
     .kinds button { flex:none; min-height:34px; padding:4px 2px; border:0; color:var(--faint); font:19px/1 var(--type); letter-spacing:0; }
     .kinds button[aria-pressed="true"] { color:var(--red); border:0; text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:5px; }
@@ -207,7 +206,6 @@
       h3 { margin-top:14px; font-size:30px; }
       .screen { margin:10px 4px 0; }
       nav { margin:0; }
-      nav::before { display:none; }
       nav section:not([hidden]) { display:flex; gap:14px; }
       nav section button { min-height:40px; white-space:nowrap; }
       .kinds { justify-content:space-between; }

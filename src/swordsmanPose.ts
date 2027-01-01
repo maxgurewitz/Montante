@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelSlide, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -128,6 +128,7 @@ export function forgetStance(rig: HeroRig) {
   keepStance(rig);
 }
 
+const inSlide = new Vector3();
 // How far the hips, the chest and the head turn around the pistol, for a camera
 // high above.
 const bigTurn={hipWaits:.30,chestWaits:.44,headWaits:-.76,hipAims:-.48,chestAims:-.78,lean:-.27,twist:.30,rock:.30};
@@ -769,6 +770,21 @@ function swordsmanPose(
     const pivot = slash ? d*(i === slash.braceFoot[e] ? .24 : .35)*(slash.coil[e]-slash.drive[e]) : 0;
     return trackYaw - (i ? 1 : -1)*(.12*(1-run) + .12*sidestep) + pivot;
   });
+  // Down on one hip with a leg out in front, leaning back, like somebody who slides
+  // into base. The leg underneath is on the side where the sword goes.
+  const slid = wheel ? wheelSlide(wheel, e) : 0, folds = Number(d < 0);
+  if (slid) {
+    const turned = smootherstep(a, .42, .62);
+    hip.position.set(lerp(hip.position.x, 0, slid), lerp(hip.position.y, .34, slid), lerp(hip.position.z, .10, slid));
+    hip.rotation.x = lerp(hip.rotation.x, .34, slid);
+    hip.rotation.y = lerp(hip.rotation.y, d * lerp(-.10, .22, turned), slid);
+    hip.rotation.z = lerp(hip.rotation.z, d * .16, slid);
+    rig.spine.rotation.x = lerp(rig.spine.rotation.x, .10, slid);
+    rig.spine.rotation.y = lerp(rig.spine.rotation.y, d * lerp(-.42, .55, turned), slid);
+    rig.spine.rotation.z = lerp(rig.spine.rotation.z, d * .05, slid);
+    rig.head.rotation.x = lerp(rig.head.rotation.x, -.34, slid);
+    rig.head.rotation.y = lerp(rig.head.rotation.y, d * lerp(.35, .30, turned), slid);
+  }
   // Solve each leg against its own ground contact; in flight both knees
   // may fold. The lead and trailing feet pass under the body's midline.
   const ankleTargets = rig.thighs.map((thigh, i) => {
@@ -954,6 +970,12 @@ function swordsmanPose(
       const reach=1-smoothstep(target.distanceTo(anchor),.14,.38);
       target.lerp(anchor,grounded*reach*(1-smoothstep(whirlEntryAge(whirl, e),.05,.20)));
     }
+    if (slid) {
+      // One boot goes first, on its heel. The other is folded in below the thigh.
+      const folded = i === folds;
+      target.lerp(folded ? inSlide.set(-sign * .03, body.ankleY + .03, hip.position.z - .24) : inSlide.set(sign * .17, body.ankleY + .05, hip.position.z - .84), slid);
+      feet[i].pitch = lerp(feet[i].pitch, folded ? -1.15 : .62, slid);
+    }
     const socket = thigh.position
       .clone()
       .applyQuaternion(hip.quaternion);
@@ -962,7 +984,7 @@ function swordsmanPose(
     // Pull a trailing leg into its recovery step before a stale contact
     // can force the pelvis down to the level of the knee.
     const span = Math.hypot(x, z);
-    const stride = long ? .72 : .54;
+    const stride = lerp(long ? .72 : .54, .90, slid);
     if (guarded && !gait?.plant && span > stride) {
       const scale = (stride + .12 * Math.tanh((span - stride) / .12)) / span;
       target.x += x * (scale - 1);
@@ -983,6 +1005,7 @@ function swordsmanPose(
     target.sub(hip.position).applyQuaternion(hip.quaternion.clone().invert());
     const kneePole=new Vector3(sign * (0.22 - 0.205 * run), 0, -1);
     if (guarded) kneePole.applyAxisAngle(axisY, trackYaw - hip.rotation.y);
+    if (slid) kneePole.lerp(i === folds ? inSlide.set(sign, .10, -.45) : inSlide.set(sign * .1, 1, -.3), slid);
     if (entry) trackPoint(entry, e, entry.kneePoles, e * 2 + i, kneePole);
     solveLimb(
       rig.thighs[i],

@@ -48,12 +48,12 @@ export function grant(f: Entity, gift: GiftId) {
   else if (gift === "grafted-point") fitSwordPoint(rigOf(f), true);
 }
 
-// The strikes fixture puts the point on and takes it off.
-export function graftPoint(f: Entity, on: boolean) {
-  if (on === owns(f, "grafted-point")) return;
-  if (on) return grant(f, "grafted-point");
-  Belongings.gifts.delete(f, "grafted-point");
-  fitSwordPoint(rigOf(f), false);
+// The fixtures of the strikes put these on and take them off.
+export function wear(f: Entity, gift: "sanguine-amethyst" | "grafted-point" | "feathered-moccasins", on: boolean) {
+  if (on === owns(f, gift)) return;
+  if (on) return grant(f, gift);
+  Belongings.gifts.delete(f, gift);
+  if (gift === "grafted-point") fitSwordPoint(rigOf(f), false);
 }
 
 // ---- The keeper comes up
