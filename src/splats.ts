@@ -1082,6 +1082,8 @@ uniform float graftRust;
 #endif
 #ifdef SWORD_AMETHYST
 uniform float amethystPulse;
+// How far the stone has faded away, setting and all.
+uniform float amethystGone;
 #endif
 #ifdef FAIRY_HEAL
 uniform float fairyHealing;
@@ -1483,6 +1485,10 @@ void main() {
       if(holds<eaten)discard;
       rusty=max(smoothstep(0.,.3,graftRust*5.2-.85*pit-.35*flake-.25*clamp(left,0.,1.)),step(0.,eaten)*(1.-smoothstep(0.,.10,holds-eaten)));
     }
+  #endif
+  #ifdef SWORD_AMETHYST
+    // It thins out grain by grain, once the light in it has sunk.
+    if(amethystGone>0. && .55*paintField(surface*230.+3.1)+.45*paintField(surface*610.+8.7)<smoothstep(.34,1.,amethystGone))discard;
   #endif
   #ifdef CUT_SECTION
   if (dot(vec4(surface,1.),cutPlane)<0.) discard;
@@ -2620,6 +2626,7 @@ void main() {
         +skyGlint*(.058+.30*grazing)+sunHere*vec3(.62,.51,.79)*glint;
       lit+=amethystPulse*(.74+.26*skyFacet)*vec3(.66,.028,1.85);
     }
+    lit*=1.-.78*smoothstep(0.,.5,amethystGone);
   #endif
   #ifdef FAIRY_HEAL
     if(fairyHealing>0.){

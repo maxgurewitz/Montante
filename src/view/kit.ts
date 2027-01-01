@@ -18,6 +18,7 @@ export class Kit {
   readonly bombs: CinderBombs;
   // A drop that flies home lights the stone up for a moment.
   readonly gemFlash = { value: 0 };
+  private readonly gemGone = { value: 0 };
   pistol?: Wheellock;
   hound?: HoundView;
   private armbands?: T.Mesh[];
@@ -95,11 +96,12 @@ export class Kit {
       case "feather-cloak": this.figure.cloak!.surface.visible = on; return;
       case "sanguine-amethyst":
         if (!this.gem) {
-          this.gem = swordAmethyst(this.gemFlash);
+          this.gem = swordAmethyst(this.gemFlash, this.gemGone);
           this.gem.position.copy(amethystSeat);
           this.figure.bladeHeel.parent!.add(this.gem);
         }
         this.gem.visible = on;
+        this.gemGone.value = 0;
         this.gemFlash.value = on ? .16 : 0;
         return;
       case "feathered-moccasins": this.swap(this.bootPair(), on); return;
@@ -113,6 +115,13 @@ export class Kit {
   private dog() {
     if (!this.hound) this.stage.scene.add((this.hound = new HoundView(this.stage, this.livery)).root);
     return this.hound;
+  }
+  // Left out overnight with the sword, the stone fades away, from 0 to 1.
+  fadeGem(amount: number) {
+    if (!this.gem?.visible) return;
+    this.gemGone.value = amount;
+    this.gemFlash.value = Math.min(this.gemFlash.value, 1 - amount);
+    if (amount >= 1) this.gem.visible = false;
   }
   // It is there before it wears the collar.
   showDog(here: boolean) { if (this.hound) this.hound.root.visible = here; }

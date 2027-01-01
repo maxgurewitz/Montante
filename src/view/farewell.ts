@@ -177,6 +177,7 @@ export class Dawn {
       const { faded } = shot;
       if (!this.changed) this.keepHounds(dt);
       mine.figure.rustPoint(shot.rusted);
+      mine.kit.fadeGem(shot.rusted);
       farewell.scene.fadeBlood(faded);
       mine.blood.fadeBlade(faded);
       meadow?.fadeBlood(faded);
