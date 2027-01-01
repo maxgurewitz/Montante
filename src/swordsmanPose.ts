@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -483,11 +483,11 @@ function swordsmanPose(
     rig.spine.rotation.z += wheel.size[e] * turn * .16 * wheelReach(wheel, e);
   }
   const deep = wheel && gait?.deep ? gait.deep * (1 - .45 * mobile) : 0;
-  if (deep) {
+  if (wheel && deep) {
     // Into an attack. He sinks out of its line, towards the side where the sword
     // is, and after the blow he goes on down, round and across to the other one.
-    const through = smootherstep(a, .40, .60), before = deep * smootherstep(a, 0, .30) * (1 - through);
-    const after = deep * through * (1 - smootherstep(a, .84, 1));
+    const through = smootherstep(a, .40, .60), more = wheelDeeper(wheel, e), before = deep * more.before * smootherstep(a, 0, .30) * (1 - through);
+    const after = deep * more.after * through * (1 - smootherstep(a, .84, 1));
     hip.position.y -= .17 * before + .21 * after;
     hip.position.x += d * (.17 * before - .11 * after);
     hip.rotation.z -= d * (.12 * before - .07 * after);

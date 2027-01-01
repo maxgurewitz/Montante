@@ -22,7 +22,6 @@ import { obstacleStumble } from "../stumble";
 import { strokeAim, swingRedirect } from "../swingRedirect";
 import { wheelingStroke } from "../wheelingStroke";
 import { whirlwindEntry } from "../whirlwindEntry";
-import { drillMoves } from "./fixtures";
 import { weatherNames } from "../forecast";
 import { dizzySteps, galeGloves, whirlwind } from "../whirlwind";
 
@@ -136,24 +135,10 @@ export const Study = component("Study", group({
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of horns they stand and are looked at.
   still: flag(true),
-  // A kill runs on into the next cut, and a cut into an attack is a deeper one.
-  flow: flag(), into: flag(),
-  // One of these moves is played by itself, over and over.
-  drill: maybeName(...drillMoves), drillAuto: flag(true),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.
   gift: maybeName(...giftIds),
-}), arenas);
-
-// A single move, set up so that it has to happen. Everybody else waits for it.
-export const Drill = component("Drill", group({
-  move: name(...drillMoves), stage: name("set", "ready", "on", "after"), age: num(),
-  // Whether it strikes by itself, which guard it begins from, and how many of
-  // its strikes are done, the last of them during this pass.
-  auto: flag(), side: sign(), strikes: tiny(), pass: int(), laid: flag(),
-  // Where he stands, and which way he looks.
-  x: num(), z: num(), yaw: num(),
 }), arenas);
 
 // ---- A fighter: moving

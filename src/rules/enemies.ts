@@ -9,7 +9,6 @@ import { advanceAttacks, dropAttack, releaseAttacks } from "./attacks";
 import { bodyOf, isPosed, poseEnemies, poseEnemy, spitYawOf } from "./bodies";
 import { push } from "./columns";
 import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
-import { drilling, stepDrilled } from "./drill";
 import { fx } from "./effects";
 import { felled } from "./flow";
 import { carryPast, cutInto } from "./into";
@@ -75,8 +74,7 @@ export interface EnemyCues extends ShotCues, AcidCues {
 // ---- A tick
 export function stepEnemies(dt: number) {
   // The ranks that a pistol is tried on hold still until they are shaken.
-  if (drilling()) stepDrilled(dt);
-  else if (now >= Wave.ranksHoldUntil[arena] && !heldStill()) {
+  if (now >= Wave.ranksHoldUntil[arena] && !heldStill()) {
     chooseTargets(dt);
     stepTempers(dt);
     sizeUp(dt);

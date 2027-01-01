@@ -348,6 +348,13 @@ export function wheelLowCut(wheel: WheelingStroke, e: number) {
 }
 export function wheelSpinning(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "spinning"; }
 export function wheelTurningAbout(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "about"; }
+// How much deeper than usual each can still go, before the blow and after it,
+// where it isn't all the way: the body is committed already, and the hands or
+// the boots would come loose.
+type Depth = { before: number; after: number };
+const deeper: Partial<Record<Attack, Depth>> = { overhead: { before: 1, after: .5 }, about: { before: 0, after: 1 }, lowCross: { before: 1, after: 0 } };
+const allTheWay: Depth = { before: 1, after: 1 };
+export const wheelDeeper = (wheel: WheelingStroke, e: number) => deeper[wheel.attack.of(e)] ?? allTheWay;
 const isFlow = (attack: Attack | undefined): attack is FlowMove => flows.some(name => name === attack);
 const isRest = (attack: Attack | undefined) => attack === "shoulder" || attack === "salute";
 export function wheelFlowing(wheel: WheelingStroke, e: number) { return isFlow(wheel.attack.of(e)); }
