@@ -33,6 +33,16 @@ test("a crown is full, and no leaf hangs low enough to hide a fight", () => {
   }
 });
 
+test("nothing of a tree stays in front of the player or their ally", () => {
+  // Every part of every oak looks at the same two places.
+  const seen = () => trees.slots.flatMap(({ mesh, leaves }) => [mesh.material, leaves.mesh.material]).map(({ uniforms }) => uniforms.treeViewers.value.map(p => p.toArray()));
+  trees.update(new Vector3(.5, 0, 1), new Vector3(-6, .5, 2));
+  for (const places of seen()) assert.deepEqual(places, [[.5, 1.05, 1], [-6, 1.55, 2]]);
+  // Nobody else is there any more.
+  trees.update(new Vector3());
+  for (const places of seen()) assert.deepEqual(places, [[0, 1.05, 0], [0, 1.05, 0]]);
+});
+
 test("the sun lights the side it stands on, and the light follows it", () => {
   const { leaves, model: { foliage: { geometry: { attributes: { at } } } }, mesh } = trees.slots[0], seen = () => leaves.mesh.geometry.getAttribute("sunlight");
   const sides = () => {

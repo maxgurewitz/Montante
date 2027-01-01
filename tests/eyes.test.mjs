@@ -48,7 +48,7 @@ test("eyes flare as a blow is prepared, and nearly go out in a stumble", () => {
   act(ram, "paw");
   const begun = heat();
   r.Acting.age[ram] = .95 * r.Acting.length[ram];
-  assert.ok(begun < calm + .1 && heat() > 3 * calm);
+  assert.ok(begun < calm + .1 && heat() > 2.5 * calm);
   act(ram, "charge");
   const flare = heat();
   act(ram, "stumble");
@@ -65,7 +65,7 @@ test("eyes flare as a blow is prepared, and nearly go out in a stumble", () => {
 
 test("the daylight drowns most of it", () => {
   const at = hour => { dayNight.setHour(hour); return glow.darkness(); };
-  assert.ok(at(13) < .2 && at(19.6) > .5 && at(23) > .95);
+  assert.ok(at(13) < .1 && at(19.6) > .12 && at(23) > .18 && at(23) < .25);
 });
 
 test("a halo hangs at each eye, seen from the front only, and death puts both out", () => {

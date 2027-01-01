@@ -30,7 +30,7 @@ export function buildModels(record: (name: string, model: unknown) => void) {
     new Cyclops(new CorpseStore(new Scene()).skeletons); new Chimera(); new Centipede(); new Grizzly(); new HoundModel();
     new BrokenGround(new MeshBasicMaterial(), () => false);
     for (const _ of buildRigs());
-    for (const seed of treeSeeds) growTree(seed, new Vector3());
+    for (const seed of treeSeeds) growTree(seed, [new Vector3(), new Vector3()]);
     new LiftKeeper();
     for (const side of [-1, 1]) { moccasin(side); bakedGlove(side); }
     bakedPoint(); wheellockModel(); beltHook(); featherCloak(false); featherCloak(true);

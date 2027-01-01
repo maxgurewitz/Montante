@@ -348,7 +348,7 @@ void main() {
 const sprigVertex = leafShader + /* glsl */`
 uniform vec4 treeFlex, cutPlane;
 uniform float releasedLeaves, sprigs, keep;
-uniform vec3 treeViewer;
+uniform vec3 treeViewers[2];
 const vec2 downwind=vec2(.88,-.47);
 attribute vec3 leaf;
 attribute vec4 at, turn, soft, tone;
@@ -412,11 +412,14 @@ void main() {
   size*=1.-yearLook.x*(petal ? .20 : .26);
   size*=1.-yearLook.y*step(hash(id*.71+leaf.z*5.3),.24);
   vec3 rooted=(modelMatrix*vec4(center,1.)).xyz;
-  // Leaves between the eye and the fighter draw back.
-  vec3 viewer=(viewMatrix*vec4(treeViewer,1.)).xyz, seen=(viewMatrix*vec4(rooted,1.)).xyz;
-  if(seen.z>viewer.z) {
-    float gap=length(seen.xy/seen.z*viewer.z-viewer.xy);
-    size*=smoothstep(.62+.5*own,1.05+.5*own,gap);
+  // Leaves between the eye and a fighter draw back.
+  vec3 seen=(viewMatrix*vec4(rooted,1.)).xyz;
+  for(int i=0;i<2;i++) {
+    vec3 viewer=(viewMatrix*vec4(treeViewers[i],1.)).xyz;
+    if(seen.z>viewer.z) {
+      float gap=length(seen.xy/seen.z*viewer.z-viewer.xy);
+      size*=smoothstep(.62+.5*own,1.05+.5*own,gap);
+    }
   }
   if(size<=0.)return;
 
@@ -507,6 +510,9 @@ const common = () => ({ ...T.UniformsUtils.clone(T.UniformsLib.fog), daylight: d
 export const leafPaint = (vertexShader: string, uniforms: Record<string, T.IUniform>) =>
   new T.ShaderMaterial({ vertexShader, fragmentShader: leafFragment, fog: true, side: T.DoubleSide, uniforms: { ...common(), ...uniforms } });
 
+// The player's fighter and their ally, who are both seen through the trees.
+// Somebody alone is both of them.
+export type Viewers = readonly [T.Vector3, T.Vector3];
 // The leaves of one standing oak. The shapes are shared by all of its kind, and
 // only the sunlight in it is its own, because each is turned another way.
 const whole = new T.Vector4(0, 0, 0, 1), atOnce = 900;
@@ -521,9 +527,9 @@ export class Canopy {
   private readonly turn = new T.Quaternion();
   private readonly spot = new T.Vector3();
   private readonly size = new T.Vector3();
-  constructor(flex: T.IUniform, released: T.IUniform, viewer: T.Vector3) {
+  constructor(flex: T.IUniform, released: T.IUniform, viewers: Viewers) {
     this.mesh = new T.Mesh(new T.InstancedBufferGeometry(), leafPaint(sprigVertex, {
-      treeFlex: flex, releasedLeaves: released, cutPlane: { value: whole.clone() }, treeViewer: { value: viewer }, sprigs: { value: 1 }, keep: { value: 1 } }));
+      treeFlex: flex, releasedLeaves: released, cutPlane: { value: whole.clone() }, treeViewers: { value: viewers }, sprigs: { value: 1 }, keep: { value: 1 } }));
     this.mesh.name = "Oak leaves";
     this.mesh.matrixAutoUpdate = false;
   }

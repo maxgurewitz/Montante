@@ -260,10 +260,11 @@ export class Stage {
     if (snowLies(from.x, from.z)) this.snow.split(from, to, Math.max(.02, width));
   }
 
-  // Bring the land around this spot into view.
-  center(at: T.Vector3) {
+  // Bring the land around this spot into view. The trees hide neither whoever
+  // stands there nor their ally.
+  center(at: T.Vector3, ally?: T.Vector3) {
     this.ground.update(at.x, at.z);
-    this.trees.update(at);
+    this.trees.update(at, ally);
   }
   shakeBy(strength: number) { this.shake = Math.max(this.shake, strength); }
   quakeBy(strength: number) { this.quake = Math.max(this.quake, strength); }
