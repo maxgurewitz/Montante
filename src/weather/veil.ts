@@ -63,7 +63,7 @@ void main(){
 const veilShader = daylightShader + cloudShader + fairyLightShader + /* glsl */`
 uniform sampler2D sceneDepth, noiseMap, airMap, pondMap;
 uniform mat4 invProjection, eyeToWorld;
-uniform vec2 middle, pondMiddle, carried, ribbons;
+uniform vec2 middle, pondMiddle, carried, ribbons, hero;
 uniform vec3 bow;
 uniform float mist, steam, powder, bowLight;
 uniform FairyLight fairies;
@@ -111,7 +111,7 @@ void main(){
         // Long ribbons run close over the snow, one behind the other.
         vec2 along=vec2(.88,-.47);
         vec2 s=vec2(dot(at,along),dot(at,vec2(-along.y,along.x)));
-        s.y+=.55*sin(.42*s.x-.9*clock)+.25*sin(1.1*s.x-2.3*clock);
+        s.y+=.55*sin(.42*s.x-.4*clock)+.25*sin(1.1*s.x-1.*clock);
         float ribbon=texture2D(noiseMap,vec2(s.x-ribbons.x,s.y*4.6)/25.).b, gust=texture2D(noiseMap,vec2(s.x-ribbons.y,s.y)/37.).r;
         float low=1.-smoothstep(.05,.34+.3*gust,y);
         thick+=powder*low*(smoothstep(.60,.86,ribbon+.30*(gust-.5))*3.6+.14);
@@ -126,6 +126,17 @@ void main(){
   // However thick it is, the land stays in sight.
   float most=.68;
   light*=most; through=1.-most*(1.-through);
+  if(powder>0.){
+    // Blown snow shuts off the distance. Banks of it drift past, now nearer and
+    // now further off, but never into the reach of a sword.
+    vec3 p=origin+dir*min(depth,(origin.y-(${groundY.toFixed(3)}))/down);
+    vec2 drift=p.xz-vec2(.88,-.47)*ribbons.y;
+    float bank=.62*texture2D(noiseMap,drift/33.).r+.38*texture2D(noiseMap,(drift-.5*vec2(.88,-.47)*ribbons.y)/12.).b;
+    float off=distance(p.xz,hero)+9.*(bank-.5);
+    float white=powder*(.10+.80*smoothstep(3.5,10.5,off));
+    vec3 pale=daylight.ambient*.86+daylight.zenith*.12+daylight.direct*.16;
+    light=mix(light,pale,white); through*=1.-white;
+  }
   if(bowLight>0.){
     // Red outside and violet inside, as broad as four moons, and only in the
     // air between here and what lies some way off.
@@ -168,7 +179,7 @@ export class Veil {
     this.uniforms = {
       ...cloudUniforms, daylight: dayNight.uniform, fairies: fairyLight, sceneDepth: { value: null as T.Texture | null }, noiseMap: { value: noise.target.texture },
       airMap: { value: this.empty as T.Texture }, pondMap: { value: this.ponds }, invProjection: { value: new T.Matrix4() }, eyeToWorld: { value: new T.Matrix4() },
-      middle: { value: this.middle }, pondMiddle: { value: this.pondMiddle }, carried: { value: new T.Vector2() }, ribbons: { value: new T.Vector2() },
+      middle: { value: this.middle }, pondMiddle: { value: this.pondMiddle }, carried: { value: new T.Vector2() }, ribbons: { value: new T.Vector2() }, hero: { value: new T.Vector2() },
       mist: { value: 0 }, steam: { value: 0 }, powder: { value: 0 }, bow: { value: new T.Vector3(0, -1, 0) }, bowLight: { value: 0 },
     };
     this.painter = new Painter(this.view, veilShader, this.uniforms);
@@ -191,13 +202,14 @@ export class Veil {
     if (!this.on) { this.settled = false; return; }
     const drift = .22 + 2.4 * Math.max(0, gale);
     u.carried.value.x += dt * drift * .88; u.carried.value.y -= dt * drift * .47;
-    u.ribbons.value.x += dt * (3 + 6.5 * Math.max(0, gale)); u.ribbons.value.y += dt * (2 + 4 * Math.max(0, gale));
+    u.ribbons.value.x += dt * (1.3 + 3.2 * Math.max(0, gale)); u.ribbons.value.y += dt * (.9 + 2.2 * Math.max(0, gale));
     // A true bow stands opposite the sun, where this camera hardly ever looks.
     // This one keeps to the upper part of the picture, and leans to that side.
     const { solar } = dayNight.uniform.value, ahead = camera.getWorldDirection(new T.Vector3()), pitch = Math.asin(ahead.y) - .22;
     const facing = Math.atan2(ahead.x, ahead.z), turn = T.MathUtils.euclideanModulo(Math.atan2(-solar.x, -solar.z) - facing + Math.PI, 2 * Math.PI) - Math.PI, side = facing + .34 * Math.sin(T.MathUtils.clamp(turn, -Math.PI / 2, Math.PI / 2));
     u.bow.value.set(Math.sin(side) * Math.cos(pitch), Math.sin(pitch), Math.cos(side) * Math.cos(pitch));
     if (!foggy) return;
+    u.hero.value.set(at.x, at.z);
     if (u.mist.value) this.mapPonds(at.x, at.z);
     if (!this.flowing) return;
     const cell = span / cells, x = Math.round(at.x / cell) * cell, z = Math.round(at.z / cell) * cell, { air, flows } = this, a = air.material.uniforms;
