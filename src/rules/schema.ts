@@ -20,7 +20,7 @@ import { ramNeck } from "../chimeraRam";
 import { slashSteps } from "../slashSteps";
 import { obstacleStumble } from "../stumble";
 import { strokeAim, swingRedirect } from "../swingRedirect";
-import { masterCuts, wheelingStroke } from "../wheelingStroke";
+import { wheelingStroke } from "../wheelingStroke";
 import { whirlwindEntry } from "../whirlwindEntry";
 import { drillMoves } from "./fixtures";
 import { weatherNames } from "../forecast";
@@ -121,9 +121,7 @@ export const BossStory = component("BossStory", group({
 export const SpawnBag = component("SpawnBag", group({ forms: list({ form: tiny() }, 48) }), arenas);
 
 // How long a boss still stays open after its attack.
-export const Exposed = component("Exposed", group({ left: num(), striking: flag(),
-  // A blow of its was turned aside, and it is open for this much longer.
-  turned: num() }), across(crawlers, chimeras));
+export const Exposed = component("Exposed", group({ left: num(), striking: flag() }), across(crawlers, chimeras));
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", group({
@@ -138,9 +136,8 @@ export const Study = component("Study", group({
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of horns they stand and are looked at.
   still: flag(true),
-  // A kill runs on into the next move, and a strike just before a blow lands
-  // turns it aside. `window` is how long that lasts, in seconds.
-  flow: flag(), counter: flag(), window: num(.3),
+  // A kill runs on into the next cut, and a cut into an attack is a deeper one.
+  flow: flag(), into: flag(),
   // One of these moves is played by itself, over and over.
   drill: maybeName(...drillMoves), drillAuto: flag(true),
   // Nobody comes, for as long as this is set.
@@ -153,8 +150,8 @@ export const Study = component("Study", group({
 export const Drill = component("Drill", group({
   move: name(...drillMoves), stage: name("set", "ready", "on", "after"), age: num(),
   // Whether it strikes by itself, which guard it begins from, and how many of
-  // its strikes are done.
-  auto: flag(), side: sign(), strikes: tiny(), laid: flag(),
+  // its strikes are done, the last of them during this pass.
+  auto: flag(), side: sign(), strikes: tiny(), pass: int(), laid: flag(),
   // Where he stands, and which way he looks.
   x: num(), z: num(), yaw: num(),
 }), arenas);
@@ -243,17 +240,19 @@ export const Footwork = component("Footwork", group({ steps: group(slashSteps), 
 export const Redirecting = component("Redirecting", group(swingRedirect), fighters);
 export const Wheeling = component("Wheeling", group(wheelingStroke), fighters);
 
-// What follows from a strike that killed somebody, or that met a blow.
+// What follows from a strike that killed somebody, or from one into an attack.
 export const Flow = component("Flow", group({
   // The last kill, how many there were in quick succession, and whether it has
   // still to be answered.
   felledAt: num(-Infinity), chain: tiny(), owed: flag(),
-  // Whom he turns to, and how long he has been done with everything but that.
+  // Whom he goes for, and how long he has been done with everything but that.
   next: entity(), waits: num(),
-  // Whose blow he meets, with what, whether it has got to him and whether the
-  // sword has got to it. Both stand still for a
-  // moment when it happens.
-  foe: entity(), cut: maybeName(...masterCuts), touched: flag(), met: flag(), holds: num(),
+  // One press is good for one more cut than it asks for. Whether that is still to
+  // come, and whether this is it.
+  spare: flag(), given: flag(),
+  // Who is swinging at him while he cuts, in which pass, whether that was told,
+  // and how far he has gone down into it, from 0 to 1.
+  into: entity(), pass: int(), marked: entity(), deep: num(),
   // The body as it was, to ease out of a move that is cut short.
   entry: group(whirlwindEntry), easedAt: num(-Infinity),
 }), fighters);
@@ -422,10 +421,6 @@ export const Reeling = component("Reeling", group({
   age: num(), duration: num(), distance: num(), direction: vec2(), x: num(), z: num(), strength: num(), drop: num(), air: num(),
   // A spray that was cut off: how far it had come, and where the neck pointed.
   interruptedSpit: maybe(), spitYaw: num(),
-}), enemies);
-// Its blow was turned aside. It hangs there for a moment, and then goes with it.
-export const Parried = component("Parried", group({
-  age: num(), cycle: num(), by: entity(), direction: vec2(), turn: num(), turned: num(),
 }), enemies);
 // A cut runs on for a few contact samples before the deepest one tells.
 export const Wounded = component("Wounded", group({ ...cutFields, damage: num(), score: num() }), enemies);

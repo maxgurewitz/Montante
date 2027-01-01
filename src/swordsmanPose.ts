@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -443,16 +443,17 @@ function swordsmanPose(
     // One weight transfer for each pass. Before touchdown the stance leg
     // carries the hips. Then let the rib cage keep travelling over the plant.
     const weight = wheelWeight * (1-passWeight);
+    const rewind = wheelRewind(wheel, e), crossed = lerp(wheelTransfer(wheel, e), 1, rewind);
     const settle = wheelSettle(wheel, e) * (1-passWeight);
     const support = (slash ? slash.lead[e] : Number(d > 0)) ? 1 : -1;
-    const shift = support * weight * (.21 * wheelTransfer(wheel, e) - .105) * (1 - pivotWeight) * (1 - mobile);
-    const wind = smootherstep(a, .04, .24) * (1 - wheelTransfer(wheel, e)) * (1-passWeight);
+    const shift = support * weight * (.21 * crossed - .105) * (1 - pivotWeight) * (1 - mobile);
+    const wind = smootherstep(a, .04, .24) * (1 - crossed) * (1-passWeight);
     // A straight strike has hardly any turn in it.
     const straight = wheelThrusting(wheel, e) || wheelOverhead(wheel, e), lunge = wheelLunge(wheel, e), tip = wheelTip(wheel, e);
     const turn = d * weight * (wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
-    const hips = smootherstep(a, .14, .45);
-    const chest = smootherstep(a, .34, .62);
-    const recover = smootherstep(a, .66, .95);
+    const hips = lerp(smootherstep(a, .14, .45), 1, rewind);
+    const chest = lerp(smootherstep(a, .34, .62), 1, rewind);
+    const recover = lerp(smootherstep(a, .66, .95), 1, rewind);
     hip.position.x += shift * Math.cos(travel);
     hip.position.z -= shift * across + .085 * settle - .035 * wind;
     // Load before a rising cut, then extend through the crossing. A
@@ -480,6 +481,21 @@ function swordsmanPose(
     rig.head.rotation.x += .06 * tall;
     // The looser he is, the more the whole trunk goes along.
     rig.spine.rotation.z += wheel.size[e] * turn * .16 * wheelReach(wheel, e);
+  }
+  const deep = wheel && gait?.deep ? gait.deep * (1 - .45 * mobile) : 0;
+  if (deep) {
+    // Into an attack. He sinks out of its line, towards the side where the sword
+    // is, and after the blow he goes on down, round and across to the other one.
+    const through = smootherstep(a, .40, .60), before = deep * smootherstep(a, 0, .30) * (1 - through);
+    const after = deep * through * (1 - smootherstep(a, .84, 1));
+    hip.position.y -= .17 * before + .21 * after;
+    hip.position.x += d * (.17 * before - .11 * after);
+    hip.rotation.z -= d * (.12 * before - .07 * after);
+    hip.rotation.x -= .12 * before + .16 * after;
+    hip.rotation.y += d * .20 * after;
+    rig.spine.rotation.z -= d * (.34 * before - .16 * after);
+    rig.spine.rotation.x -= .10 * before + .30 * after;
+    rig.spine.rotation.y += d * .34 * after;
   }
   // Lower the pelvis before the planted-foot solve so the knees flex
   // while the boots stay planted. Keep the gaze up as the trunk folds.

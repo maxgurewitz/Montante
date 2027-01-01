@@ -1,6 +1,6 @@
 import { MathUtils, Vector3 } from "three";
 import { cutEnd } from "../motion";
-import { type FlowMove, flows, leadWheel, queueFlow, wheelDriving, wheelDownright, wheelFlowing, wheelMeeting, wheelSpinning, wheelThrusting } from "../wheelingStroke";
+import { type FlowMove, flows, leadWheel, queueFlow, wheelDownright, wheelFlowing, wheelResting, wheelSpinning, wheelThrusting } from "../wheelingStroke";
 import { pistolBusy, pistolRecovering } from "./arsenal";
 import { bossesSeen } from "./companionSenses";
 import type { Entity } from "./ecs";
@@ -10,31 +10,37 @@ import { heading, turnTo } from "./footing";
 import { waitingForLift } from "./gifts";
 import type { Wounder } from "./hits";
 import { canAct, startMove } from "./moves";
-import { arena, BombCast, Facing, Flow, Footwork, GiftWalk, Held, Leaping, living, Position, Redirecting, Runner, Study, Swinging, Sword,
+import { arena, BombCast, Drill, Facing, Flow, Footwork, GiftWalk, Held, Leaping, living, Position, Redirecting, Runner, Study, Swinging, Sword,
   Wave, Wheeling, Whirling } from "./schema";
+import { longestStep, pointReach, sureReach } from "./situation";
 import { now, step } from "./time";
 
-// A kill doesn't stop him. What the killing blow left of its swing takes him
-// into the next move, and where the next enemy stands says which one that is.
+// A kill doesn't stop the sword. What the killing blow left of its swing takes it
+// into the next one, and where they stand says how.
 //
-//   a cut         | the blade goes on round to them, or over his head to the other side
-//   from overhead | it comes up again in front, and he steps past the body
-//   a thrust      | he walks through, with the point on the next one
-//   a long step   | and another one
-//   a spin        | the turning runs out towards most of them
+//   a cut         | on round behind him and through them the same way, or up over
+//                 | his head for somebody on the other side
+//   from overhead | it comes up through them from below
+//   a thrust      | a second one, a step further on
+//   a long way    | a long step with the blade low behind him
+//   a spin        | once more round, through most of them
 //   any           | he turns about to whoever is behind him
 //   nobody near   | the sword goes up on his shoulder, or he is done and stands up
 //
-// It is only to be looked at. None of these cut anybody, and whatever the player
-// does next comes at once.
+// All but the last are cuts like any other, with the same damage. He only begins
+// one that gets there. One press is good for one of them more than it asks for.
+// After that the next press keeps it going.
 
 // Whoever is further away than this hasn't anything to do with him yet.
-const near = 7.5, strideFrom = 3.4;
-const behind = MathUtils.degToRad(125);
+const near = 7.5;
+const behind = MathUtils.degToRad(125), ahead = MathUtils.degToRad(35), pressedAt = MathUtils.degToRad(45), inFront = MathUtils.degToRad(50);
+// From here on a cut needs a step to be sure of them, and from there the long one.
+const withoutStep = sureReach - .5, strideFrom = sureReach + .3;
+const reachOf = (move: FlowMove) => move === "walkThrough" ? pointReach + 1.9 : move === "turnOut" ? sureReach + 1 : sureReach + longestStep - .3;
 // Kills as close together as this belong together.
 const together = 3, loosest = 5;
 // A kill is answered from here in the stroke on, or within a moment of it.
-const answerFrom = .70, answerWithin = 1;
+const answerFrom = .66, answerWithin = 1;
 const easeSeconds = .18;
 
 type Next = { id: Entity; x: number; z: number; far: number };
@@ -60,76 +66,92 @@ export function felled(by: Entity, source: Wounder) {
 }
 
 const goes = (f: Entity) => Runner.motion.at(f).lengthSq() > .06;
-function choose(f: Entity): { move: FlowMove; toward: number; next: Entity } | undefined {
-  const around = others(f, near), next = around[0], yaw = Facing.yaw[f], swinging = swingOf(f) >= 0;
-  if (!next) {
-    // Neither of these is for somebody on the run.
-    if (goes(f)) return;
-    const [far] = others(f, Infinity);
-    return far || Wave.queued[arena] ? { move: "shoulder", toward: far ? headingTo(f, far) : yaw, next: far?.id ?? 0 } : { move: "salute", toward: yaw, next: 0 };
-  }
-  const spun = swinging && wheelSpinning(Wheeling, f);
-  const to = spun && around.length > 1 ? thickest(f, around) : next, toward = headingTo(f, to), off = turnTo(yaw, toward);
-  const move: FlowMove = spun && around.length > 1 ? "windOut"
+type Chosen = { move: FlowMove; toward: number; next: Entity };
+// `pressed` is where the player has asked for the next strike.
+function chooseCut(f: Entity, pressed: number | undefined): Chosen | undefined {
+  const around = others(f, near).filter(one => pressed === undefined || Math.abs(turnTo(pressed, headingTo(f, one))) < pressedAt);
+  if (!around.length) return;
+  const swinging = swingOf(f) >= 0, spun = swinging && wheelSpinning(Wheeling, f) && around.length > 1;
+  const to = spun ? thickest(f, around) : around[0], toward = headingTo(f, to), off = turnTo(Facing.yaw[f], toward);
+  const move: FlowMove = spun ? "windOut"
     : Math.abs(off) > behind ? "turnOut"
-    : !swinging || wheelDownright(Wheeling, f) ? "rebound"
-    : wheelThrusting(Wheeling, f) ? "walkThrough"
-    : wheelDriving(Wheeling, f) && next.far > strideFrom ? "stride"
+    : swinging && wheelThrusting(Wheeling, f) && Math.abs(off) < ahead ? "walkThrough"
+    : (!swinging || wheelDownright(Wheeling, f)) && Math.abs(off) < pressedAt ? "rebound"
+    : to.far > strideFrom && Math.abs(off) < inFront ? "stride"
     // The blade went to his left if it came from the right.
     : off * Sword.side[f] > -.3 ? "carryOn" : "rollOver";
-  return { move, toward, next: to.id };
+  return to.far <= reachOf(move) ? { move, toward, next: to.id } : undefined;
 }
+function chooseRest(f: Entity): Chosen | undefined {
+  // Neither of these is for somebody on the run.
+  if (goes(f) || others(f, near).length || Drill.has(arena) && !isRest(Drill.move.of(arena))) return;
+  const [far] = others(f, Infinity);
+  return far || Wave.queued[arena] ? { move: "shoulder", toward: far ? headingTo(f, far) : Facing.yaw[f], next: far?.id ?? 0 } : { move: "salute", toward: Facing.yaw[f], next: 0 };
+}
+const isRest = (move: string) => move === "shoulder" || move === "salute";
 const size = (f: Entity) => (Math.max(1, Flow.chain[f]) - 1) / (loosest - 1);
 const idle = (f: Entity) => swingOf(f) < 0 && canAct(f) && isStanding(f) && !isOffBalance(f) && !Leaping.has(f) && !Whirling.has(f) && !Held.has(f) &&
   !GiftWalk.has(f) && !BombCast.has(f) && !pistolBusy(f) && !pistolRecovering(f) && !waitingForLift(f);
 
 // Before his sword moves.
 export function followKill(f: Entity) {
-  if (!Study.flow[arena] && !Study.counter[arena]) { Flow.remove(f); return; }
+  if (!Study.flow[arena] && !Study.into[arena]) { Flow.remove(f); return; }
   Flow.ensure(f);
+  const wheel = Wheeling.has(f);
   if (Flow.owed[f]) {
-    const stroke = swingOf(f), wheel = Wheeling.has(f);
     if (now - Flow.felledAt[f] > answerWithin) Flow.owed[f] = 0;
-    else if (wheel ? !isUnwinding(f) && !Wheeling.queued.of(f) && !wheelFlowing(Wheeling, f) && stroke >= answerFrom : idle(f)) {
-      const chosen = choose(f);
+    else if (wheel ? !isUnwinding(f) && !queuesFlow(f) && swingOf(f) >= answerFrom : idle(f)) {
+      const pressed = wheel && Wheeling.queued.of(f) ? Wheeling.inputHeading[f] : undefined;
+      const chosen = pressed === undefined && !Flow.spare[f] ? chooseRest(f) : chooseCut(f, pressed) ?? (pressed === undefined ? chooseRest(f) : undefined);
       if (chosen) {
-        Flow.owed[f] = 0;
-        Flow.next[f] = chosen.next;
-        if (wheel) queueFlow(Wheeling, f, chosen.move, chosen.toward, size(f));
+        const { move, toward, next } = chosen;
+        Flow.next[f] = next;
+        Flow.given[f] = Number(pressed === undefined);
+        if (pressed === undefined && !isRest(move)) Flow.spare[f] = 0;
+        if (wheel) queueFlow(Wheeling, f, move, toward, size(f));
         else {
           easeOver(f);
-          startMove(f, chosen.toward, chosen.move);
+          startMove(f, toward, move);
           Wheeling.size[f] = size(f);
-          setOut(f);
         }
       }
+      // They may still come near enough before he is done.
+      if (chosen || swingOf(f) > .9 || !wheel) Flow.owed[f] = 0;
     }
   }
   if (!Wheeling.has(f) || !wheelFlowing(Wheeling, f)) return;
   // Whoever he turned to has gone somewhere else. He doesn't wait for them.
   if (Wheeling.phase[f] < 1) Flow.waits[f] = 0;
-  else if ((Flow.waits[f] += step) > .15) { breakFlow(f); return; }
-  const move = Wheeling.attack.of(f);
-  if (goes(f)) {
-    // His legs are the player's. The sword goes its own way meanwhile.
-    if (move === "shoulder" || move === "salute") breakFlow(f);
-    else leadWheel(Wheeling, f, heading(Runner.motion.x[f], Runner.motion.y[f]));
-  } else if (Wheeling.phase[f] < .7 && move !== "salute") {
-    const all = others(f, Infinity), to = all.find(({ id }) => id === Flow.next[f]) ?? all[0];
-    // A turn that is under way can only be bent a little.
-    if (to && Math.abs(turnTo(Wheeling.target[f], headingTo(f, to))) < .9) leadWheel(Wheeling, f, headingTo(f, to));
-  }
+  else if ((Flow.waits[f] += step) > .15) { cutShort(f); return; }
+  if (wheelResting(Wheeling, f) && goes(f)) { cutShort(f); return; }
+  if (Wheeling.phase[f] > (wheelResting(Wheeling, f) ? .7 : .5) || Wheeling.attack.of(f) === "salute") return;
+  const all = others(f, Infinity), to = all.find(({ id }) => id === Flow.next[f]) ?? (wheelResting(Wheeling, f) ? all[0] : undefined);
+  // A turn that is under way can only be bent a little.
+  if (to && Math.abs(turnTo(Wheeling.target[f], headingTo(f, to))) < .9) leadWheel(Wheeling, f, headingTo(f, to));
 }
-// How far he steps with it. Never up against the next one, and not at all while
-// the player moves him.
-const strides: Partial<Record<FlowMove, number>> = { rebound: .75, walkThrough: .80, stride: 1.25, carryOn: .30, windOut: .20 };
+// How far he steps with it: as far as it takes to be sure of them.
 export function setOut(f: Entity) {
-  const [next] = others(f, near), far = strides[Wheeling.attack.of(f) as FlowMove] ?? 0;
-  Footwork.steps.lunge[f] = goes(f) ? 0 : Math.min(far, Math.max(0, next ? next.far - 2.4 : far));
+  if (wheelResting(Wheeling, f)) return;
+  const next = others(f, near).find(({ id }) => id === Flow.next[f]), far = next ? next.far : 0;
+  const closing = goes(f) ? .5 * Math.max(0, -Math.sin(Wheeling.inputHeading[f]) * Runner.motion.x[f] - Math.cos(Wheeling.inputHeading[f]) * Runner.motion.y[f]) : 0;
+  Footwork.steps.lunge[f] = wheelThrusting(Wheeling, f) ? MathUtils.clamp(far - closing - pointReach + .7, .6, 2.5)
+    : goes(f) && far - closing < withoutStep ? 0 : MathUtils.clamp(far - closing - withoutStep, Wheeling.attack.of(f) === "stride" ? .7 : .25, longestStep);
 }
 
-// The player has no hand in this stroke: its aim is its own.
-export const actsAlone = (f: Entity) => Wheeling.has(f) && (wheelFlowing(Wheeling, f) || wheelMeeting(Wheeling, f));
+// The player has no hand in this stroke, unless another one is on its way.
+export const actsAlone = (f: Entity) => Wheeling.has(f) && (queuesFlow(f) || wheelFlowing(Wheeling, f) && !Wheeling.queued.of(f));
+// Another strike is asked for. A cut runs on into it, as they always do. Whether
+// that follows from a kill as well is settled when this one is over.
+export function asked(f: Entity) {
+  if (!Flow.has(f)) return;
+  Flow.spare[f] = 1;
+  if (!Wheeling.has(f)) return;
+  if (wheelResting(Wheeling, f)) cutShort(f);
+  else if (queuesFlow(f)) {
+    Wheeling.queued.set(f, undefined);
+    Flow.owed[f] = 1;
+  }
+}
 
 // ---- Cut short
 function easeOver(f: Entity) { if (now - Flow.easedAt[f] >= easeSeconds) Flow.easedAt[f] = now; }
@@ -144,13 +166,14 @@ export function cutShort(f: Entity) {
   Wheeling.remove(f);
   setSwing(f, -1);
   Footwork.active[f] = 0;
-  if (Flow.has(f)) { easeOver(f); Flow.foe[f] = 0; }
+  if (Flow.has(f)) { easeOver(f); Flow.into[f] = 0; }
 }
-export function breakFlow(f: Entity) {
+// Something else comes first. What nobody asked for makes way at once.
+export function breakFlow(f: Entity, struck = false) {
   if (!Flow.has(f)) return;
   Flow.owed[f] = 0;
   if (!Wheeling.has(f)) return;
-  if (wheelFlowing(Wheeling, f)) cutShort(f);
+  if (wheelResting(Wheeling, f) || !struck && Flow.given[f] && wheelFlowing(Wheeling, f)) cutShort(f);
   // It hasn't begun yet. A stroke that is nearly over is over.
   else if (queuesFlow(f)) {
     Wheeling.queued.set(f, undefined);
@@ -161,9 +184,8 @@ const queuesFlow = (f: Entity) => flows.some(move => move === Wheeling.queued.of
 // A blow takes him out of it, and out of his run of kills.
 export function spoilFlow(f: Entity) {
   if (!Flow.has(f)) return;
-  breakFlow(f);
+  breakFlow(f, true);
   Flow.chain[f] = 0;
-  Flow.foe[f] = 0;
 }
 export function easing(f: Entity) {
   if (!Flow.has(f)) return;

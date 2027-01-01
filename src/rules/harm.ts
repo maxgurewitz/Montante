@@ -16,7 +16,6 @@ import { AcidStream, Away, Downed, Enemy, Facing, Fallen, Gait, Health, HeavySte
 import type { Entity } from "./ecs";
 import { healthOf, incomingDamageScale, isHere, isOffBalance, isStanding, mateOf, maxHealth, rigOf, steady, swingOf } from "./fighter";
 import { finishRefill } from "./gifts";
-import { turnsAside } from "./counter";
 import { fx } from "./effects";
 import { spoilFlow } from "./flow";
 import { finishWounds } from "./enemies";
@@ -38,7 +37,6 @@ export function hurtFighters() {
 }
 function hurt(f: Entity, i: number, heading: Vector2 | undefined, weight: StaggerImpact | undefined): boolean {
   if (!isStanding(f) || healthOf(f) === 0 || now < Runner.invincibleUntil[f] || (Knocked.has(f) && fallRolling(Knocked, f))) return false;
-  if (turnsAside(f, HeroHits.by[i])) return false;
   spoilFlow(f);
   finishRefill(f);
   Runner.struckAt[f] = now;

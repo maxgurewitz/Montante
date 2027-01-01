@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openRules } from "./rules.support.mjs";
 
-// Kills that run on into the next move, and cuts into an attack. They belong to
-// one fixture, which can also play each of them by itself.
+// Kills that run on into the next cut, and deeper cuts into an attack. They
+// belong to one fixture, which can also play each of them by itself.
 const r = await openRules();
 test.after(() => r.close());
 const { drillMoves } = await r.load("/src/rules/fixtures.ts");
-const { flows, masterCuts } = await r.load("/src/wheelingStroke.ts");
+const { flows } = await r.load("/src/wheelingStroke.ts");
+const { rigOf } = await r.load("/src/rules/fighter.ts");
+const { bestiary } = await r.load("/src/bestiary.ts");
+const rests = ["shoulder", "salute"], cuts = flows.filter(move => !rests.includes(move)), foes = ["wolf", "goat", "bull"];
 
 function start({ fixture = "flow", study = {} } = {}) {
   const game = new r.Game().enter(), heard = [];
@@ -49,23 +52,45 @@ for (const move of drillMoves) test(`"${move}" comes out from either guard`, () 
   const scene = shown(move);
   const { moves, sides } = play(scene, 2);
   assert.deepEqual(sides, [1, -1]);
-  if (move === "chain") { assert.equal(scene.count("enemyKilled"), 8); assert.ok(scene.count("flourish") >= 6); return; }
-  assert.equal(moves.filter(name => name === move).length, 2, moves.join(" "));
-  assert.equal(scene.count("parried"), masterCuts.includes(move) ? 2 : 0);
   assert.equal(scene.count("hurt"), 0);
+  if (foes.includes(move)) { assert.equal(scene.count("cutInto"), 2); assert.equal(scene.count("enemyKilled") + scene.count("enemyHit"), 2); return; }
+  assert.equal(scene.count("cutInto"), 0);
+  if (move === "chain") { assert.equal(scene.count("enemyKilled"), 8); assert.deepEqual(moves.filter(name => flows.includes(name)), [..."12"].flatMap(() => ["carryOn", "rollOver", "turnOut"])); return; }
+  assert.equal(moves.filter(name => name === move).length, 2, moves.join(" "));
+  // One falls to the strike, and everybody else to what follows from it.
+  assert.equal(scene.count("enemyKilled"), rests.includes(move) ? 2 : move === "windOut" ? 8 : 4);
 });
 
-test("nobody is cut by a move that only follows a kill", () => {
-  for (const move of ["carryOn", "turnOut", "windOut"]) {
-    const scene = shown(move);
-    // All of them within reach.
-    play(scene, 1, now => {
-      if (!flows.includes(now)) return;
-      for (const e of r.living.enemies) { r.Position.x[e] = r.Position.x[scene.f] + 1.5; r.Position.z[e] = r.Position.z[scene.f]; }
-    });
-    assert.equal(scene.count("enemyKilled"), 1);
-    assert.equal(scene.count("enemyHit"), move === "windOut" ? scene.count("enemyHit") : 0);
+test("one press kills once more at the most", () => {
+  const scene = start(), { f } = scene, { x, z } = r.Position.at(f), cut = new Set();
+  const put = (dx, dz) => { const e = r.addEnemy(bestiary.findIndex(({ species }) => species === "hyena"), x + dx, z + dz); r.Health.left[e] = 1; return e; };
+  // All round him, so that there is always another one in reach.
+  for (const [dx, dz] of [[0, -2.2], [-3.6, 0], [0, 3.6], [3.6, 0], [-3.4, 3.4]]) put(dx, dz);
+  for (let t = 0; t < 200; t++) {
+    for (const e of r.living.enemies) r.Enemy.timer[e] = 9;
+    scene.tick({ acts: t ? [] : [{ k: "strike", heading: 0 }] });
+    if (scene.move()) cut.add(r.Sword.strike[f]);
   }
+  assert.ok(cut.size <= 2, `${cut.size} cuts`);
+});
+
+test("the sword never jumps from one kill into the next", () => {
+  // Its turning from tick to tick, in radians per second. No more than in the
+  // cut from overhead, which the whole game has.
+  const jolts = move => {
+    const scene = shown(move);
+    let before, turning, worst = 0;
+    play(scene, 1, () => {
+      const { bladeTip, bladeHeel, root } = rigOf(scene.f);
+      root.updateMatrixWorld(true);
+      const steel = bladeTip.getWorldPosition(bladeTip.position.clone()).sub(bladeHeel.getWorldPosition(bladeTip.position.clone())).normalize();
+      const turn = before?.clone().cross(steel).multiplyScalar(60), stage = r.Drill.stage.of(r.arena);
+      if (turning && stage !== "set") worst = Math.max(worst, turn.distanceTo(turning));
+      before = steel; turning = stage === "set" ? undefined : turn;
+    });
+    return worst;
+  };
+  for (const move of [...cuts, "chain"]) { const worst = jolts(move); assert.ok(worst < 15, `${move}: ${worst.toFixed(1)}`); }
 });
 
 const acts = { strike: { k: "strike", heading: 2 }, leap: { k: "leap", heading: 2 }, press: { k: "press" } };
@@ -88,81 +113,49 @@ test("walking off ends a move that is for standing still", () => {
   assert.equal(scene.move(), undefined);
 });
 
-test("a cut meets a blow only in time, and only towards it", () => {
-  // Seconds before the blow lands, and how far off he strikes.
-  const strikes = (before, off = 0, study = {}) => {
-    const scene = shown("wrath", { drillAuto: false });
+test("a cut into an attack is no later, hurts as much and risks as much as any other", () => {
+  // `held` seconds to go until the blow lands. He strikes either way.
+  const strikes = (into, held, foe = "goat") => {
+    const scene = shown(foe, { drillAuto: false }), { f } = scene;
     for (let i = 0; i < 400 && r.Drill.stage.of(r.arena) !== "ready"; i++) scene.tick();
+    const [e] = r.living.enemies.list(), health = r.Health.left[e], at = r.Position.at(f), to = r.Position.at(e);
     r.Study.drill.set(r.arena, undefined);
-    for (const [name, value] of Object.entries(study)) r.Study[name][r.arena] = value;
-    const [foe] = r.living.enemies.list(), { f } = scene;
-    // It was held back at .30.
-    for (let i = 0; i < Math.round((.30 - before) * 60); i++) scene.tick();
-    const at = r.Position.at(f), to = r.Position.at(foe), health = r.Health.left[f];
-    scene.tick({ acts: [{ k: "strike", heading: Math.atan2(at.x - to.x, at.z - to.z) + off }] });
-    for (let i = 0; i < 45; i++) scene.tick();
-    return { met: scene.count("parried"), lost: health - r.Health.left[f] };
+    r.Study.into[r.arena] = into;
+    for (let i = 0; i < held; i++) scene.tick();
+    scene.tick({ acts: [{ k: "strike", heading: Math.atan2(at.x - to.x, at.z - to.z) }] });
+    let landed = 0, deep = 0;
+    for (let t = 1; t < 70; t++) {
+      scene.tick();
+      if (!landed && scene.count("enemyHit") + scene.count("enemyKilled")) { landed = t; }
+      deep = Math.max(deep, r.Flow.has(f) ? r.Flow.deep[f] : 0);
+    }
+    return { landed, lost: health - r.Health.left[e], hurt: scene.count("hurt"), told: scene.count("cutInto"), deep: deep > .5 };
   };
-  assert.deepEqual(strikes(.28), { met: 1, lost: 0 });
-  assert.deepEqual(strikes(.18), { met: 1, lost: 0 });
-  assert.equal(strikes(.06).met, 0);
-  assert.ok(strikes(.06).lost > 0);
-  assert.equal(strikes(.28, 1.2).met, 0);
-  assert.equal(strikes(.28, 0, { window: .05 }).met, 0);
-  assert.equal(strikes(.28, 0, { counter: 0 }).met, 0);
+  const plain = strikes(0, 0), deep = strikes(1, 0);
+  // The lean moves the edge by a hair, so it is the same to a thirtieth of a second.
+  assert.ok(Math.abs(deep.landed - plain.landed) <= 2);
+  assert.equal(deep.lost, plain.lost);
+  assert.equal(deep.hurt, plain.hurt);
+  assert.ok(deep.landed && deep.told === 1 && deep.deep && !deep.hurt);
+  assert.ok(!plain.told && !plain.deep);
+  // Too late. Nothing turns the blow aside.
+  const late = strikes(1, 40), lateAnyway = strikes(0, 40);
+  assert.ok(late.hurt > 0);
+  assert.equal(late.hurt, lateAnyway.hurt);
 });
-
-const { threats } = await r.load("/src/rules/counter.ts");
-const { bestiary } = await r.load("/src/bestiary.ts");
-// Everyone attacks as they always do, and he strikes at the last moment but one.
-function meetAll(scene, ticks, keep) {
-  const { f } = scene, cuts = new Set();
-  let last = -99, after = 0;
-  for (let t = 0; t < ticks; t++) {
-    r.Health.left[f] = 100;
-    keep(t);
-    const threat = t - last > 50 ? [...threats(f)].find(({ landsIn }) => landsIn < .28) : undefined, hurt = scene.count("hurt");
-    scene.tick({ acts: threat ? [{ k: "strike", heading: threat.heading }] : [] });
-    if (threat) { last = t; cuts.add(threat.cut); }
-    if (t - last < 20) after += scene.count("hurt") - hurt;
-  }
-  return { met: scene.count("parried"), cuts: [...cuts].sort(), after };
-}
-// The ram and the macaque are kept close. From farther off one charges and the
-// other throws, and neither can be met.
-for (const [species, far, ...cuts] of [["bull", 3.2, "crooked"], ["crocodile", 3.2, "crooked"], ["goat", 1.6, "crooked"], ["wolf", 3.2, "thwart", "wrath"],
-  ["hyena", 3.2, "wrath"], ["monkey", 1.6, "thwart"], ["jackal", 1.6, "thwart", "wrath"]]) test(`the blows of a ${species} can be met`, () => {
-  const scene = start(), { f } = scene, { x, z } = r.Position.at(f);
-  const e = r.addEnemy(bestiary.findIndex(entry => entry.species === species), x, z - far);
-  const { met, cuts: used, after } = meetAll(scene, 800, () => {
-    r.Health.left[e] = 900;
-    if (far < 2 && !r.Attacking.has(e) && !r.Reeling.has(e)) { r.Position.x[e] = r.Position.x[f]; r.Position.z[e] = r.Position.z[f] - far; }
-  });
-  assert.ok(met >= 2, `${met} met`);
-  assert.deepEqual(used.filter(cut => !cuts.includes(cut)), []);
-  assert.equal(after, 0);
-});
-test("the Chimera's swipes can be met, and leave it open", () => {
-  const scene = start({ study: { alone: false, foe: "chimera", foeCount: 1 } }), { f } = scene, { chimera, Mind } = r;
-  let open = 0;
-  const { met, after } = meetAll(scene, 1500, t => {
-    if (!Mind.has(chimera)) return;
-    if (r.Exposed.has(chimera) && r.Exposed.turned[chimera] > 0) open++;
-    if (t < 560 || /wind|rush/.test(Mind.state.of(chimera)) || r.Swinging.has(f)) return;
-    const yaw = r.Facing.yaw[chimera];
-    r.Position.x[f] = r.Position.x[chimera] - Math.sin(yaw) * 3;
-    r.Position.z[f] = r.Position.z[chimera] - Math.cos(yaw) * 3;
-  });
-  assert.ok(met >= 2 && open > 60, `${met} met`);
-  assert.equal(after, 0);
+test("whoever isn't attacking gets an ordinary cut", () => {
+  const scene = shown("carryOn");
+  let deep = 0;
+  play(scene, 1, () => { deep = Math.max(deep, r.Flow.deep[scene.f]); });
+  assert.equal(deep, 0);
 });
 
 test("the rest of the game has none of this", () => {
   const plain = start({ fixture: null });
-  assert.equal(r.Study.flow[r.arena] + r.Study.counter[r.arena], 0);
+  assert.equal(r.Study.flow[r.arena] + r.Study.into[r.arena], 0);
   assert.ok(!r.Flow.has(plain.f));
   for (const fixture of ["gale-gloves", "chimera", "answers", "wheellock"]) {
     start({ fixture });
-    assert.equal(r.Study.flow[r.arena] + r.Study.counter[r.arena], 0, fixture);
+    assert.equal(r.Study.flow[r.arena] + r.Study.into[r.arena], 0, fixture);
   }
 });

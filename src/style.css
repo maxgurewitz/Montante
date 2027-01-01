@@ -658,8 +658,6 @@ small {
 #game:is([data-winter], [data-fight]) .wave { visibility:hidden; }
 #fight-tools button { min-width:0; }
 #flow-tools { flex:1 1 100%; display:flex; flex-wrap:wrap; justify-content:center; gap:0 1rem; }
-#flow-tools input[type=range] { width:5.5rem; min-width:0; height:34px; }
-#flow-tools output { min-width:2.7rem; font-variant-numeric:tabular-nums; }
 @media (min-width:741px) { #fight-tools { gap:.3rem .7rem; } #fight-foe { width:9rem; } }
 @media (max-width:740px) {
   #winter-tools { top:calc(4.1rem + env(safe-area-inset-top)); width:94vw; max-width:24rem; gap:0 .8rem; }
