@@ -102,13 +102,15 @@ test("someone alone straight ahead gets the overhead cut, and further off a stab
   assert.deepEqual(names(play({ distance: k => [2.2, 3.8, 4.6][k % 3] }).passes), ["overhead", "overhead", "stab", "overhead", "overhead", "stab"]);
   assert.equal(play({ ...alone.near, walk: () => -1, strikes: 2 }).passes[1].attack, "highYield".replace("high", "low"), "whoever backs away is not carried forward");
 });
-test("the further off, the wider the angle at which only a straight strike gets there", () => {
+test("a straight strike has the front, and the driving step both sides of whoever is a step away", () => {
   const at = (distance, degrees, more) => play({ heading: () => degrees * Math.PI / 180, distance: () => distance, strikes: 1, still: true, ...more });
   const straight = ["overhead", "stab"];
-  for (const side of [-1, 1]) for (const [d, inside, outside] of [[1.6, 6.5, 8.5], [3.2, 6.5, 8.5], [4, 26, 31], [4.45, 41, 47], [4.7, 58, 64], [5, 73, 77], [5.4, 73, 77]]) {
+  for (const side of [-1, 1]) for (const [d, inside, outside] of [[1.6, 6.5, 8.5], [3.2, 6.5, 8.5], [3.5, 18.5, 21.5], [4, 18.5, 21.5], [4.45, 18.5, 21.5], [4.85, 18.5, 21.5], [5, 73, 77], [5.4, 73, 77]]) {
     assert.ok(straight.includes(at(d, side * inside).passes[0].attack), `${d} m, ${inside}°`);
     assert.ok(!straight.includes(at(d, side * outside).passes[0].attack), `${d} m, ${outside}°`);
   }
+  for (const [form, i] of [[tall, 0], [small, 1]]) for (const degrees of [-120, -60, -25, 25, 60, 120]) for (const d of [3.3, 3.5, 4.2, 4.85])
+    assert.equal(at(d, degrees, { form }).passes[0].attack === forms.far[i], d > 3.4, `${d} m, ${degrees}°`);
   // Wherever a wide strike is chosen up to there, it does get to its foe.
   for (const lead of [0, 1]) for (const form of [small, tall]) for (const degrees of [-70, -50, -30, 30, 50, 70]) for (const d of [2.4, 3.6, 4.2, 4.6, 4.88, 5.1, 5.4]) {
     const { passes, ticks } = at(d, degrees, { lead, form }), where = `${passes[0].attack} at ${d} m, ${degrees}°, guard ${lead}`;
@@ -118,6 +120,15 @@ test("the further off, the wider the angle at which only a straight strike gets 
     const own = ticks.filter(t => t.swinging);
     for (let k = 2; k < own.length - 1; k++) if (own[k].phase < .9) for (const i of [0, 1])
       if ([k - 2, k - 1, k, k + 1].every(n => own[n].balls[i].y < .002)) assert.ok(own[k].balls[i].distanceTo(own[k - 1].balls[i]) < .035, `${where}: boot ${i} slides at ${own[k].phase.toFixed(2)}`);
+  }
+});
+test("whoever runs in takes the driving step as well, and it lands", () => {
+  for (const form of [small, tall]) for (const lead of [0, 1]) for (const degrees of [-60, 25, 60]) for (const d of [3.6, 4.2, 4.8]) {
+    const { passes, ticks } = play({ form, lead, strikes: 1, still: true, walk: () => 1, distance: () => d, heading: () => degrees * Math.PI / 180 });
+    const where = `${d} m, ${degrees}°, guard ${lead}`;
+    // Unless the run alone takes him to someone upright.
+    assert.ok(forms.far.includes(passes[0].attack) || form === tall && d < 4.2, `${passes[0].attack} at ${where}`);
+    assert.ok(ticks.some(t => t.struck), `${where}: no hit`);
   }
 });
 test("near by, the overhead cut comes with a step no longer than usual", () => {
