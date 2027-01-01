@@ -21,7 +21,7 @@ declare module "virtual:cyclops-speech" {
 
 // The finished models, if a build has made them. See baked.ts.
 declare module "virtual:models" {
-  export const url: string | undefined;
+  export const url: string;
   export const size: number;
 }
 declare module "virtual:hero-face" {
@@ -29,5 +29,5 @@ declare module "virtual:hero-face" {
   export default encoded;
 }
 declare module "virtual:body-shade" {
-  export const url: string | undefined;
+  export const url: string;
 }

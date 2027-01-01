@@ -44,6 +44,7 @@ import { Show } from "./view/show";
 import { Stage, type Country } from "./view/stage";
 import { openPack } from "./baked";
 import { fetchModels } from "./modelPack";
+import { BodyShades } from "./view/bodyShades";
 import { prepareShaders, uploadLate } from "./view/warmup";
 import { seasonOf } from "./season";
 import { nextBoss } from "./bestiary";
@@ -93,6 +94,7 @@ const controls = new Controls(() => mode === "playing" && !dawn, () => desk.tell
 const hud = new Hud(stage), guide = new Guide(sound);
 const show: Show = new Show(stage, guide, hud, hands, controls, { checkpoint, lost });
 const study = new StudyTools(stage, show, cameraman, change);
+const shades = new BodyShades();
 const pointer = new Pointer(canvas, controls, hands, cameraman, {
   open: () => mode === "playing" && !dawn,
   locked: () => cameraman.locked(subject()),
@@ -541,7 +543,7 @@ function draw(dt: number) {
   stage.follow();
   study.showSeason();
   study.showWeather();
-  study.shadeCast();
+  shades.update(show);
   stage.snow.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, show.hounds, clock, moving ? dt : 0, middle);
   heat.begin();
@@ -558,9 +560,9 @@ async function prepare() {
   }
   stage.resize();
   reset(false);
-  await study.loadShades();
-  study.shadeCast();
-  await prepareShaders(stage, show, study.shadeFigure);
+  await shades.load(stage);
+  shades.update(show);
+  await prepareShaders(stage, show, shades.wear);
   laidOut = true;
   menus.hear();
   if (document.hidden) desk.tell({ k: "hidden", on: true });
