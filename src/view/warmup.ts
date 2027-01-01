@@ -1,6 +1,6 @@
 import { Group, Mesh, Plane, Scene, Triangle, Vector3 } from "three";
 import { AirWake } from "../airWake";
-import { bestiary, isFolk } from "../bestiary";
+import { bestiary } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
 import { Cyclops } from "../cyclops";
@@ -8,7 +8,6 @@ import { hideReady, hideTexture } from "../cyclopsSurface";
 import type { CorpseStore } from "../corpseStore";
 import { enemyImageLoads } from "../enemyAtlases";
 import { DeathFX, Figure } from "../figures";
-import { folkSkins } from "../folkSplats";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
 import type { Blow } from "../sever";
@@ -48,22 +47,17 @@ export async function prepareShaders(stage: Stage, show: Show, dress: (fig: Figu
   // at a time here, and not all at once as it is put together.
   const { worn } = newCoats;
   wearNewCoats(false);
-  // One of the fixtures shows some of them in two skins.
-  const { splats } = folkSkins, looks = [...bestiary.map((_, form) => ({ form, splats: false })), ...folkSkins.offered ? [...bestiary.keys()].filter(isFolk).map(form => ({ form, splats: true })) : []];
-  for (const [i, look] of looks.entries()) {
-    const { form } = look;
-    folkSkins.splats = look.splats;
+  for (const form of bestiary.keys()) {
     const fig = new Figure(true, form);
     dress(fig);
     if (hasHair(form)) for (const _ of fig.growCoat()) await pace.breathe();
     previews.push(fig);
     surfaces.push(...creatureSurfaces(fig.bones));
     skins.push(...fig.bones.map(({ node }) => node.children[0] as Mesh));
-    loadingProgress(60 + 4 * (i + 1) / looks.length);
+    loadingProgress(60 + 4 * (form + 1) / bestiary.length);
     await pace.breathe();
   }
   wearNewCoats(worn);
-  folkSkins.splats = splats;
   // The rules' own skeletons share the shapes that were just built.
   for (const _ of buildRigs()) await pace.breathe();
   // The Feather cloak hangs nowhere while he wears the other one.

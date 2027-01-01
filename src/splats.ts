@@ -18,7 +18,6 @@ import { folkSplatAttributes, folkSplatVaryings, folkSplatVertex } from "./folkS
 import { solidSkinShader, solidVaryings } from "./solidSkin";
 import { folkLighting, folkMaterial } from "./folkSurface";
 import { grainOf, hornAttribute, type HornGrain, hornLighting, hornMaterial, hornShine, hornVertex } from "./hornSurface";
-import { clayShader, clayVaryings } from "./claySkin";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { seasonShader, yearShader } from "./season";
@@ -96,9 +95,7 @@ export function setSplatBrazierLights(
 // The quad encloses the perspective projection of the oriented covariance
 // ellipsoid. Its corners are not samples and never define the visible shape.
 export const splatVertexShader = /* glsl */ `
-#ifdef CLAY_SKIN
-${clayShader}
-#elif defined(SOLID_SKIN)
+#ifdef SOLID_SKIN
 ${solidSkinShader}
 #else
 #ifdef LIFT_OCCUPANT
@@ -1074,11 +1071,7 @@ flat varying float cabinLight;
 flat varying vec3 ramSample;
 #endif
 #ifdef SOLID_SKIN
-#ifdef CLAY_SKIN
-${clayVaryings}
-#else
 ${solidVaryings}
-#endif
 vec2 cameraSlope;
 const mat3 inverseAxes=mat3(1.);
 #else
@@ -2122,7 +2115,7 @@ void main() {
     lit=lid*illumination*(1.-.38*crease)*(.5+coarse);
   }else
   #endif
-  #if defined(BEASTFOLK) && defined(CHIMERA_GAZE) && !defined(SOLID_SKIN) && !defined(FOLK_SPLAT)
+  #if defined(BEASTFOLK) && defined(CHIMERA_GAZE) && !defined(FOLK_SPLAT)
   if(metal==-6.){
     if(rr>=1.)discard;
     lit=eyeball(unitSurface,normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*unitSurface),viewDirection,key,sky,emberLight);
@@ -2397,17 +2390,17 @@ void main() {
   ${cyclopsLighting}
   }
   #endif
-  #if defined(BEASTFOLK) && (defined(SOLID_SKIN) || defined(FOLK_SPLAT))
+  #ifdef FOLK_SPLAT
   vec3 litPigment=baseColor;
   {
   ${folkLighting}
   }
   #endif
-  #if defined(HORN_GRAIN) && (defined(CYCLOPS_HIDE) || (defined(BEASTFOLK) && (defined(SOLID_SKIN) || defined(FOLK_SPLAT))))
+  #if defined(HORN_GRAIN) && (defined(CYCLOPS_HIDE) || defined(FOLK_SPLAT))
   // The pores of the skin around it hardly show on horn.
   hornPigment=mix(litPigment,baseColor*.85,.75);
   #endif
-  #if defined(HORN_GRAIN) && (defined(CLAY_SKIN) || defined(FOLK_SPLAT))
+  #if defined(HORN_GRAIN) && defined(FOLK_SPLAT)
   hornOpen=mix(.45,1.,openSkin);
   #endif
   ${hornLighting}
@@ -2596,7 +2589,7 @@ void main() {
   #ifdef GRIZZLY_COAT
     diffusePigment=hidePigment;
   #endif
-  #if defined(CYCLOPS_HIDE) || (defined(BEASTFOLK) && (defined(SOLID_SKIN) || defined(FOLK_SPLAT)))
+  #if defined(CYCLOPS_HIDE) || defined(FOLK_SPLAT)
     diffusePigment=litPigment;
   #endif
   #ifdef FIGHTER_BLOOD

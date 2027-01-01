@@ -26,7 +26,6 @@ import { afterWay, bereave, calm, commits, considerWay, goOnWay, isApe, isCroc, 
 // None of it touches an attack. An act ends as soon as its actor is hit.
 
 const { clamp, damp, smoothstep } = MathUtils, { atan2, cos, floor, hypot, max, min, PI, sin } = Math;
-export const hasWits = () => Study.wits[arena] === 1;
 // How many seconds each act takes. A hyena first has to walk to what it smells.
 export const actSeconds: Record<ActKind, number> = { howl: 1.8, glare: 1, feint: .78, cackle: 1.25, shy: .44, bolt: 1.2, sniff: 2.1, cringe: 1.2,
   taunt: 1.9, clap: 1.3, fake: 1.1, tantrum: 1.5, scamper: 1.0, paw: 1.25, charge: 2.6, skid: .75, daze: 2.4, duel: 1.9, shove: .7, bellow: 1.5, lurk: 9 };
@@ -110,12 +109,11 @@ function takePlaces(prey: Entity, dt: number) {
 }
 // Which way somebody comes from who arrives while the fighter runs, or nothing.
 export const arrival = (prey: Entity, dice: () => number) => {
-  if (!hasWits() || hypot(Runner.observed.x[prey], Runner.observed.y[prey]) < 2.5 || dice() > .75) return;
+  if (hypot(Runner.observed.x[prey], Runner.observed.y[prey]) < 2.5 || dice() > .75) return;
   const way = Runner.course[prey] + 1.7 * (dice() - .5);
   return atan2(cos(way), sin(way));
 };
 export function stepTempers(dt: number) {
-  if (!hasWits()) return;
   pack.length = 0;
   pack.push(...living.enemies.list());
   for (const e of pack) {
@@ -224,7 +222,6 @@ function carry(e: Entity, prey: Entity, dt: number) {
 
 // One of the pack has fallen here.
 export function witness(x: number, z: number, fallen: Entity) {
-  if (!hasWits()) return;
   bereave(fallen);
   for (const e of living.enemies) {
     const d = hypot(Position.x[e] - x, Position.z[e] - z);

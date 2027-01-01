@@ -54,7 +54,8 @@ export async function answerPlayer(r) {
     others = crowd.map(() => r.addEnemy(form, Position.x[f], Position.z[f] - 40));
     place();
     // A foe who stands still stays there while the fighter comes to him.
-    if (still) stand = { x: Position.x[foe], z: Position.z[foe] };
+    // It is only the strike that counts, so it keeps its temper to itself.
+    if (still) { stand = { x: Position.x[foe], z: Position.z[foe] }; r.Wave.ranksHoldUntil[r.arena] = Infinity; for (const e of [foe, ...others]) { r.setYaw(e, aim + Math.PI); r.Velocity.at(e).set(0, 0, 0); r.Enemy.pursuit[e] = 0; } }
     step([{ k: "strike", heading: aim }], walk(0));
     let pass = -1, resting = 0;
     for (let t = 0; t < 1500 && resting < 30; t++) {

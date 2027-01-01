@@ -60,7 +60,7 @@ export function* shadedParts(fig: Figure): Generator<ShadedPart> {
         // The sheet of the near surface is listed under its own level as well.
         const key = `${kind}/${bone}/${i}/${n++}`;
         if (!(geometry instanceof T.InstancedBufferGeometry) || !geometry.hasAttribute("center") || !geometry.hasAttribute("finish")) continue;
-        if (!(material instanceof T.ShaderMaterial) || !material.uniforms.weather || material.defines.SOLID_SKIN || material.defines.CLAY_SKIN) continue;
+        if (!(material instanceof T.ShaderMaterial) || !material.uniforms.weather || material.defines.SOLID_SKIN || material.defines.FOLK_SPLAT) continue;
         yield { key, mesh: mesh as ShadedPart["mesh"], group, near: mesh === surface };
       }
     }
@@ -181,7 +181,7 @@ export function wearShade(fig: Figure, bake: ShadeBake) {
   const dress = (part: T.Object3D) => {
     if (!(part instanceof T.Mesh) || !(part.material instanceof T.ShaderMaterial) || done.has(part.material)) return;
     const { material } = part;
-    if (!material.uniforms.weather || material.defines.BODY_SHADE || material.defines.SOLID_SKIN || material.defines.CLAY_SKIN || !part.geometry.hasAttribute("finish")) return;
+    if (!material.uniforms.weather || material.defines.BODY_SHADE || material.defines.SOLID_SKIN || material.defines.FOLK_SPLAT || !part.geometry.hasAttribute("finish")) return;
     done.add(shadeMaterial(material));
     material.needsUpdate = true;
   };

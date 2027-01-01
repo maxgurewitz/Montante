@@ -128,7 +128,9 @@ function meetAll(scene, ticks, keep) {
   }
   return { met: scene.count("parried"), cuts: [...cuts].sort(), after };
 }
-for (const [species, far, ...cuts] of [["bull", 3.2, "crooked"], ["crocodile", 3.2, "crooked"], ["goat", 3.2, "crooked"], ["wolf", 3.2, "thwart", "wrath"],
+// The ram and the macaque are kept close. From farther off one charges and the
+// other throws, and neither can be met.
+for (const [species, far, ...cuts] of [["bull", 3.2, "crooked"], ["crocodile", 3.2, "crooked"], ["goat", 1.6, "crooked"], ["wolf", 3.2, "thwart", "wrath"],
   ["hyena", 3.2, "wrath"], ["monkey", 1.6, "thwart"], ["jackal", 1.6, "thwart", "wrath"]]) test(`the blows of a ${species} can be met`, () => {
   const scene = start(), { f } = scene, { x, z } = r.Position.at(f);
   const e = r.addEnemy(bestiary.findIndex(entry => entry.species === species), x, z - far);
@@ -159,7 +161,7 @@ test("the rest of the game has none of this", () => {
   const plain = start({ fixture: null });
   assert.equal(r.Study.flow[r.arena] + r.Study.counter[r.arena], 0);
   assert.ok(!r.Flow.has(plain.f));
-  for (const fixture of ["gale-gloves", "chimera", "tempers", "wheellock"]) {
+  for (const fixture of ["gale-gloves", "chimera", "answers", "wheellock"]) {
     start({ fixture });
     assert.equal(r.Study.flow[r.arena] + r.Study.counter[r.arena], 0, fixture);
   }

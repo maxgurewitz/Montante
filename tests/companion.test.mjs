@@ -141,10 +141,10 @@ test("the pistol stays in its belt with somebody near, and goes back when they a
 });
 
 test("the feather cloak carries it down on somebody it runs at", () => {
-  // It takes only some of its chances, so it gets a few.
+  // It takes only some of its chances, so it gets a few. A macaque stays where it is.
   let slams = 0;
   for (const seed of [1, 2, 3, 4, 5, 6]) {
-    const s = pose(["feather-cloak"], [[14, 0]], { follow: false, seed });
+    const s = pose(["feather-cloak"], [[14, 0]], { follow: false, seed, form: 5 });
     slams += Boolean(s.until(() => count("slam", s.mate), 6));
   }
   assert.ok(slams >= 1, `${slams} of 6`);

@@ -930,7 +930,7 @@ test("ordinary enemy remains still use the finite sword sweep and release their 
   const scene = new Scene(), wolf = new Figure(true, 3);
   scene.add(wolf.root);
   wolf.root.updateWorldMatrix(true, true);
-  const mesh = wolf.head.node.children[0];
+  const mesh = wolf.head.node.children[0], {drawnShape} = await rules.load("/src/folkSplats.ts");
   const center = mesh.geometry.boundingBox.getCenter(new Vector3());
   const at = (x,y) => mesh.localToWorld(center.clone().add(new Vector3(x,y,0)));
   const a = new Triangle(at(-.85,-.85), at(.85,-.85), at(.85,.85));
@@ -939,7 +939,7 @@ test("ordinary enemy remains still use the finite sword sweep and release their 
   const corpse = new DeathFX(wolf, scene, {point,plane,sweep:[a,b],travel:new Vector3(1,0,0),speed:18});
   try {
     assert.equal(corpse.caster, undefined);
-    assert.ok(corpse.fragments.some(f=>f.side && f.node.children[0].geometry===mesh.geometry));
+    assert.ok(corpse.fragments.some(f=>f.side && f.node.children[0].geometry===drawnShape(mesh)));
     for(let i=0;i<120;i++) assert.ok(corpse.update(1/60));
     assert.ok(corpse.points.every(p=>Number.isFinite(p.p.lengthSq())));
   } finally {corpse.dispose();}

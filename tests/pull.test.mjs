@@ -26,6 +26,8 @@ function strike({ off = 0, d = 4.2, behind = false, speed = () => 0, others = []
     Position.x[foe] = x + along; Position.z[foe] = z - way * d;
     more.forEach((e, i) => { Position.x[e] = x + others[i][0]; Position.z[e] = z - others[i][1]; r.Health.left[e] = 900; });
     r.Health.left[foe] = 900;
+    // It faces him, so that only its place counts.
+    r.setYaw(foe, behind ? 0 : Math.PI); r.Acting.remove(foe);
     r.advance([{ ...r.idle(), acts: t ? drag?.(t, heading) ?? [] : [{ k: "strike", heading }] }]);
     if (!Swinging.has(f)) continue;
     attack ??= Wheeling.attack.of(f);

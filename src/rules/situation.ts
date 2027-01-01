@@ -31,7 +31,7 @@ const contactIn = .6, cone = .45, farthest = 6;
 // An ordinary enemy is measured to its middle, a boss to its hide.
 const hideToMiddle = .6;
 // A strike at a target above this meets it from below.
-const overhead = 2.3, shoulderHigh = 1.5;
+const overhead = 2.3, shoulderHigh = 1.5, waistHigh = 1.25;
 // The straight strikes only meet what is on their line. A wide cut has more to
 // give when someone else stands this near the target, or inside its own sweep.
 const elbowRoom = 1.2, tooNear = 2.5, sweep = 1.9;
@@ -182,8 +182,10 @@ export function targetAlong(f: Entity, toward: number, within: number): { x: num
 }
 export function stepNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
+  // A blade that has to come down to a macaque doesn't get as far forward.
+  const lower = target && target.height < waistHigh ? .3 : 0;
   // A little to spare, for someone at the very edge who is off to the side.
-  return Math.min(longestStep + .1, Math.max(closing(f, toward) > jogging ? .05 : .6, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - sureReach + .4));
+  return Math.min(longestStep + .1, Math.max(closing(f, toward) > jogging ? .05 : .6, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - sureReach + .4)) + lower;
 }
 export function diveNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);

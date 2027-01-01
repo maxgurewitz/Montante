@@ -109,25 +109,14 @@ const frusta = [new Frustum(), new Frustum()], projection = new Matrix4();
 const bounds = new Sphere();
 const sizeOf = (e: Entity) => bestiary[Enemy.form[e]].size;
 
-// A bit of everything, for the enemies that have a temper: how likely each is,
-// and how many there can be at once.
-const casts: readonly (readonly [form: number, share: number, most: number])[] =
-  [[0, 2, 1], [crocForm, 1.6, 1], [ramFolk, 3, 2], [apeFolk, 2.4, 2], [wolfFolk, 1.5, 3], [hyenaFolk, 2.4, 9]];
-function packForm(dice: () => number) {
-  const here = living.enemies.list().map(e => Enemy.form[e]), many = (form: number) => here.filter(other => other === form).length;
-  const shares = casts.map(([form, share, most]) => many(form) < most ? share / (1 + many(form)) : 0);
-  let left = dice() * shares.reduce((a, b) => a + b);
-  for (const [i, share] of shares.entries()) if ((left -= share) < 0) return casts[i][0];
-  return hyenaFolk;
-}
 export function spawnEnemy(): boolean {
   const scene = fixture(), dice = () => roll(arena), drill = Wave.number[arena] === scene.wave ? scene.drill : undefined;
   const foe = scene.picks ? Study.foe.of(arena) : undefined, only = foe && !isBoss(foe) ? formOf(foe) : drill;
   const { forms } = SpawnBag, first = arena * forms.room, bag = [...forms.form.subarray(first, first + forms.count[arena])];
   const keepBag = () => { forms.count[arena] = 0; for (const form of bag) push(forms, arena, { form }); };
-  const slot = only === undefined && !scene.wits ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
+  const slot = only === undefined ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
     living.enemies.list().map(e => Enemy.form[e]), dice) : -1;
-  const form = only ?? (scene.wits ? packForm(dice) : undefined) ?? bag[slot], { size } = bestiary[form];
+  const form = only ?? bag[slot], { size } = bestiary[form];
   keepBag();
   bounds.radius = 3.6 * size;
   // Come for any fighter who can still fight, from outside every view.
