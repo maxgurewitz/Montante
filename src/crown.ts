@@ -1,4 +1,5 @@
 import * as T from "three";
+import { browShader } from "./brow";
 import { cloudShader, cloudUniforms } from "./cloudLight";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
@@ -345,7 +346,7 @@ void main() {
   gl_FragColor=vec4(shade*(.80+.26*blade.y+.14*rib),1.);
   #include <fog_fragment>
 }`;
-const sprigVertex = leafShader + /* glsl */`
+const sprigVertex = leafShader + browShader + /* glsl */`
 uniform vec4 treeFlex, cutPlane;
 uniform float releasedLeaves, sprigs, keep;
 uniform vec3 treeViewers[2];
@@ -421,6 +422,8 @@ void main() {
       size*=smoothstep(.62+.5*own,1.05+.5*own,gap);
     }
   }
+  // And so does a tree that the eye has come into, looking out over the land.
+  size*=mix(1.,smoothstep(8.,8.8,-seen.z),daylight.brow.w);
   if(size<=0.)return;
 
   // The same gusts that cross the grass, some way up.
@@ -441,7 +444,8 @@ void main() {
   mat3 axes=mat3(modelMatrix)/length(modelMatrix[0].xyz);
   vec3 world=(modelMatrix*vec4(p,1.)).xyz;
   // A felled crown is pressed flat where it lies.
-  world.y=max(world.y,.03+.10*own);
+  float ground=-fallAway(modelMatrix[3].xz);
+  world.y=max(world.y,ground+.03+.10*own);
   vec3 facing=axes*turned(face,turn);
   float aloft=0., lying=0.;
   if(leaving && loose>0.) {
@@ -454,7 +458,7 @@ void main() {
     middle.xz+=(world-(modelMatrix*vec4(center+turned(position,turn)*size,1.)).xyz).xz*step(loose,.3)*(1.-loose/.3);
     // Snow may lie there before the leaf does.
     float laid=winterPart(seasonAge(middle.xz),vec2(.8,2.7),vec2(0.,1.));
-    float floor_=.01+.05*own+.08*laid;
+    float floor_=ground+.01+.05*own+.08*laid;
     // One in three tumbles over and over, and comes down faster and straighter.
     // The others rock like a cradle: they slide to one side, tip up, hang there
     // for a moment and slide back.
