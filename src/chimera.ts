@@ -45,7 +45,7 @@ export class Chimera {
   // How far the pads and the toes spread under the weight, for the shader.
   private readonly splays: readonly T.Vector2[];
   private readonly mane: LionMane;
-  private readonly eyes: readonly ChimeraEyes[];
+  readonly eyes: readonly ChimeraEyes[];
   private readonly furSprings: readonly FurSpring[];
   private readonly lionMouth: RoarMouth;
   private readonly ramMouth: RoarMouth;

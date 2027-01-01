@@ -99,6 +99,12 @@ export class ChimeraEyes {
   private readonly turn=new T.Quaternion();
   private readonly local=new T.Euler(0,0,0,"YXZ");
   private readonly life={value:1};
+  // The light that the iris gives off by itself, and the warmth in the tips of
+  // the horns beside it (see eyeGlow.ts).
+  readonly glow={value:new T.Color(0,0,0)};
+  readonly hornHeat={value:0};
+  private readonly at=v();
+  private readonly way=v();
 
   constructor(private readonly skull:T.Object3D, mesh:T.Mesh, kind:Skull) {
     this.sockets=[socket(kind,-1),socket(kind,1)];
@@ -112,12 +118,20 @@ export class ChimeraEyes {
       });
     }
     Object.assign(material.uniforms,{
-      eyeRotation:{value:this.rotations},eyeLife:this.life,
+      eyeRotation:{value:this.rotations},eyeLife:this.life,eyeGlow:this.glow,hornHeat:this.hornHeat,
       orbitRadius:{value:this.sockets[1].r},orbitCenter:{value:this.sockets[1].center},
       orbitAxis:{value:this.sockets[1].axis},orbitRight:{value:this.sockets[1].right},orbitUp:{value:this.sockets[1].vertical},
     });
   }
-  stop(){this.life.value=0;}
+  // Once more for each eye: where it is in the world, which way it looks and how large it is.
+  each(visit:(at:T.Vector3,way:T.Vector3,radius:number)=>void){
+    const {matrixWorld}=this.skull,size=matrixWorld.getMaxScaleOnAxis();
+    for(let i=0;i<2;i++){
+      const s=this.sockets[i];
+      visit(this.at.copy(s.center).addScaledVector(s.axis,.7*s.r).applyMatrix4(matrixWorld),this.way.copy(s.axis).transformDirection(matrixWorld),s.r*size);
+    }
+  }
+  stop(){this.life.value=0;this.glow.value.setRGB(0,0,0);this.hornHeat.value=0;}
   wake(){this.life.value=1;}
   // Eyes that never quite hold still are off by this much.
   track(player:T.Vector3,dt:number,drift?:{x:number; y:number}){
@@ -141,6 +155,7 @@ export const chimeraEyeShader = /* glsl */`
 #ifdef CHIMERA_GAZE
 uniform vec4 orbitFront,orbitSide;
 uniform float orbitMid,orbitRadius,eyeLife;
+uniform vec3 eyeGlow;
 uniform vec3 orbitCenter,orbitAxis,orbitRight,orbitUp;
 vec3 orbitSpace(vec3 p) {
   p.x=abs(p.x);
@@ -216,7 +231,9 @@ vec3 folkEye(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky){
   float glint=1.-smoothstep(.03,.085,length(q.xy-vec2(-.17,.19)));
   glint+=.25*(1.-smoothstep(.02,.06,length(q.xy-vec2(.15,-.17))));
   float wet=pow(max(0.,dot(n,normalize(viewDir+key))),60.);
-  return pigment*light*shade+pigment*.10*eyeLife
+  // Its own light comes out between the pupil and the dark ring.
+  float lit=smoothstep(.36,.46,hole)*(1.-smoothstep(.70,.93,r))*step(0.,q.z)*(.55+.60*fiber);
+  return pigment*light*shade+pigment*.10*eyeLife+eyeGlow*lit
     +eyeLife*(vec3(.80,.85,.92)*glint*(.18+.5*daylight.ambient)+.05*wet*daylight.direct);
 }
 #endif
@@ -285,7 +302,8 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   vec3 h=normalize(key+viewDir);
   float wet=pow(max(0.,dot(n,h)),82.);
   float glint=fire.w*pow(max(0.,dot(n,normalize(fire.xyz+viewDir))),40.);
-  return pigment*(daylight.ambient*(.84+.65*sky)+daylight.direct*.55*light)+(.42*daylight.direct*wet+vec3(.24,.085,.032)*glint)*(.30+.70*eyeLife);
+  float own=smoothstep(.36,.47,r)*(1.-smoothstep(.72,.96,r))*step(0.,q.z)*(.55+.60*fiber);
+  return eyeGlow*own+pigment*(daylight.ambient*(.84+.65*sky)+daylight.direct*.55*light)+(.42*daylight.direct*wet+vec3(.24,.085,.032)*glint)*(.30+.70*eyeLife);
 }
 #endif
 `;
