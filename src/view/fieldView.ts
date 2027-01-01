@@ -15,6 +15,7 @@ import { Chimera } from "../chimera";
 import { Grizzly } from "../grizzly";
 import { ChimeraWake } from "../chimeraWake";
 import type { Undo } from "../cueLog";
+import { beastHeat, emberOf, EyeFire, EyeHalos, giantEmber, giantHeat, headEmber, headHeat } from "../eyeGlow";
 import { EnemyProjectiles } from "../enemyProjectiles";
 import { DeathFX, Figure } from "../figures";
 import type { GroundDirt, PawContact } from "../groundDirt";
@@ -50,6 +51,7 @@ import type { Stage } from "./stage";
 interface Beast {
   readonly id: Entity; readonly serial: number; readonly fig: Figure; readonly track: PoseTrack;
   readonly velocity: T.Vector3;
+  readonly fire: EyeFire;
   // Where a cut into its attack lets it go on to.
   onward?: T.Vector3;
   // Seconds until it calls again while it stalks.
@@ -77,6 +79,9 @@ export class FieldView {
   private giant?: Actor<Giant>;
   private readonly tremor = new SlamWave();
   private readonly shadow = new FallingShadow();
+  private readonly halos = new EyeHalos();
+  private readonly headFires = [new EyeFire(), new EyeFire(), new EyeFire()];
+  private readonly giantFire = new EyeFire();
   private readonly broken: BrokenGround;
   private readonly earth = new LooseEarth(snowTop);
   private readonly end = new T.Vector3();
@@ -95,7 +100,7 @@ export class FieldView {
     this.shots = new EnemyProjectiles(dirt);
     this.acid = new VultureAcid((at, first) => stage.sound.acidSplash(at, first), (x, z, radius) => stage.melt(x, z, radius));
     this.broken = new BrokenGround(stage.ground.material, (x, z) => !!stage.ponds?.wet(x, z));
-    stage.scene.add(this.shots.root, this.acid.mesh, this.tremor.mesh, this.shadow.mesh, this.broken.mesh, this.earth.mesh, this.wind.mesh);
+    stage.scene.add(this.shots.root, this.acid.mesh, this.tremor.mesh, this.shadow.mesh, this.broken.mesh, this.earth.mesh, this.wind.mesh, this.halos.mesh);
   }
   // Whoever has to be seen by the shadows, the camera and the shader compiler.
   get figures(): readonly { readonly fig: Figure }[] { return [...this.beasts.values()]; }
@@ -140,7 +145,7 @@ export class FieldView {
     if (known) return known;
     const form = Enemy.form[e], fig = new Figure(true, Enemy.variant[e]);
     this.stage.scene.add(fig.root);
-    const beast: Beast = { id: e, serial: serial(e), fig, track: new PoseTrack(fig.nodes.length), velocity: new T.Vector3(),
+    const beast: Beast = { id: e, serial: serial(e), fig, track: new PoseTrack(fig.nodes.length), velocity: new T.Vector3(), fire: new EyeFire(),
       voiceIn: form === vultureForm ? .42 : form === 0 ? .65 + Math.random() * .65 : .75 + Math.random() * 3.1, spitting: false, reeling: false };
     this.beasts.set(beast.serial, beast);
     return beast;
@@ -298,10 +303,37 @@ export class FieldView {
       this.tremor.show(Tremor.has(cyclops) ? { center: Tremor.center.at(cyclops), radius: Tremor.radius[cyclops], age: Tremor.age[cyclops], strike: Tremor.strike[cyclops] } : undefined,
         late, (center, distance, radius) => dirt.waveCrest(center, distance, radius));
     }
+    this.kindle(dt);
     this.shots.draw(dt, flown(shotViews(), late));
     this.acid.draw(dt, flown(acidViews(bird => this.beasts.get(serial(bird))?.fig.acidMouth), late));
     stage.trees.show(scarred.list().map(e => readRow(Scarred, e) as Scar));
     stage.trees.tick(moment.now, dt);
+  }
+  // Golden eyes light up before a blow (see eyeGlow.ts).
+  private kindle(dt: number) {
+    const { halos, stage: { camera: { position: eye } } } = this;
+    halos.begin();
+    for (const { id, fig, fire } of this.beasts.values()) {
+      const ember = emberOf(fig.form), { gaze } = fig;
+      if (!ember || !gaze) continue;
+      const heat = fire.update(beastHeat(id), dt);
+      gaze.glow.value.copy(ember.tint).multiplyScalar(heat);
+      if (fig.form === ramFolk) gaze.hornHeat.value = Math.max(0, heat - ember.calm);
+      gaze.each((at, way, radius) => halos.add(at, way, ember.halo * radius, ember.tint, heat, eye));
+    }
+    this.lion?.rig.eyes.forEach((gaze, head) => {
+      const ember = headEmber(head);
+      if (!ember) return;
+      const heat = this.headFires[head].update(headHeat(head), dt);
+      gaze.glow.value.copy(ember.tint).multiplyScalar(heat);
+      if (heat) gaze.each((at, way, radius) => halos.add(at, way, ember.halo * radius, ember.tint, heat, eye));
+    });
+    if (this.giant) {
+      const { rig } = this.giant, heat = this.giantFire.update(giantHeat(), dt);
+      rig.glow.copy(giantEmber.tint).multiplyScalar(heat);
+      halos.add(rig.eyeAt(this.point), rig.eyeWay(this.end), .3 * giantEmber.halo, giantEmber.tint, heat, eye);
+    }
+    halos.end();
   }
   private layLion(t: number) {
     const { rig, track } = this.lion!, pose = track.lay(t);

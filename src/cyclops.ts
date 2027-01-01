@@ -185,6 +185,9 @@ export class Cyclops {
 
   get head() { return this.parts.head; }
   // The front of his eye, in the world.
+  get glow() { return this.model.eye.eyeGlow.value; }
+  // Which way it looks.
+  eyeWay(out: T.Vector3) { return out.set(0, 0, 1).transformDirection(this.parts.eye.matrixWorld); }
   eyeAt(out: T.Vector3) { return this.parts.eye.localToWorld(out.set(0, 0, .3)); }
 
   cameraLandmarks(center: T.Vector3, points: T.Vector3[]) {

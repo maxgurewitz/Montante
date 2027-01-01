@@ -394,7 +394,7 @@ export class CyclopsSculpt {
   // The wear of time, on everything that isn't bone, and later on his skull.
   readonly decay={value:0};
   readonly boneDecay={value:0};
-  readonly eye={cyclopsGaze:{value:new T.Vector4(0,0,1,.38)},cyclopsSight:{value:new T.Vector2(1,0)}};
+  readonly eye={cyclopsGaze:{value:new T.Vector4(0,0,1,.38)},cyclopsSight:{value:new T.Vector2(1,0)},eyeGlow:{value:new T.Color(0,0,0)}};
 
   // Where every joint is, for his hide, and how his fat hangs from them.
   private readonly palette=new SkinJoints();

@@ -65,7 +65,7 @@ export const chimeraLives = () => Mind.has(chimera) && headIds.some(hasHead);
 export const chimeraMaximum = () => Mind.strength[chimera] * chimeraVitality;
 export const chimeraHealth = () => chimeraLives() ? Mind.left[chimera] : 0;
 export const chimeraWalksIn = () => ChimeraEntrance.has(chimera) && ChimeraEntrance.still[chimera] === 0;
-const isState = (...states: ReturnType<typeof Mind.state.of>[]) => states.includes(Mind.state.of(chimera));
+export const isState = (...states: ReturnType<typeof Mind.state.of>[]) => states.includes(Mind.state.of(chimera));
 export const attacksWith = (head: number, move?: LionMove) => Mind.attackHead[chimera] === head && (!move || Mind.move.of(chimera) === move);
 export const heavyAttack = () => attacksWith(Ram) ? heavyAttacks.charge : attacksWith(Lion, "bite") ? heavyAttacks.pounce : undefined;
 export const inPounce = () => attacksWith(Lion, "bite") && isState("rush");
