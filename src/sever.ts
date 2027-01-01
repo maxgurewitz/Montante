@@ -70,6 +70,7 @@ const rimSlots = 24, rimDepth = .055;
 // with that much room, once it is certain that the part is cut through.
 export const capCorners = 3 * rimSlots;
 export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: () => T.BufferGeometry) {
+  const pose = skinPose(mesh);
   const plane = blow.plane
     .clone()
     .applyMatrix4(mesh.matrixWorld.clone().invert());
@@ -85,7 +86,7 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: 
   const centers = mesh.geometry.getAttribute("center");
   const p = new T.Vector3(),
     world = new T.Vector3();
-  const rim: T.Vector3[] = [],
+  const rim: T.Vector3[] = [], places: number[] = [],
     means = [new T.Vector3(), new T.Vector3()];
   const counts = [0, 0];
   const near = finalContact ? [] : blow.sweep.map(patch => nearPatch(patch, .14));
@@ -115,6 +116,7 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: 
         reached++;
     }
     rim.push(plane.projectPoint(p, new T.Vector3()));
+    places.push(i);
   };
   const cells = skinCells(mesh.geometry);
   if (cells) {
@@ -137,17 +139,68 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: 
   )
     return;
   means.forEach((m, i) => m.divideScalar(counts[i]));
+  const cap = face(rim, places, plane.normal, pose, blank);
+  return cap && { plane, means, cap, fractions: counts.map((n) => n / centers.count) };
+}
+
+// Skin near a joint is drawn with a share of the joint's turn. This gives the
+// place where a corner of it is seen, as the vertex shaders have it.
+type Pose = (at: T.Vector3, corner: number) => T.Vector3;
+function skinPose(mesh: T.Mesh): Pose | undefined {
+  const { defines, uniforms } = mesh.material as T.ShaderMaterial, bind = mesh.geometry.getAttribute("parentBind");
+  const turn = defines?.PARENT_HINGE && bind ? uniforms.garmentTurn?.value as T.Quaternion | undefined : undefined;
+  if (!turn) return;
+  const undo = turn.clone().conjugate(), share = new T.Quaternion(), bent = new T.Vector3();
+  return defines.CLAY_SKIN || defines.FOLK_SPLAT
+    ? (at, i) => at.applyQuaternion(share.identity().slerp(undo, bind.getX(i)))
+    : (at, i) => at.lerp(bent.copy(at).applyQuaternion(undo), bind.getX(i));
+}
+
+// Flesh in the open end of a part, where a cut has taken away the neighbour that
+// covered it. `outward` points from the part through that end, which is at `mouth`.
+// Of a part that is cut itself, `left` is the plane before which its skin is kept.
+export function plug(mesh: T.Mesh, mouth: T.Vector3, outward: T.Vector3, left: T.Vector4 | undefined, blank: () => T.BufferGeometry) {
+  const centers = mesh.geometry.getAttribute("center"), p = new T.Vector3(), plane = new T.Plane(outward, 0);
+  let high = -Infinity;
+  for (let i = 0; i < centers.count; i++) high = Math.max(high, p.fromBufferAttribute(centers, i).dot(outward));
+  // Just inside the rim, or at the joint if the part goes on beyond it.
+  plane.constant = -Math.min(high - .5 * rimDepth, mouth.dot(outward) + rimDepth);
+  const rim: T.Vector3[] = [], places: number[] = [];
+  for (let i = 0; i < centers.count; i++) {
+    if (Math.abs(plane.distanceToPoint(p.fromBufferAttribute(centers, i))) > .5 * rimDepth) continue;
+    rim.push(plane.projectPoint(p, new T.Vector3()));
+    places.push(i);
+  }
+  if (rim.length < 4) return;
+  if (left) {
+    // Draw in what lies beyond the cut, as far as the line where both planes meet.
+    const inwards = new T.Vector3(left.x, left.y, left.z), steep = inwards.projectOnPlane(outward).lengthSq();
+    let deepest = 0;
+    for (const point of rim) {
+      const depth = point.x * left.x + point.y * left.y + point.z * left.z + left.w;
+      deepest = Math.max(deepest, depth);
+      if (depth < 0 && steep > .001) point.addScaledVector(inwards, -depth / steep);
+      else if (depth < 0) return;
+    }
+    if (deepest < .01) return;
+  }
+  return face(rim, places, outward, skinPose(mesh), blank);
+}
+
+// A fan from the middle of the cut to the skin around it.
+function face(rim: T.Vector3[], places: number[], normal: T.Vector3, pose: Pose | undefined, blank: () => T.BufferGeometry) {
+  const world = new T.Vector3(), corners = new Map(rim.map((point, i) => [point, places[i]]));
   const center = rim
     .reduce((sum, p) => sum.add(p), new T.Vector3())
     .divideScalar(rim.length);
   const u = new T.Vector3(
-    Math.abs(plane.normal.x) < 0.85 ? 1 : 0,
-    Math.abs(plane.normal.x) < 0.85 ? 0 : 1,
+    Math.abs(normal.x) < 0.85 ? 1 : 0,
+    Math.abs(normal.x) < 0.85 ? 0 : 1,
     0,
   )
-    .cross(plane.normal)
+    .cross(normal)
     .normalize();
-  const v = new T.Vector3().crossVectors(plane.normal, u);
+  const v = new T.Vector3().crossVectors(normal, u);
   const bins: (T.Vector3 | undefined)[] = Array(rimSlots);
   for (const point of rim) {
     const rel = world.subVectors(point, center);
@@ -162,15 +215,20 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: 
   }
   const ring = bins.filter((p): p is T.Vector3 => !!p);
   if (ring.length < 3) return;
-  const cap = blank(), face = cap.getAttribute("position") as Outline;
+  if (pose) {
+    for (const point of ring) pose(point, corners.get(point)!);
+    center.set(0, 0, 0);
+    for (const point of ring) center.addScaledVector(point, 1 / ring.length);
+  }
+  const cap = blank(), fan = cap.getAttribute("position") as Outline;
   for (const [i, point] of ring.entries()) {
     const next = ring[(i + 1) % ring.length];
-    face.setXYZ(3 * i, center.x, center.y, center.z);
-    face.setXYZ(3 * i + 1, point.x, point.y, point.z);
-    face.setXYZ(3 * i + 2, next.x, next.y, next.z);
+    fan.setXYZ(3 * i, center.x, center.y, center.z);
+    fan.setXYZ(3 * i + 1, point.x, point.y, point.z);
+    fan.setXYZ(3 * i + 2, next.x, next.y, next.z);
   }
   // A narrow cut leaves the rest of the buffer unused.
-  face.count = 3 * ring.length;
-  face.needsUpdate = true;
-  return { plane, means, cap, fractions: counts.map((n) => n / centers.count) };
+  fan.count = 3 * ring.length;
+  fan.needsUpdate = true;
+  return cap;
 }
