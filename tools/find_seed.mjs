@@ -95,7 +95,7 @@ async function main() {
       console.log(`Seed ${seed}: ${season}, ${pond === Infinity ? "no water near" : `water ${pond} m away${season === "winter" ? ", frozen" : ""}`}
   first fighter   ${items.join(", ")}
   second fighter  ${partnerItems.join(", ")}
-  https://maxgurewitz.github.io/Montante/?seed=${seed}`);
+  https://montante.maxgurewitz.com/?seed=${seed}`);
     }
   } finally { await seeds.close(); }
 }
