@@ -259,14 +259,29 @@ void bakeLand(const string &folder) {
     float tread = 1250 + 250 * fbm(x / 5000, y / 5000, 2, 531), phase = 2 * pi * h / tread + 2.2f * fbm(x / 2600, y / 2600, 4, 541);
     h = max(.5f, h - .145f * tread * sinf(phase) * step01(150, 600, h) * step01(3300, 2300, h));
   }
-  // Horns, with three faces and sharp edges between them, stand above the crest.
-  const float horns[][4] = { { -20, 15000, 6500, .4f }, { -29.5f, 15300, 5050, 1.3f }, { -12, 16800, 4500, 2.2f }, { 4.5f, 20200, 5300, .9f }, { -47, 14700, 5700, 1.9f }, { -61, 15200, 4700, .2f }, { -87, 14500, 6000, 1.1f }, { -113, 15000, 5600, 2.6f }, { -140, 15300, 5300, .6f }, { 15, 24000, 4300, 1.6f } };
+  // Every summit has a long side and a sheer one, and lesser peaks beside it.
+  // Where and how far, how high, which side is sheer (1 is right), and how wild.
+  struct Horn { float az, r, high, sheer, wild; };
+  const Horn horns[] = { { -20, 15000, 6500, 1, 1 }, { -31, 15300, 4700, -1, 1.5f }, { -11.5f, 16800, 4100, 1, 1.7f }, { 4, 20200, 5000, -1, 1.2f }, { -48, 14700, 5500, 1, 1.4f }, { -61, 15200, 4500, -1, 1.6f }, { -87, 14500, 6000, -1, 1 }, { -101, 15300, 4500, 1, 1.7f }, { -115, 15000, 5500, 1, 1.3f }, { -140, 15300, 5100, -1, 1.2f }, { 15, 24000, 4000, 1, 1.5f } };
+  struct Peak { float x, y, high, lean, turn, wild; }; vector<Peak> peaks;
+  for (int k = 0; k < (int)(sizeof horns / sizeof *horns); k++) {
+    const Horn &p = horns[k]; float a = p.az * pi / 180, x = p.r * sinf(a), y = p.r * cosf(a), lean = p.sheer > 0 ? -a : pi - a;
+    peaks.push_back({ x, y, p.high, lean, 6.3f * chance(k, 1, 61), p.wild });
+    // The lesser ones stand along the crest, mostly on the long side.
+    for (int i = 0; i < 4; i++) {
+      float side = (i < 3 ? -1 : 1) * p.sheer, d = (520 + 620 * i * (i < 3) + 420 * chance(k, i, 62)), deep = 900 * (chance(k, i, 63) - .5f);
+      peaks.push_back({ x + side * d * cosf(a) + deep * sinf(a), y - side * d * sinf(a) + deep * cosf(a), p.high - d * (.50f + .42f * chance(k, i, 64)) - 60, lean + 1.2f * (chance(k, i, 65) - .5f), 6.3f * chance(k, i, 66), 1.5f * p.wild });
+    }
+  }
   #pragma omp parallel for schedule(dynamic, 8)
-  for (int j = 0; j < l.n; j++) for (int i = 0; i < l.n; i++) for (auto &p : horns) {
-    float x = l.x(i) - p[1] * sinf(p[0] * pi / 180), y = l.x(j) - p[1] * cosf(p[0] * pi / 180), d = hypotf(x, y); if (d > 4200) continue;
-    x += .22f * d * fbm(x / 900, y / 900, 4, 501); y += .22f * d * fbm(x / 900, y / 900, 4, 511); d = hypotf(x, y);
-    float edge = fabsf(sinf(1.5f * (atan2f(y, x) + p[3]))), high = p[2] - d * (1.02f + .62f * edge) + 90 * step01(0, 500, d) * (ridged(x / 420, y / 420, 4, 521) - .4f) - 60 * (1 - expf(-d / 60));
-    float &h = l.h[l.at(i, j)]; if (h > 0) { float k = 260, t = clamp01(.5f + .5f * (high - h) / k); h = mix(h, high, t) + k * t * (1 - t); }
+  for (int j = 0; j < l.n; j++) for (int i = 0; i < l.n; i++) for (auto &p : peaks) {
+    float x = l.x(i) - p.x, y = l.x(j) - p.y, d = hypotf(x, y); if (d > 5200) continue;
+    float far = min(d, 1600.f), bx = l.x(i), by = l.x(j);
+    x += .42f * p.wild * far * fbm(bx / 1100, by / 1100, 5, 501); y += .42f * p.wild * far * fbm(bx / 1100, by / 1100, 5, 511); d = hypotf(x, y);
+    float turn = atan2f(y, x), edge = .5f * fabsf(sinf(1.5f * turn + p.turn)) + .32f * fabsf(sinf(2.5f * turn + 2.1f * p.turn)), sheer = cosf(turn - p.lean);
+    float steep = (.66f + .62f * edge) * (1 + .62f * max(0.f, sheer) - .22f * max(0.f, -sheer));
+    float high = p.high - steep * (d + 620 * (1 - expf(-d / 520))) + 210 * p.wild * step01(0, 700, d) * (ridged(bx / 520, by / 520, 5, 521) - .5f);
+    float &h = l.h[l.at(i, j)]; if (h > 0) { float k = 110, t = clamp01(.5f + .5f * (high - h) / k); h = mix(h, high, t) + k * t * (1 - t); }
   }
   rain(l, 5200000, 1);
   l.h = finer(l.h, l.n); l.n *= 2; l.cell /= 2;

@@ -1356,6 +1356,8 @@ void main() {
         coverage=min(coverage,smoothstep(.65,1.30,gap));
       }
     }
+    // Looking out over the land, whatever the eye has come into goes as well.
+    coverage=min(coverage,mix(1.,smoothstep(7.6,8.8,depth),daylight.brow.w));
     if(coverage<1. && coverage<=fract(dot(floor(gl_FragCoord.xy),vec2(.7548777,.5698403)))) discard;
   #endif
   vec3 unitSurface = foot - surfaceOffset * localRay;

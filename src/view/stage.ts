@@ -283,7 +283,7 @@ export class Stage {
   beyond(at: T.Vector3, lifted: number, on: boolean) {
     const { vista } = this, { brow } = dayNight.uniform.value;
     if (!vista) return;
-    brow.set(at.x, at.z, on ? .02 : 0);
+    brow.set(at.x, at.z, on ? .02 : 0, lifted);
     vista.mesh.visible = lifted > 0;
     this.scene.getObjectByName("Sky")!.visible = !lifted;
     this.resolve.openView = lifted;
