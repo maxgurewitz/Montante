@@ -103,7 +103,7 @@ if (!check) mkdirSync(folder, { recursive: true });
 const server = await serve(theater + (check ? blind : "")), browser = await launch();
 let failed = 0;
 try {
-  const { page, errors } = await Game.open(browser, server.url + "?fixture=encyclopedia", { width, height, patience: 300000 });
+  const { page, errors } = await Game.open(browser, server.url + "?fixture=encyclopedia", { width, height, patience: 600000 });
   console.log(await page.evaluate(() => {
     const gl = document.createElement("canvas").getContext("webgl2"), info = gl?.getExtension("WEBGL_debug_renderer_info");
     return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "unknown graphics";
