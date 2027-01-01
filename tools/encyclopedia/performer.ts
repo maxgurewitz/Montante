@@ -9,10 +9,12 @@ import { cyclopsLives, cyclopsWaking, raiseCyclops } from "../../src/rules/cyclo
 import type { Entity } from "../../src/rules/ecs";
 import { addEnemy } from "../../src/rules/enemies";
 import { healthOf, isOffBalance, maxHealth } from "../../src/rules/fighter";
-import { arena, Attacking, attacks, BombCast, centipede, CentipedeEntrance, chimera, ChimeraEntrance, Cyclops, cyclops, Drawing, Enemy, Facing, flying, Gait, type GiftId, grizzly, GrizzlyEntrance, GrizzlyMind, headAt, Health,
-  Hound, Knocked, Leaping, living, Melee, Mind, PartOf, Position, Rage, Run, Runner, Swinging, Whirling } from "../../src/rules/schema";
+import { Acting, arena, Attacking, attacks, BombCast, centipede, CentipedeEntrance, chimera, ChimeraEntrance, Cyclops, cyclops, Drawing, Enemy, Facing, flying, Gait, type GiftId, grizzly, GrizzlyEntrance, GrizzlyMind, headAt, Health,
+  Hound, Knocked, Leaping, living, Melee, Mind, PartOf, Position, Rage, Run, Runner, Swinging, Temper, Whirling } from "../../src/rules/schema";
 import { grizzlyHealth, grizzlyLives, raiseGrizzly } from "../../src/rules/grizzly";
-import { turnTo } from "../../src/rules/footing";
+import { heading, turnTo } from "../../src/rules/footing";
+import { actOf, distanceTo } from "../../src/rules/temper";
+import { chargeSpeed } from "../../src/rules/ways";
 import { now } from "../../src/rules/time";
 import { scenes, type Scene } from "./scenes";
 
@@ -77,8 +79,16 @@ function choose(pointerType: string) {
   send(game, "pointerup", 9, pointerType, [0, 0], false);
 }
 
+// A ram that paws the ground is about to charge. Once it is past, it is no danger.
+const charging = (e: Entity) => { const act = actOf(e); return act === "paw" || act === "charge"; };
+function untilRammed(e: Entity, me: Entity) {
+  const off = heading(Position.x[me] - Position.x[e], Position.z[me] - Position.z[e]), runs = Math.max(0, distanceTo(e, me) - 1.2) / chargeSpeed;
+  if (actOf(e) === "paw") return Acting.length[e] - Acting.age[e] + runs;
+  return Math.abs(turnTo(Temper.aim[e], off)) < 1 ? runs : Infinity;
+}
 // About how long until this attack connects, or connects again.
-function untilBlow(e: Entity) {
+function untilBlow(e: Entity, me: Entity) {
+  if (charging(e)) return untilRammed(e, me);
   const cycle = Attacking.cycle[e], form = Enemy.form[e];
   for (const move of ["stomp", "backhand"] as const) if (attacks[move].has(e)) {
     const { contact, duration } = jackalMelee[move];
@@ -202,7 +212,7 @@ export class Performance {
       directions.set(id, [(fx - x) / l, (fy - y) / l]);
       return { id, species, distance: Math.hypot(place.x - at.x, place.z - at.z), attacking, due };
     };
-    const foes = living.enemies.list().map(id => foe(id, bestiary[Enemy.form[id]].species, Position.at(id).clone(), Attacking.has(id), untilBlow(id)));
+    const foes = living.enemies.list().map(id => foe(id, bestiary[Enemy.form[id]].species, Position.at(id).clone(), Attacking.has(id) || charging(id), untilBlow(id, me)));
     if (chimeraLives()) foes.push(foe(chimera, "chimera", Position.at(chimera).clone(), ["wind", "rush"].includes(Mind.state.of(chimera)!)));
     if (centipedeLives()) for (const e of living.crawlers.list()) {
       const rings = PartOf.from(e).map(ring => Position.at(ring).clone()).sort((a, b) => a.distanceTo(at) - b.distanceTo(at));

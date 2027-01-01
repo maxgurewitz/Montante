@@ -150,7 +150,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["whirl"], 3),
   },
   wheellock: {
-    seed: 5, lens: 1.1, gifts: ["wheellock"], foes: [["wolf", 9.5, 0], ["wolf", 11.5, .2], ["wolf", 13.5, 0]],
+    seed: 3, lens: 1.1, gifts: ["wheellock"], foes: [["wolf", 9.5, 0], ["wolf", 11.5, .2], ["wolf", 13.5, 0]],
     *play(sight) {
       yield* wait(.3, { aim: right });
       yield* wait(2.35, { aim: right, attack: true });
@@ -197,7 +197,7 @@ export const scenes: Record<string, Scene> = {
 
   // ---- Moves
   "aimed-cuts": {
-    seed: 5, lens: 1.7, foes: [["hyena", 0, 5], ["hyena", 6.5, 1]],
+    seed: 7, lens: 1.7, foes: [["hyena", 0, 5], ["hyena", 6.5, 1]],
     *play(sight) {
       yield* wait(.3, { aim: ahead(sight) });
       yield* cutDown(sight);
@@ -205,16 +205,14 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["cut"], 2) ?? unhurt(seen) ?? plain(seen),
   },
   "full-turn": {
-    seed: 3, lens: 1.6, foes: [["wolf", -5.5, 0]],
+    seed: 7, lens: 1.6, foes: [["hyena", -4, 0]],
     *play(sight) {
       // It runs after them, and they turn on it.
       yield* wait(.8, { move: [1, 0] });
-      while (nearest(sight)) {
-        yield* strike(() => ahead(sight));
-        while (sight.swinging) yield {};
-        while (nearest(sight) && !sight.swinging && nearest(sight)!.distance > 3) yield { move: away(sight) };
-      }
-      yield* wait(.9);
+      while (nearest(sight)!?.distance > 4) yield {};
+      yield* strike(() => ahead(sight));
+      while (sight.swinging) yield {};
+      yield* cutDown(sight, 3);
     },
     missing: seen => needs(seen, ["turn"], 1) ?? unhurt(seen) ?? plain(seen),
   },
@@ -232,14 +230,15 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, [], 1) ?? unhurt(seen),
   },
   sprint: {
-    seed: 7, lens: 1.3, foes: [["wolf", 14, 0]],
+    seed: 11, lens: 1.3, foes: [["wolf", 12, 0]],
     *play(sight) {
       yield* wait(.3);
-      yield* wait(2.2, { move: [-1, 0] });
+      yield* wait(2.7, { move: [-1, 0] });
       while (nearest(sight)!?.distance > 4.6) yield { move: ahead(sight), aim: ahead(sight) };
       yield* strike(() => ahead(sight), { move: ahead(sight) });
       yield* wait(.4, { move: [1, 0] });
-      yield* wait(1);
+      // It may have stepped aside.
+      yield* cutDown(sight, 3.4);
     },
     missing: seen => seen.speed < 7 ? "never reached a sprint" : needs(seen, [], 1),
   },
@@ -249,7 +248,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["attacked"], 1) ?? unhurt(seen),
   },
   "jumping-slam": {
-    seed: 7, lens: 1.9, foes: [["hyena", 1.2, 7]],
+    seed: 5, lens: 1.9, foes: [["wolf", 1.2, 7]],
     *play(sight) {
       yield* wait(.6, { aim: ahead(sight) });
       yield* slam(sight);
@@ -291,18 +290,18 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["attacked"], 1) ?? unhurt(seen),
   },
   ram: {
-    seed: 7, lens: 1.5, foes: [["goat", 0, 6]],
+    seed: 5, lens: 1.5, foes: [["goat", 0, 6]],
     *play(sight) { yield* fight(sight, { patient: true }); },
     missing: seen => needs(seen, ["attacked"], 1) ?? unhurt(seen),
   },
   wolf: {
-    seed: 11, lens: 1.5, foes: [["wolf", 0, 7], ["wolf", 3, 9]],
+    seed: 5, lens: 1.5, foes: [["wolf", 0, 7], ["wolf", 3, 9]],
     *play(sight) { yield* fight(sight, { patient: true }); },
     missing: seen => needs(seen, ["attacked"], 2) ?? unhurt(seen),
   },
   hyena: {
-    seed: 7, lens: 1.6, foes: [["hyena", 6, 0]],
-    *play(sight) { yield* fight(sight, { patient: true, meet: .8 }); },
+    seed: 8, lens: 1.6, foes: [["hyena", 0, 5]],
+    *play(sight) { yield* fight(sight, { reach: 2.8, patient: true, meet: .6 }); },
     missing: seen => needs(seen, ["attacked"], 1) ?? unhurt(seen),
   },
   monkey: {
@@ -369,7 +368,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["attacked"]) ?? (seen.wounded < 2 ? "it was barely hurt" : undefined),
   },
   grizzly: {
-    seed: 7, lens: 1.35, foes: [["grizzly", 0, 14]],
+    seed: 5, lens: 1.35, foes: [["grizzly", 0, 14]],
     *play(sight) {
       while (sight.entering) yield { aim: ahead(sight), unfilmed: true };
       yield* boss(sight, 3.4);
