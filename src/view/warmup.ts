@@ -1,6 +1,6 @@
 import { Group, Mesh, Plane, Scene, Triangle, Vector3 } from "three";
 import { AirWake } from "../airWake";
-import { cast } from "../bestiary";
+import { cast, isFolk } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
 import { Cyclops } from "../cyclops";
@@ -8,6 +8,7 @@ import { hideReady, hideTexture } from "../cyclopsSurface";
 import type { CorpseStore } from "../corpseStore";
 import { enemyImageLoads } from "../enemyAtlases";
 import { DeathFX, Figure } from "../figures";
+import { folkSkins } from "../folkSplats";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
 import { hasHair, newCoats, wearNewCoats } from "../beastHair";
@@ -44,16 +45,21 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // at a time here, and not all at once as it is put together.
   const { worn } = newCoats;
   wearNewCoats(false);
-  for (const [i, form] of cast.entries()) {
+  // One of the fixtures shows some of them in two skins.
+  const { splats } = folkSkins, looks = [...cast.map(form => ({ form, splats: false })), ...folkSkins.offered ? cast.filter(isFolk).map(form => ({ form, splats: true })) : []];
+  for (const [i, look] of looks.entries()) {
+    const { form } = look;
+    folkSkins.splats = look.splats;
     const fig = new Figure(true, form);
     if (hasHair(form)) for (const _ of fig.growCoat()) await pace.breathe();
     previews.push(fig);
     surfaces.push(...creatureSurfaces(fig.bones));
     skins.push(...fig.bones.map(({ node }) => node.children[0] as Mesh));
-    loadingProgress(60 + 4 * (i + 1) / cast.length);
+    loadingProgress(60 + 4 * (i + 1) / looks.length);
     await pace.breathe();
   }
   wearNewCoats(worn);
+  folkSkins.splats = splats;
   // The rules' own skeletons share the shapes that were just built.
   for (const _ of buildRigs()) await pace.breathe();
   // The Feather cloak hangs nowhere while he wears the other one.
