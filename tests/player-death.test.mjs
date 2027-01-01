@@ -298,6 +298,34 @@ test("a grafted point rusts and crumbles overnight, and the old blade under it s
   assert.equal(point.material,blade.material);
 });
 
+test("the amethyst has faded off the sword before the dawn walk, and a new one is whole",async t=>{
+  const {Kit}=await server.ssrLoadModule("/src/view/kit.ts");
+  const hero=new Figure(false,0), kit=new Kit(hero,{scene:new Scene()},"crimson",()=>{});
+  t.after(()=>hero.dispose());
+  const own=(...gifts)=>kit.sync({has:gift=>gifts.includes(gift)});
+  // Nothing to fade.
+  kit.fadeGem(.5);
+  own("sanguine-amethyst");
+  const stone=hero.root.getObjectByName("Sanguine amethyst"), gem=stone.parent, {amethystGone,amethystPulse}=stone.material.uniforms;
+  assert.equal(amethystGone.value,0);
+  const shot=new DawnReturn(hero,16.9,new PerspectiveCamera(),new Vector3(),()=>true);
+  let previous=0;
+  for(const seconds of [1,2,3,4,5]){
+    shot.elapsed=seconds;
+    kit.fadeGem(shot.rusted);
+    assert.ok(amethystGone.value>previous && gem.visible);
+    previous=amethystGone.value;
+  }
+  assert.ok(previous>.8 && amethystPulse.value<=.16);
+  shot.elapsed=6.3;
+  assert.equal(shot.walking,false);
+  kit.fadeGem(shot.rusted);
+  assert.equal(gem.visible,false);
+  own();
+  own("sanguine-amethyst");
+  assert.ok(gem.visible && amethystGone.value===0);
+});
+
 test("the drag deposits blood into water and breaks the land strip at both banks",async()=>{
   const {BloodTrail}=await server.ssrLoadModule("/src/blood.ts");
   const water=[];
