@@ -11,6 +11,7 @@ import { devFixtures, query } from "./study";
 import type { Desk } from "./ux/desk";
 import { asleep, callOf, codeOf, pair, whoOf, type Company, type Device, type Mate, type Online, type Sent, type Ux } from "./ux/machine";
 import { browserFor } from "./ux/shelf";
+import { inviteTo } from "./ux/words";
 import type { Show } from "./view/show";
 import { type Bytes, type Copy, type FromRoom, type Hello, packCopy, protocol, readDown, unpackCopy } from "./wire";
 
@@ -123,7 +124,7 @@ export class Party {
   }
   async share(code: string) {
     if (reach.is === "no") return;
-    const url = reach.link + code, shares = device.is === "phone" && device.shares;
+    const url = inviteTo(reach, code), shares = device.is === "phone" && device.shares;
     let how: Sent = shares ? "shared" : "copied";
     try {
       if (shares) await navigator.share({ title: "Montante", text: "Fight beside me in Montante", url });

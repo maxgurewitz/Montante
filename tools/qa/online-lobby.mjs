@@ -1,6 +1,7 @@
 // The waiting room online: codes, links, strangers, and starting over together.
 // node tools/qa/online-lobby.mjs
 import assert from "node:assert/strict";
+import jsqr from "jsqr";
 import { openPair, transport } from "./online.mjs";
 
 // A link leads to a server elsewhere, which WebSockets only reach with a real
@@ -11,6 +12,18 @@ const sheet = g => g.page.$eval("#waiting-sheet", node => node.dataset.sheet), s
 const at = (g, id) => o.until(`${g.name} to see "${id}"`, async () => await shown(g, "#waiting-room") && await sheet(g) === id);
 // Whatever came by itself settles first, so that no press is meant for something else.
 const press = async (g, id) => { await o.step(24); await g.page.click("#waiting-" + id); await o.step(4); };
+// What a phone's camera makes of this screen.
+const scanned = async g => {
+  const { pixels, width, height } = await g.page.evaluate(async png => {
+    const { width, height, data } = await fetch("data:image/png;base64," + png).then(r => r.blob()).then(createImageBitmap).then(image => {
+      const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      canvas.drawImage(image, 0, 0);
+      return canvas.getImageData(0, 0, image.width, image.height);
+    });
+    return { pixels: [...data], width, height };
+  }, (await g.page.screenshot()).toString("base64"));
+  return jsqr(Uint8ClampedArray.from(pixels), width, height)?.data;
+};
 const empty = async () => assert.deepEqual(await o.rooms.health().then(({ rooms, players }) => ({ rooms, players })), { rooms: 0, players: 0 });
 try {
   // Strangers.
@@ -62,6 +75,7 @@ try {
   await at(host, "inviting");
   const { code } = await o.room(host);
   assert.equal(await host.page.textContent("#waiting-code output"), code);
+  assert.equal(await scanned(host), o.at("&join=" + code), "a friend beside them can scan it");
   assert.equal(new URL(host.page.url()).searchParams.get("join"), code, "the address is the invite as well");
   // The link leads straight to the clearing, with one button to press.
   await guest.page.goto(o.at("&join=" + code)); await guest.ready(); await o.step(2);
