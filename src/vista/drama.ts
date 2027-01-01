@@ -51,9 +51,10 @@ function read(line: Line, at: number) {
   return lerp(a, b, smoothstep(at, from, to));
 }
 // How far the wind has carried the clouds since the beginning, second by second.
+// They are in more of a hurry than real ones, for nobody looks up for long.
 const carried = (() => {
   const sums = new Float64Array(wholeDrama + 1);
-  for (let i = 0; i < wholeDrama; i++) sums[i + 1] = sums[i] + .35 + 1.25 * read(lines.wind, i + .5);
+  for (let i = 0; i < wholeDrama; i++) sums[i + 1] = sums[i] + .9 + 1.25 * read(lines.wind, i + .5);
   return sums;
 })();
 export function carriedAt(seconds: number) {
@@ -82,6 +83,13 @@ export function dramaAt(seconds: number, calm = false): Drama {
   const slid = slides.find(([from]) => at >= from && at < from + slideLasts) ?? slides[0], [from, az, rise, drift, fall] = slid, part = (at - from) / slideLasts;
   return { ...now, seconds: at, act: [...acts].reverse().find(act => at >= act.from)!.name, carried: carriedAt(seconds), flash, bolt, slide: { az, rise, drift, fall, part: part >= 0 && part < 1 ? part : -1 } };
 }
+// How fast the air goes by, against a summer noon. It rests at night and wakes
+// with the sun, and blows hardest in the afternoon. Autumn is the wildest.
+const day: Line = [[0, .45], [5, .40], [7, .65], [10, .90], [12, 1], [15.5, 1.3], [18, .95], [20.5, .55], [24, .45]];
+export const paceOf = (hour: number, spring: number, autumn: number, winter: number) =>
+  read(day, euclideanModulo(hour, 24)) * lerp(1 + .2 * spring + .6 * autumn, 1.35, winter);
+// A faster air is a stronger wind, though by less.
+export const windAt = (wind: number, pace: number) => clamp(wind * Math.sqrt(pace), 0, 1);
 // The seconds at which thunder is heard between two moments, and from how far.
 export function thunderBetween(from: number, to: number) {
   const heard: number[] = [];
