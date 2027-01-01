@@ -223,6 +223,7 @@ export class FighterView {
       this.settleCloth(Runner.stride[f], Gait.glide[f], Knocked.has(f) ? fallRollProgress(Knocked, f) : undefined);
     }
     this.figure.root.updateMatrixWorld(true);
+    this.blood.land();
     this.kit.gemFlash.value = Math.max(0, this.kit.gemFlash.value - dt * 4);
     this.carryArms(f, moment);
     this.stir(f, dt);
@@ -532,7 +533,7 @@ export class FighterView {
   }
   woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }
   // The blade met flesh or shell, and its blood stays on the steel.
-  stain(blow: Blow, lethal: boolean, pigment?: BloodPigment) { this.blood.hit(blow, lethal, pigment); }
+  stain(blow: Blow, lethal: boolean, pigment?: BloodPigment) { this.blood.hitSoon(blow, lethal, pigment); }
   burst(slot: number, at: T.Vector3, { radius, staggerRadius }: Blast, time: number) {
     const { ponds, sound } = this.stage;
     if (ponds?.impact(at, 1.35, 1.05)) sound.splash(at, 1.4);
