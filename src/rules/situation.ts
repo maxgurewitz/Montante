@@ -2,7 +2,7 @@ import { MathUtils, type Vector3 } from "three";
 import { greatsword, swordPoint } from "../greatsword";
 import { bestiary } from "../bestiary";
 import { closestDive, lungeStance, shortestDive } from "../slashSteps";
-import type { Situation } from "../wheelingStroke";
+import { pommelAim, type Situation } from "../wheelingStroke";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
 import { bossesSeen } from "./companionSenses";
@@ -40,6 +40,10 @@ export const pointReach = 3.3, longestLunge = 2.2;
 // The same for the cut from overhead. It takes whoever is a step away, and the
 // lunge whoever is further off.
 const overheadReach = 3.35, longestDive = 1.4, stepAway = 4.5;
+// Nearer than this there is no room for the blade, if they are in front of him.
+export const upClose = 1.5;
+// How far the pommel gets without a step.
+const pommelReach = 1.0, longestPush = .42;
 // How far off to the side they are still the answer. Within reach any cut gets
 // there, so only close to straight ahead. A step away they have the front, and
 // the cut with a driving step has both sides. Past that nothing else reaches.
@@ -149,6 +153,7 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const situation: Situation =
     target?.open && gap <= sure ? "open"
     : speed > 1 && closing(f, toward) < -.4 * speed ? "yielding"
+    : Study.pommel[arena] && target && !target.boss && target.gap < upClose && aside < pommelAim ? "tight"
     // His distance at the press decides between the two, however fast he is met.
     : straight && target!.gap > sure && target!.gap <= step ? "near"
     : straight && target!.gap > step && gap < pointReach + longestLunge + extra ? "lone"
@@ -185,6 +190,11 @@ export function stepNeeded(f: Entity, toward: number) {
   const lower = target && target.height < waistHigh ? .3 : 0;
   // A little to spare, for someone at the very edge who is off to the side.
   return Math.min(longestStep + .1, Math.max(closing(f, toward) > jogging ? .05 : .6, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - sureReach + .4)) + lower;
+}
+// A short shove of the whole body, as far as it takes to get to them.
+export function pushNeeded(f: Entity, toward: number) {
+  const target = targetOf(f, toward);
+  return MathUtils.clamp((target ? gapAtContact(f, toward, target.gap) : 0) - pommelReach, .12, longestPush);
 }
 export function diveNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);

@@ -25,7 +25,7 @@ import { stepsPlanted, stepsTouchdown } from "../stumble";
 import { heavyDistance } from "../heavyAttack";
 import { advanceWhirl, dizzyDistance, whirlFinished, whirlPass, whirlWeight, whirlwindBladeScale } from "../whirlwind";
 import { beatCorrection, beginPivot, beginSteps, passTravel, timeFootfall, updatePivot } from "../slashSteps";
-import { advanceWheel, reconsiderWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelThrusting, wheelTurnSettled } from "../wheelingStroke";
+import { advanceWheel, reconsiderWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelPommel, wheelThrusting, wheelTurnSettled } from "../wheelingStroke";
 import { type FlowMove, wheelGoesOn, wheelResting } from "../wheelingStroke";
 import { stepInto } from "./into";
 import { easing, followKill } from "./flow";
@@ -335,7 +335,7 @@ function wheelOn(f: Entity, dt: number, attackDt: number) {
     if (resting) fx.flourish(f, Wheeling.attack.of(f) as FlowMove, Sword.side[f]);
     else fx.swing(f, false, Sword.carry[f], Sword.side[f]);
   }
-  Stepping.cutting[f] = Number(!resting && swordContactInterval(previous, next, undefined, Stepping.interval.at(f), !!wheelPassing(Wheeling, f), wheelThrusting(Wheeling, f)));
+  Stepping.cutting[f] = Number(!resting && swordContactInterval(previous, next, undefined, Stepping.interval.at(f), !!wheelPassing(Wheeling, f), wheelThrusting(Wheeling, f), wheelPommel(Wheeling, f)));
   if (next >= 1 && wheelTurnSettled(Wheeling, f) && steps.pivotWeight[f] < .08) {
     Sword.side[f] *= -1;
     setSwing(f, -1);

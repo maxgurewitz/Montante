@@ -4,6 +4,7 @@ import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
 import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
+import { drillAgain } from "./rules/drill";
 import { destroy } from "./rules/ecs";
 import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { graftPoint } from "./rules/gifts";
@@ -49,6 +50,9 @@ export class StudyTools {
   private readonly foe = el("fight-foe") as HTMLSelectElement;
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
+  private readonly demo = input("pommel-demo");
+  private readonly auto = input("pommel-auto");
+  private readonly speed = el("pommel-speed") as HTMLSelectElement;
   private readonly newHorns = input("horns-new");
   private readonly closer = input("horns-close");
   private readonly still = input("horns-still");
@@ -116,9 +120,13 @@ export class StudyTools {
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
     this.count.value = String(Number.isInteger(many) && many >= 1 && many <= mostFoes ? many : usualFoes);
-    const fight = () => { this.showFight(); change(() => { const settings = this.settings(); putRow(Study, arena, settings); pickFight(settings.foe, settings.foeCount); }); };
+    const fight = () => { this.showFight(); change(() => { const settings = this.settings(); putRow(Study, arena, settings); drillAgain(); pickFight(settings.foe, settings.foeCount); }); };
     for (const choice of [this.foe, this.count]) choice.onchange = () => { choice.blur(); fight(); };
     on(button("fight-again"), fight);
+    this.demo.checked = query.get("demo") !== "0";
+    this.demo.onchange = () => { this.demo.blur(); fight(); };
+    this.auto.onchange = () => { this.auto.blur(); this.showFight(); this.tell(); };
+    this.speed.onchange = () => this.speed.blur();
     // The fight goes on with the other sword.
     this.point.checked = query.get("point") === "1";
     this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) graftPoint(me, this.point.checked); }); };
@@ -127,10 +135,15 @@ export class StudyTools {
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
     const { foe, count, point } = this, asks = new URL(location.href);
-    el("fight-many").hidden = !!this.scene.horns || isBoss(foe.value as Foe);
+    for (const node of document.querySelectorAll<HTMLElement>(".for-pommel")) node.hidden = !this.scene.pommel;
+    this.auto.closest("label")!.hidden = !this.shows;
+    // Only somebody his own size gets shown.
+    for (const option of foe.querySelectorAll("option")) option.disabled = option.hidden = this.shows && isBoss(option.value as Foe);
+    if (this.shows && isBoss(foe.value as Foe)) foe.value = "";
+    el("fight-many").hidden = !!this.scene.horns || this.shows || isBoss(foe.value as Foe);
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
-    foe.options[0].textContent = this.scene.horns ? "One of each" : "A mix of enemies";
-    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    foe.options[0].textContent = this.shows ? "Ram" : this.scene.horns ? "One of each" : "A mix of enemies";
+    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["demo", this.scene.pommel && !this.demo.checked ? "0" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
@@ -260,7 +273,7 @@ export class StudyTools {
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || this.shows, drill: this.shows, drillAuto: this.auto.checked,
       still: this.still.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
@@ -271,6 +284,9 @@ export class StudyTools {
     const gloves = query.get("gloves") === "1" && this.pistol, point = this.picksFoe && this.point.checked;
     return { fixture, study: this.settings(), ...((gloves || point) && { gifts: [...this.scene.gifts ?? [], ...gloves ? ["gale-gloves"] as const : [], ...point ? ["grafted-point"] as const : []] }) };
   }
+  // The pommel is being shown, and how fast the whole game goes there.
+  private get shows() { return !!this.scene.pommel && this.demo.checked; }
+  get pace() { return devFixtures && this.scene.pommel ? Number(this.speed.value) : 1; }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 
   // ---- What the player sees

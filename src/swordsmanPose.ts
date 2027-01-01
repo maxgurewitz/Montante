@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelPommel, wheelShove, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -449,7 +449,7 @@ function swordsmanPose(
     const shift = support * weight * (.21 * crossed - .105) * (1 - pivotWeight) * (1 - mobile);
     const wind = smootherstep(a, .04, .24) * (1 - crossed) * (1-passWeight);
     // A straight strike has hardly any turn in it.
-    const straight = wheelThrusting(wheel, e) || wheelOverhead(wheel, e), lunge = wheelLunge(wheel, e), tip = wheelTip(wheel, e);
+    const straight = wheelThrusting(wheel, e) || wheelOverhead(wheel, e) || wheelPommel(wheel, e), lunge = wheelLunge(wheel, e), tip = wheelTip(wheel, e);
     const turn = d * weight * (wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
     const hips = lerp(smootherstep(a, .14, .45), 1, rewind);
     const chest = lerp(smootherstep(a, .34, .62), 1, rewind);
@@ -473,6 +473,15 @@ function swordsmanPose(
     hip.position.z -= weight * (.10 * tip + .09 * lunge);
     hip.rotation.x -= weight * (.05 * lunge + .22 * tip);
     rig.spine.rotation.x -= weight * (.14 * lunge + .34 * tip);
+    // The weight goes in behind the pommel, hips first and then the shoulder. He
+    // stays upright for it, or the blow would land low.
+    const shove = weight * wheelShove(wheel, e);
+    hip.position.z -= .20 * shove;
+    hip.position.y += .05 * shove;
+    hip.rotation.x += .06 * shove;
+    rig.spine.rotation.x += .10 * shove;
+    rig.spine.rotation.y += d * .34 * shove;
+    rig.head.rotation.x += .04 * shove;
     // Done. He straightens up.
     const tall = wheelTall(wheel, e);
     hip.position.y += .13 * tall;

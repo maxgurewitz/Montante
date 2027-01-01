@@ -65,9 +65,6 @@ export class Show implements Screen {
     [new Triangle(heel, tip, nextTip), new Triangle(heel, nextTip, nextHeel)]);
   private readonly vigil = new Vigil();
   private readonly beacon = new Beacon();
-  // Only where cuts can meet a blow.
-  // Seconds since a blade bit into an attack.
-  private bitten = Infinity;
   private add<Part extends { mesh: Object3D }>(part: Part) { this.stage.scene.add(part.mesh); return part; }
 
   constructor(private readonly stage: Stage, private readonly guide: Guide, private readonly hud: Hud, private readonly hands: Hands,
@@ -203,13 +200,6 @@ export class Show implements Screen {
     this.lifts.draw(everyFighter(), moment);
     stage.ears.copy(this.mine.at);
   }
-  // How fast time goes after this many more seconds. It all but stops as the steel
-  // catches, and then it runs on again.
-  tempo(elapsed: number) {
-    this.bitten += elapsed;
-    const held = .085, back = .16;
-    return .06 + .94 * MathUtils.smoothstep(this.bitten, held, held + back);
-  }
   // The fairies fly by the camera's side of things, after it has moved.
   // How far the ring around the partner's place has closed on this screen.
   private ring = 0;
@@ -297,8 +287,13 @@ export class Show implements Screen {
     cutInto: (who, into, past) => {
       if (into) this.field.carried(into, past);
       if (!this.isMine(who)) return;
-      this.bitten = 0;
       this.stage.shakeBy(.13);
+    },
+    pommel: (who, into, at, past) => {
+      this.field.carried(into, past, 3.4);
+      this.stage.sound.pommel(at);
+      if (!this.isMine(who)) return;
+      this.stage.shakeBy(.10);
     },
     cut: (who, blow, lethal, first) => {
       if (first) this.stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), lethal);
