@@ -1,6 +1,6 @@
 // Everything around the game for somebody who plays alone, or beside the AI
 // companion. `pnpm verify` runs it once for each of these pages.
-import { blurs, companion, escapes, falls, hides, homeIsNear, keeps, loads, noServerIsCalled, nobodyFightsUnseen, nothingOverAFight, opened, press, reload, settles,
+import { blurs, companion, coopIsOnTheTitle, escapes, falls, hides, homeIsNear, keeps, loads, noServerIsCalled, nobodyFightsUnseen, nothingOverAFight, opened, press, reload, settles,
   somethingToPress, spoils, visit, wakes, type World } from "./world";
 import type { Address, Can } from "../../src/ux/machine";
 
@@ -11,9 +11,9 @@ const page: string = "studies";
 const is = (name: Page) => page === name;
 
 const can = (): Can => ({ pick: !is("game"), begins: undefined, pinned: is("land"), online: { is: "no", why: "serverless" }, device: { is: "computer" } });
-// Only a test page opens on the clearing. The others have the Chimera.
-type To = "the game" | "a scene" | "an entry";
-const address = (to: To): Address => ({ scene: to === "a scene" ? is("game") ? "chimera" : "co-op" : undefined, invite: undefined, entry: to === "an entry" ? "leap" : undefined });
+type To = "the game" | "the Chimera" | "the clearing" | "an entry";
+const scenes: Partial<Record<To, string>> = { "the Chimera": "chimera", "the clearing": "co-op" };
+const address = (to: To): Address => ({ scene: scenes[to], invite: undefined, entry: to === "an entry" ? "leap" : undefined });
 
 let w: World = opened(can(), address("the game"));
 
@@ -36,6 +36,7 @@ export const companionArrives = () => { w = companion(w); };
 export const noStepBreaksAPromise = () => w.broken === "";
 export const thereIsSomethingToPress = () => somethingToPress(w);
 export const theTitleIsNear = () => homeIsNear(w);
+export const coopIsThere = () => coopIsOnTheTitle(w);
 export const noDialogLiesOverAFight = () => nothingOverAFight(w);
 export const nobodyIsHitUnseen = () => nobodyFightsUnseen(w);
 export const noServerIsNeeded = () => noServerIsCalled(w);

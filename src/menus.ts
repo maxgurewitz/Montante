@@ -15,7 +15,7 @@ const labelOf = (id: string | undefined) => fixtureOf(scenarioIds.find(known => 
 // The title, the menu over a run and the dialogs. They show what the state
 // machine says (src/ux), and tell it what was pressed.
 export class Menus {
-  private readonly buttons = { action: el<HTMLButtonElement>("action"), "new-run": el<HTMLButtonElement>("new-run"), "main-menu": el<HTMLButtonElement>("main-menu") };
+  private readonly buttons = { action: el<HTMLButtonElement>("action"), "new-run": el<HTMLButtonElement>("new-run"), together: el<HTMLButtonElement>("together"), "main-menu": el<HTMLButtonElement>("main-menu") };
   private readonly pause = el<HTMLButtonElement>("pause");
   private readonly dialogs = { scenes: el<HTMLDialogElement>("scenario-dialog"), replace: el<HTMLDialogElement>("replace-run"), settings: el<HTMLDialogElement>("settings") };
   private encyclopedia?: Encyclopedia;
@@ -58,6 +58,7 @@ export class Menus {
       this.put(el("subtitle"), words.line);
       this.lay("action", menu.ways, words.go);
       this.lay("new-run", menu.ways, words.fresh);
+      this.lay("together", menu.ways, "Co-op");
       this.lay("main-menu", menu.ways, words.leave);
       if (menu.is === "leaving" && this.shown !== "leaving") action.focus();
     } else if (this.shown) action.blur();

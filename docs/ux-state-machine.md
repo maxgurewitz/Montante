@@ -46,7 +46,7 @@ type Ux = {
   invite?; entry?; hidden; sound;
 };
 type Place =
-  | { at: "title"; stopped: boolean }   // a whole run may stand behind the title
+  | { at: "title"; stopped: boolean }   // never in "co-op". A whole run alone may stand behind it
   | { at: "clearing"; sheet: Sheet }
   | { at: "fight"; menu: "closed" | "open"; night: boolean }             // alone, or with the AI companion
   | { at: "fight"; menu: "closed" | "open" | "leaving"; room: Room }     // beside somebody else
@@ -85,9 +85,10 @@ No other code decides which screen comes next. A view draws what `look` returns,
 ```mermaid
 stateDiagram-v2
   [*] --> title: page loaded
-  [*] --> clearing: page loaded with an invite, or in a room a moment ago
+  [*] --> clearing: page loaded with an invite, or in co-op a moment ago
+  [*] --> fight: page loaded in a run with the AI companion, stopped
   title --> fight: New game, Continue
-  title --> clearing: New game, for two
+  title --> clearing: Co-op
   clearing --> title: Back from the first question
   clearing --> fight: both are ready, or the companion arrives, or a kept run
   fight --> fight: menu, Leave?, Escape
@@ -157,6 +158,7 @@ Each of these is checked in every state that can be reached, in any order of eve
 
 - There is something to press, unless the player is fighting or a fall is still being shown.
 - The title is at most eight presses away, whatever the server does.
+- The title belongs to the ordinary game, and **Co-op** is on it.
 - No dialog lies over a running fight.
 - Nobody is hit while they don't look at the page. A run alone stops. Online, the page hangs up, and the room protects the fighter.
 - Only a run for two ever has a room. Playing alone never calls a server.
@@ -174,11 +176,11 @@ Each of these is checked in every state that can be reached, in any order of eve
 
 | Check | The page | States |
 | --- | --- | --- |
-| `studies` | A test page without a server: every dialog, scene and saved run, spoiled saves, deep links into the encyclopedia. | 3,954 |
-| `game` | The page that everybody plays on, where **New game** starts at once. | 422 |
-| `land` | A test page whose address asks for certain land. | 3,404 |
-| `computer` | Online on a computer, where a hidden page goes on calling its room. A friend's room and the player's own, one after the other or at once. | 39,352 |
-| `phone` | The same on a phone, which stops hidden pages. | 34,936 |
+| `studies` | A test page without a server: every dialog, scene and saved run, spoiled saves, deep links into the encyclopedia. | 7,206 |
+| `game` | The page that everybody plays on, where **New game** starts at once. Here it knows no server, so **Co-op** offers the AI companion. | 2,400 |
+| `land` | A test page whose address asks for certain land. | 5,024 |
+| `computer` | The page that everybody plays on, online on a computer, where a hidden page goes on calling its room. A friend's room and the player's own, one after the other or at once. | 49,123 |
+| `phone` | The same on a phone, which stops hidden pages. | 44,707 |
 
 Between any two steps the server can answer, refuse, be full, be newer than the page or forget a room. The line can drop, a partner can come, go, get ready or fall silent, the player can press anything, reload, close the tab, come back by an old link, or open the same place in another tab.
 

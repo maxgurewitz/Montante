@@ -14,7 +14,7 @@ const press = async (g, id) => { await o.step(24); await g.page.click("#waiting-
 const empty = async () => assert.deepEqual(await o.rooms.health().then(({ rooms, players }) => ({ rooms, players })), { rooms: 0, players: 0 });
 try {
   // Strangers.
-  for (const g of o.pair) { await g.page.click("#action"); await g.step(2); }
+  for (const g of o.pair) await g.step(2);
   if (linked) assert.equal(await host.page.textContent("#waiting-server"), "Server: " + new URL(o.rooms.url).host, "the page says where the link leads");
   await press(host, "find");
   await at(host, "finding");
@@ -49,7 +49,7 @@ try {
   await empty();
   await host.page.keyboard.press("Escape"); await o.step(4);
   assert.equal((await host.state()).mode, "ready");
-  await host.page.click("#action"); await host.step(2);
+  await host.page.click("#together"); await host.step(2);
   console.log("back is one step, and leaving empties the clearing");
 
   // A friend with a bad code, then the right one.

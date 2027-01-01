@@ -15,7 +15,7 @@ try {
     s = await game.state();
   } else {
     game = await Game.open(browser, server.url, { width: 960, height: 540 });
-    await game.scenario("Co-op");
+    await game.page.click("#together");
     await game.step(30);
     await shoot(game, "room-empty");
     s = await game.state();

@@ -548,6 +548,16 @@ small {
 .menu-actions button { pointer-events:auto; cursor:pointer; min-height:44px; padding:9px 16px;
   border:1px solid #ab8e69; background:#251c1bea; color:#f1e0c4; font:inherit; }
 .menu-actions button[hidden] { display:none; }
+/* On a phone the second player has a row of their own. It is there from the
+   first paint on, so that the title stays where it is. */
+@media (max-width:560px) {
+  .menu > .menu-actions { max-width:312px; margin-inline:auto; }
+  #together { flex:1 0 100%; }
+}
+/* Sideways it also has to stay clear of Leap. */
+@media (orientation:landscape) and (max-height:520px) {
+  #together { width:120px; margin-inline:calc(50% - 60px); }
+}
 .game-dialog { max-width:min(370px,86vw); padding:22px; border:1px solid #ab8e69;
   background:#231b1b; color:#f1e0c4; text-align:center; }
 .game-dialog::backdrop { background:#0b080bba; }

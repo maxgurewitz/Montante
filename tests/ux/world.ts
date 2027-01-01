@@ -38,7 +38,7 @@ const friends = (): Room => ({ run: "waiting", mine: false, ready: false, mate: 
 const halfway = (): Run => ({ whole: true, wave: 3, kills: 9 });
 // A page looks at its address anew each time it opens. The title leads straight
 // to a scene in it, unless that is a mere study.
-const openAt = (can: Can, address: Address): Ux => open({ ...can, begins: address.scene === "jackal" ? undefined : address.scene }, address);
+const openAt = (can: Can, address: Address): Ux => open({ ...can, begins: address.scene === "chimera" ? address.scene : undefined }, address);
 export const opened = (can: Can, address: Address): World => ({
   ux: openAt(can, address), kept: { solo: undefined, pair: undefined, seat: undefined }, HORSE: address.invite ? friends() : undefined, RAVEN: undefined,
   line: "none", copy: undefined, stands: undefined, broken: "",
@@ -223,7 +223,7 @@ const shown = (w: World) => look(w.ux, w.kept);
 // The other scenes, the pages of the encyclopedia, the settings and the sound
 // have nothing to do with rooms. They have their turn in the check without a server.
 const aside = ({ id }: Way) => id === "sound-toggle" || id === "settings-open";
-export const ways = (w: World): readonly Way[] => w.ux.can.online.is === "yes" ? pressable(shown(w), ["co-op"], []).filter(way => !aside(way)) : pressable(shown(w), [undefined, "co-op", "jackal"], ["leap", "wheellock"]);
+export const ways = (w: World): readonly Way[] => w.ux.can.online.is === "yes" ? pressable(shown(w), [], []).filter(way => !aside(way)) : pressable(shown(w), [undefined, "jackal"], ["leap", "wheellock"]);
 export const press = (w: World, i: number): World => {
   const way = ways(w)[i];
   if (!way || w.ux.hidden) return w;
@@ -276,6 +276,13 @@ const isHome = ({ ux: { place, dialog } }: At) => place.at === "title" && !dialo
 const closer = (at: At): At => isHome(at) ? at : step(at.ux, homeward(at.ux), at.kept);
 const twice = (at: At): At => closer(closer(at));
 export const homeIsNear = ({ ux, kept }: World) => ux.boot !== "ready" || isHome(twice(twice(twice({ ux, kept }))));
+// The title is the ordinary game's, and a second player is one press away. Only
+// a study on a test page is for one alone.
+export const coopIsOnTheTitle = (w: World) => {
+  const { ux: { place, scene, dialog, boot, hidden } } = w;
+  if (place.at !== "title" || boot !== "ready") return true;
+  return scene !== pair && (!!scene || !!dialog || hidden || ways(w).some(way => way.says.k === "together"));
+};
 export const nothingOverAFight = ({ ux: { dialog, place } }: World) => !dialog || place.at !== "fight" || place.menu !== "closed";
 // A run on this machine waits while nobody looks, and one online never does.
 export const nobodyFightsUnseen = ({ ux: { hidden, place }, line }: World) => !hidden || place.at !== "fight" || (place.room ? line === "none" : place.menu !== "closed");

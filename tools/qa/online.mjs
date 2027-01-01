@@ -117,11 +117,9 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
     spawns: async () => (await Promise.all(pair.map(g => g.page.evaluate(() => window.qaSpawns)))).flat(),
     async gather() {
       const [host, guest] = pair;
-      await host.page.click("#action"); await step(2);
       await host.page.click("#waiting-invite");
       await until("a code", async () => (await this.room(host)).code && await host.page.isVisible("#waiting-code"));
       const { code } = await this.room(host);
-      await guest.page.click("#action"); await step(2);
       await guest.page.click("#waiting-code-in"); await step(2);
       await guest.page.fill("#waiting-join input", code);
       await guest.page.click("#waiting-join button");
@@ -136,7 +134,7 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
     },
     // Come back to the saved room, as if the page had been closed for a while.
     async rejoin() {
-      for (const g of pair) { await g.page.click("#action"); await step(2); await g.page.click("#waiting-return"); await step(2); }
+      for (const g of pair) { await g.page.click("#waiting-return"); await step(2); }
       await until("both to be back", async () => (await Promise.all(pair.map(g => this.room(g)))).every(r => r.entered), 40);
     },
     // Somebody else, in a browser of their own.

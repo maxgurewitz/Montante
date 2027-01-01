@@ -1,7 +1,7 @@
 // Everything around a run for two: the clearing, invites, a partner who comes
 // and goes, and the way back. `pnpm verify` runs it twice, as a hidden page goes
 // on calling its room on a computer, and is stopped on a phone.
-import { adviceWorks, answer, arrive, begins, companion, enters, escapes, falls, forget, friend, gathers, hangs, hides, homeIsNear, honest, loads, loses, nobodyFightsUnseen,
+import { adviceWorks, answer, arrive, begins, companion, coopIsOnTheTitle, enters, escapes, falls, forget, friend, gathers, hangs, hides, homeIsNear, honest, loads, loses, nobodyFightsUnseen,
   nothingOverAFight, opened, partner, press, reload, roomsAreForTwo, settles, shares, somethingToPress, takenOver, theWayBackLeadsThere, visit, type World } from "./world";
 import type { Address, Can } from "../../src/ux/machine";
 
@@ -9,9 +9,9 @@ type Page = "computer" | "phone";
 const page: string = "computer";
 const is = (name: Page) => page === name;
 
-const can = (): Can => ({ pick: true, begins: "co-op", pinned: false, online: { is: "yes", over: "tcp", link: "", stranger: undefined }, device: is("phone") ? { is: "phone", shares: true } : { is: "computer" } });
-type To = "the clearing" | "the invite";
-const address = (to: To): Address => ({ scene: "co-op", invite: to === "the invite" ? "HORSE" : undefined, entry: undefined });
+const can = (): Can => ({ pick: false, begins: undefined, pinned: false, online: { is: "yes", over: "tcp", link: "", stranger: undefined }, device: is("phone") ? { is: "phone", shares: true } : { is: "computer" } });
+type To = "the title" | "the clearing" | "the invite";
+const address = (to: To): Address => ({ scene: to === "the title" ? undefined : "co-op", invite: to === "the invite" ? "HORSE" : undefined, entry: undefined });
 
 let w: World = opened(can(), address("the invite"));
 
@@ -44,6 +44,7 @@ export const companionArrives = () => { w = companion(w); };
 export const noStepBreaksAPromise = () => w.broken === "";
 export const thereIsSomethingToPress = () => somethingToPress(w);
 export const theTitleIsNear = () => homeIsNear(w);
+export const coopIsThere = () => coopIsOnTheTitle(w);
 export const noDialogLiesOverAFight = () => nothingOverAFight(w);
 export const nobodyIsHitUnseen = () => nobodyFightsUnseen(w);
 export const roomsAreOnlyForTwo = () => roomsAreForTwo(w);

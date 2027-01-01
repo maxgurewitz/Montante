@@ -32,7 +32,7 @@ import { devFixtures, query, StudyTools } from "./study";
 import { Desk } from "./ux/desk";
 import { modeOf, type Mode } from "./ux/look";
 import type { Kept } from "./ux/kept";
-import { kindOf, type Deed, type Ux } from "./ux/machine";
+import { kindOf, pair, type Deed, type Ux } from "./ux/machine";
 import { shelfFor } from "./ux/shelf";
 import { tabWords } from "./ux/words";
 import { Cameraman, type Subject } from "./view/cameraman";
@@ -61,12 +61,13 @@ const page = el("game"), canvas = el("field") as HTMLCanvasElement;
 const seedOverride = query.get("seed");
 // The run waiting to resume, which the title already shows: as it was left, or
 // at least its landscape.
-const waiting = seedOverride || query.get("fixture") || query.get("boss") ? undefined : runStore.best("solo");
+const requested: FixtureId | undefined = devFixtures && knownFixture(query.get("fixture") === "winter" ? "seasons" : query.get("fixture"))
+  || (query.get("boss") === "chimera" ? "chimera" : query.get("play") === pair || query.get("join") ? pair : undefined);
+const waiting = seedOverride || requested ? undefined : runStore.best("solo");
 let saved: Checkpoint | undefined = waiting?.state ? undefined : waiting?.save;
 let seed = waiting?.seed ?? nextWorldSeed(seedOverride);
-const requested = devFixtures && knownFixture(query.get("fixture") === "winter" ? "seasons" : query.get("fixture")) || (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture: FixtureId | undefined = requested;
-const scene = () => fixtureOf(fixture), coop = () => fixture === "co-op";
+const scene = () => fixtureOf(fixture);
 const playsScore = () => !devFixtures || !!scene().campaign;
 
 // ---- Around the game
@@ -74,7 +75,7 @@ const playsScore = () => !devFixtures || !!scene().campaign;
 // say, goes to the desk. A state machine (src/ux) decides what follows, and
 // comes back here with what is to be done and what the page should show.
 const desk: Desk = new Desk({
-  pick: devFixtures, begins: requested && (scene().offer || coop()) ? requested : undefined, pinned: !!seedOverride, online: reach, device,
+  pick: devFixtures, begins: requested && scene().offer ? requested : undefined, pinned: !!seedOverride, online: reach, device,
 }, { scene: requested, invite: query.get("join")?.toUpperCase(), entry: query.get("entry") ?? undefined }, shelfFor(host?.url), { does, shows });
 let mode: Mode = "ready";
 
@@ -161,7 +162,10 @@ function change(what: () => void) {
 function does(deed: Deed) {
   fixture = desk.ux.scene as FixtureId | undefined;
   switch (deed.k) {
-    case "lay": laysAnew(deed.land === "new"); break;
+    case "lay":
+      if (deed.land === "kept" && (saved = runStore.best("solo")?.save)) seed = saved.seed;
+      laysAnew(deed.land === "new");
+      break;
     case "begin":
       anew = mode !== "ready";
       change(begin);
@@ -225,6 +229,7 @@ function pickUp(state: Uint8Array) {
   setTime(Clock.tick[arena] - 1);
   keptAt = Clock.tick[arena];
   seed = Run.seed[arena];
+  if (laid !== fixture) study.reset(laid = fixture);
   // After a night in the grass the land lies around the old sword.
   stage.plant({ ...country(), season: seasonNow() }, Run.landing.on[arena] ? returnSite(readRow(Run.landing, arena) as Landing) : undefined);
   session = new LocalSession(show, home);

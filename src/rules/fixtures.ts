@@ -38,7 +38,8 @@ export interface Fixture {
 }
 const besideOak = [7.5, 3] as const;
 export const fixtures = [
-  { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
+  // No study, but the run for two that the title leads to.
+  { id: "co-op", label: "Co-op", wave: 1, campaign: true, unlisted: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "weather", label: "Weather of the seasons", wave: 2, repeats: true, seasons: true, weather: true, ponds: true },

@@ -47,17 +47,21 @@ jobs:
           path: public/encyclopedia
           key: encyclopedia-latest
           restore-keys: encyclopedia-
+      # How to reach the room server for two players: webtransport or websocket.
+      # Variables under Settings, Secrets and variables, Actions, can name another.
+      - name: Say where the rooms are
+        run: |
+          echo "VITE_ROOMS_URL=${ROOMS_URL:-https://montante-server-v1.onrender.com}" >> "$GITHUB_ENV"
+          echo "VITE_ROOMS_TRANSPORT=${ROOMS_TRANSPORT:-websocket}" >> "$GITHUB_ENV"
+        env:
+          ROOMS_URL: ${{ vars.ROOMS_URL }}
+          ROOMS_TRANSPORT: ${{ vars.ROOMS_TRANSPORT }}
       - run: pnpm build --base=./
       - name: Build QA fixtures
         run: pnpm exec vite build --mode qa --base=./ --outDir dist/qa
         env:
           # Models, music and pictures come from the game, which is the same build.
           SHARES_WITH: dist
-          # Where the rooms are, and how to reach them: webtransport or websocket.
-          # Set under Settings, Secrets and variables, Actions, Variables. Without
-          # an address the page offers only the companion.
-          VITE_ROOMS_URL: ${{ vars.ROOMS_URL }}
-          VITE_ROOMS_TRANSPORT: ${{ vars.ROOMS_TRANSPORT }}
       - name: Check that no file is too big to host
         run: node tools/file_sizes.mjs dist
       - name: Publish to Cloudflare
