@@ -48,6 +48,9 @@ test("his nose and brow shade his face, his own skin does not, and the file keep
   const nose = openAround(0, .105, -.136), corner = openAround(.018, .137, -.11);
   assert.ok(nose > .9, `nose ${nose}`);
   assert.ok(corner < nose - .1, `corner of the eye ${corner}`);
+  // His locks don't black out his forehead, or his mouth would look lit from below.
+  const brow = openAround(0, .165, -.125), cheek = openAround(.035, .095, -.10);
+  assert.ok(brow > .75 && brow > cheek - .15, `forehead ${brow}, cheek ${cheek}`);
   // It faces outwards there.
   const n = new Vector3();
   for (let i = 0; i < center.count; i++) if (center.getZ(i) < -.13) assert.ok(shade.readFacing(facing[2 * i], facing[2 * i + 1], n).z < .2);
