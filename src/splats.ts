@@ -17,7 +17,7 @@ import { cyclopsLighting, looseFlesh, cyclopsMaterial } from "./cyclopsSurface";
 import { folkSplatAttributes, folkSplatVaryings, folkSplatVertex } from "./folkSplats";
 import { solidSkinShader, solidVaryings } from "./solidSkin";
 import { folkLighting, folkMaterial } from "./folkSurface";
-import { grainOf, hornAttribute, type HornGrain, hornLighting, hornMaterial, hornShine, hornVertex } from "./hornSurface";
+import { coldHorn, grainOf, hornAttribute, type HornGrain, hornLighting, hornMaterial, hornShine, hornVertex } from "./hornSurface";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { seasonShader, yearShader } from "./season";
@@ -2963,7 +2963,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
       // Everything with this shader has to say so, or it takes the last one's.
       ...(beast ? { ...beastTextures(), coatPass: { value: 0 }, paintedLocks: { value: 1 } } : {}),
       ...(geometry.hasAttribute("plateBend") && {steelFinish:plateFinishSampler()}),
-      ...(geometry.hasAttribute("hornGrain") && { hornShine }),
+      ...(geometry.hasAttribute("hornGrain") && { hornShine, hornHeat: coldHorn }),
       killFrame: killFlash.frame, killPulse: unaccented,
       ...frontUniforms(),
       brazierCenters: { value: brazierCenters },

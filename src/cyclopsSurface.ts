@@ -76,6 +76,7 @@ float hideCreases(vec3 p,vec3 n,float size,inout vec3 slope) {
 #endif
 #ifdef CYCLOPS_EYE
 uniform vec4 cyclopsGaze;  // Where he looks, and how wide the pupil is.
+uniform vec3 eyeGlow;      // The light that it gives off by itself.
 uniform vec2 cyclopsSight; // 1 while he lives, and 1 once he is blind.
 vec3 cyclopsGlobe(vec3 q,vec3 n,vec3 viewDir,vec3 key,vec3 light,vec3 direct,out vec3 pigment) {
   float along=clamp(dot(q,normalize(cyclopsGaze.xyz)),-1.,1.);
@@ -98,7 +99,7 @@ vec3 cyclopsGlobe(vec3 q,vec3 n,vec3 viewDir,vec3 key,vec3 light,vec3 direct,out
   float window=pow(max(0.,dot(n,normalize(viewDir+vec3(-.22,.42,.05)))),90.);
   // A little light comes back out of the iris, so that it reads at a distance.
   float glow=cyclopsSight.x*(1.-cyclopsSight.y)*smoothstep(1.02,.7,r)*smoothstep(pupil,pupil+.1,r);
-  return pigment*(light+.16*glow)+(.24*direct*shine+vec3(.8,.78,.7)*window*(.10+.30*light))*(.25+.75*cyclopsSight.x);
+  return eyeGlow*glow*(.45+.65*fiber)*(1.-.5*smoothstep(.35,.9,r))+pigment*(light+.16*glow)+(.24*direct*shine+vec3(.8,.78,.7)*window*(.10+.30*light))*(.25+.75*cyclopsSight.x);
 }
 #endif
 `;
