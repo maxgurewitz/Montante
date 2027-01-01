@@ -139,4 +139,9 @@ export const nextMeleeCycle = (e: Entity, dt: number) => {
 };
 
 const skull = new Vector3();
+// Where its head is now. It may be a good way in front of the rest of it.
+export function skullOf(e: Entity) {
+  if (!isPosed(e)) poseEnemy(e);
+  return headCenter(bodyOf(e), skull);
+}
 export const skullHeight = (e: Entity) => headCenter(bodyOf(e), skull).y;

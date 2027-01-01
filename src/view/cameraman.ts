@@ -19,6 +19,8 @@ import type { Stage } from "./stage";
 
 const { clamp, damp, degToRad, lerp, smoothstep } = T.MathUtils;
 export const gameplayFrame = { height: 12.5, back: 8.4, aim: .5, lead: 1.1 };
+// From here one looks out over the land. It takes so many seconds up and down.
+const outlookFrame = { height: 4.3, back: 9.6, pitch: 1.4, up: 2.4, down: 1.9 };
 const closeFrame = { height: 2.5, back: 3.4, aim: 1.55, lead: 3 };
 const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead);
 // Past the farthest useful view the camera returns to its own fighter, and an
@@ -55,6 +57,15 @@ export class Cameraman implements Eyes {
   // 1 while the view opens up to keep the partner in it.
   private pair = 0;
   private returning = 0;
+  // The view may lift from the fight to the far land, while this is set.
+  outlook = false;
+  // How far it has come up, from 0 to 1, and how fast it moves.
+  private raised = 0;
+  private raising = 0;
+  // Where it would be without that. Whoever steers or hides goes by this one.
+  private readonly usual = new T.PerspectiveCamera();
+  private readonly turned = new T.Quaternion();
+  private readonly tilt = new T.Euler(0, 0, 0, "YXZ");
   private readonly bossCamera = new BossCamera();
   private readonly desired = new T.Vector3();
   private readonly frame = { x: 0, z: 0, range: 1 };
@@ -72,15 +83,18 @@ export class Cameraman implements Eyes {
 
   // ---- What the hands ask
   view(): View {
-    const { stage: { camera, target }, yaw } = this, { position: p } = camera;
+    const { stage: { target }, yaw } = this, camera = this.steering, { position: p } = camera;
     return { eye: [p.x, p.y, p.z], look: [target.x, target.y, target.z], fov: camera.getEffectiveFOV(), aspect: camera.aspect, yaw };
   }
+  private get steering() { return this.raised ? this.usual : this.stage.camera; }
+  // How much of the far land is in the picture, from 0 to 1.
+  get lifted() { return smoothstep(this.raised, 0, 1); }
   // Where something is in the picture, from -1 to 1 each way.
   project(at: T.Vector3) { return at.project(this.stage.camera); }
   // Unproject a screen direction at the player's feet using the camera that
   // drew the last frame, including follow lag and ground foreshortening.
   heading(x: number, y: number) {
-    const { stage: { camera }, origin, screen, ray, plane, hit, feet } = this, length = Math.hypot(x, y);
+    const { steering: camera, origin, screen, ray, plane, hit, feet } = this, length = Math.hypot(x, y);
     origin.copy(feet).project(camera);
     screen.set(origin.x + .04 * x / (length * camera.aspect), origin.y - .04 * y / length);
     ray.setFromCamera(screen, camera);
@@ -109,7 +123,7 @@ export class Cameraman implements Eyes {
   place(at: T.Vector3, yaw = 0) {
     const { stage: { camera, target } } = this, { height, back, aim, lead } = gameplayFrame, s = Math.sin(yaw), c = Math.cos(yaw);
     this.yaw = yaw;
-    this.sprint = this.duel = this.pair = this.returning = 0;
+    this.sprint = this.duel = this.pair = this.returning = this.raised = this.raising = 0;
     this.feet.copy(at);
     camera.position.set(at.x + back * s, height, at.z + back * c);
     target.set(at.x - lead * s, aim, at.z - lead * c);
@@ -143,6 +157,31 @@ export class Cameraman implements Eyes {
   locked(subject: Subject) { return !!subject.field.boss || !!this.visitor(subject); }
 
   follow(subject: Subject, dt: number) {
+    const { stage: { camera }, usual } = this;
+    if (this.raised) { camera.position.copy(usual.position); camera.quaternion.copy(usual.quaternion); }
+    this.track(subject, dt);
+    this.raise(dt);
+  }
+  // Up and back from the fighter's shoulder, until the horizon stands a little
+  // above the middle. The ordinary view goes on underneath.
+  private raise(dt: number) {
+    const { outlook, stage: { camera, target }, usual, yaw, turned, tilt } = this;
+    if (!outlook && !this.raised) return;
+    this.raising = damp(this.raising, outlook ? 1 / outlookFrame.up : -1 / outlookFrame.down, 7, dt);
+    this.raised = clamp(this.raised + this.raising * dt, 0, 1);
+    if (this.raised === (outlook ? 1 : 0)) this.raising = 0;
+    if (!this.raised) return;
+    camera.updateMatrixWorld();
+    usual.copy(camera, false);
+    const much = T.MathUtils.smootherstep(this.raised, 0, 1), wide = smoothstep(camera.aspect, .6, 1.3), { height, back, pitch } = outlookFrame;
+    const away = back + gameplayFrame.lead, x = target.x + away * Math.sin(yaw), z = target.z + away * Math.cos(yaw);
+    camera.position.lerp(this.desired.set(x, height + .5 * (target.y - gameplayFrame.aim), z), much);
+    camera.quaternion.slerp(turned.setFromEuler(tilt.set(-degToRad(pitch), yaw, 0)), much);
+    this.setZoom(lerp(camera.zoom, lerp(.74, .88, wide), much));
+    camera.updateMatrixWorld();
+  }
+
+  private track(subject: Subject, dt: number) {
     const { me, at, field } = subject, velocity = Runner.velocity.at(me), visit = liftOf(me), leaping = Leaping.has(me), { stage, desired } = this, { camera, target, shake, clock } = stage;
     this.feet.copy(at);
     // Hold the fatal blow's framing until the lift has a place in the world.

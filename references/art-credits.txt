@@ -103,6 +103,7 @@ Jackal stalking, strike, stomp, bow-strain, injury and death calls adapt "Jackal
 https://commons.wikimedia.org/wiki/File:Jackal.ogg
 The jackal cues are licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
 https://creativecommons.org/licenses/by-sa/3.0/
+They are no longer played, but stay in src/combat-foley.mp3 until it is next baked.
 The original howl was edited, filtered, pitch-shifted and layered. These calls also include the throat growls and CC0 R15-34-Man Straining recording credited above.
 
 Shallow pond foley uses edited and layered excerpts from CC0 field recordings.
@@ -167,6 +168,22 @@ Radio_fragola_gorizia — chimpanzee2.wav
 https://freesound.org/s/400084/
 Radio_fragola_gorizia — monkeys3.wav
 https://freesound.org/s/400086/
+
+The minotaur's snorts, strikes and charges are cut by the same script.
+craigsmith — G38-16-Four Horse Snorts.wav, CC0
+https://freesound.org/s/437111/
+JakobGille — ANMLFarm_Kuh-Bulle-Agressiv 19_IOKA_NONE_Hofefeld.wav, CC0
+https://freesound.org/s/610801/
+TheKingOfGeeks360 — Bovines - Cattle; Loud Bellow from Hereford Bull, CC0
+https://freesound.org/s/827111/
+National Park Service — Bison, Yellowstone, public domain
+https://www.nps.gov/nps-audiovideo/legacy/mp3/nri/avElement/nri-BisonYELL.mp3
+
+The jackal archer's calls are cut by the same script.
+denkmal — Jackals.wav, CC0
+https://freesound.org/s/539810/
+Soundburst — Fox Screams, CC0
+https://freesound.org/s/634005/
 
 The wolf's howls are cut by the same script.
 betchkal — Cooper Creek 20160313_014852 solitary wolf howl very clear.wav, CC0

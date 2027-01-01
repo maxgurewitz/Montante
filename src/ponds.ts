@@ -3,6 +3,7 @@ import type { Figure } from "./figures";
 import type { BloodPigment } from "./enemyWounds";
 import type { HoundModel } from "./houndModel";
 import type { FigureShadows } from "./shadows";
+import { browShader } from "./brow";
 import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { shadowReceiver } from "./shadowReceiver";
@@ -128,7 +129,7 @@ class Reflections {
   }
 }
 
-const waterVertex=/* glsl */`
+const waterVertex=daylightShader+browShader+/* glsl */`
 attribute vec2 chart;
 varying vec2 shore;
 varying vec3 shadowWorld;
@@ -136,6 +137,9 @@ varying vec4 screen;
 void main(){
   shore=chart+vec2(uv.x,1.-uv.y)*.5;
   vec4 world=instanceMatrix*vec4(position.x,0.,-position.y,1.);
+  // A little higher on the slope, where the soil under it is cut more coarsely.
+  float lower=fallAway(world.xz);
+  world.y-=lower-min(.05,lower);
   shadowWorld=world.xyz;
   screen=projectionMatrix*viewMatrix*world;
   gl_Position=screen;
@@ -436,7 +440,7 @@ export class Ponds {
     }
     this.bed.generateMipmaps=true;
     this.bed.minFilter=T.LinearMipMapLinearFilter;
-    const geometry=new T.PlaneGeometry(2,2);
+    const geometry=new T.PlaneGeometry(2,2,12,12);
     geometry.setAttribute("chart",this.charts);
     const material=new T.ShaderMaterial({
       transparent:true, depthWrite:true, polygonOffsetUnits:-64,

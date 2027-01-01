@@ -91,13 +91,14 @@ test(species+" mouths its own cries, interrupts them on hits and leaves its last
   const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
   const {vultureSpit,bestiary,greatbow}=await server.ssrLoadModule("/src/bestiary.ts");
   const {heavyAttacks}=await server.ssrLoadModule("/src/heavyAttack.ts");
-  const cues=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
+  const foley=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
+  const recorded=JSON.parse(await readFile(new URL("../src/creature-voices.json",import.meta.url))), cues={...foley,...recorded};
   const bull=species==="bull", jackal=species==="jackal";
   const windup=(bull ? bestiary[0].releaseAt*bestiary[0].attackTime+heavyAttacks.horn.windupExtra :
     vultureSpit.release*vultureSpit.duration+heavyAttacks.acid.windupExtra)*2/3;
   for(let i=0;i<5;i++){
     if(bull)assert.ok(cues["bullWarning"+i][1]>=windup);
-    else if(jackal)assert.ok(cues["jackalStrain"+i][1]>=(greatbow.release-.39)*greatbow.duration*2/3);
+    else if(jackal)assert.ok(cues["jackalStrain"+i%3][1]/1.035>=(greatbow.release-.39)*greatbow.duration*2/3);
     else assert.ok(cues["turkey-vultureAttack"+i][1]/(1.07*1.035)>=windup);
   }
   const head=new Object3D(), at=new Object3D().position;
@@ -105,9 +106,10 @@ test(species+" mouths its own cries, interrupts them on hits and leaves its last
   sound.scene="game";
   sound.context={state:"running",createAnalyser:()=>({getFloatTimeDomainData:a=>a.fill(.2)})};
   sound.bank={};
+  sound.creatureBank={};
   sound.mixer={
     play(group,buffer,offset,duration,where,volume,rate,pan,placement){
-      const voice=Object.assign(new EventTarget(),{connect(){},offset,group,placement,rate});
+      const voice=Object.assign(new EventTarget(),{connect(){},cues:buffer===sound.creatureBank ? recorded : foley,offset,group,placement,rate});
       heard.push(voice);
       return voice;
     },
@@ -118,8 +120,8 @@ test(species+" mouths its own cries, interrupts them on hits and leaves its last
   for(const call of calls){
     say(call);
     const voice=heard.at(-1);
-    const cue=Object.keys(cues).find(key=>cues[key][0]===voice.offset);
-    assert.ok(cue.startsWith(species+call));
+    const cue=Object.keys(voice.cues).find(key=>voice.cues[key][0]===voice.offset);
+    assert.ok(cue.startsWith(species+(bull && {Stalk:"Snort",Attack:"Gore",Charge:"Rush"}[call] || call)));
     if(call==="Warning")assert.equal(voice.rate,1);
     assert.equal(voice.placement.follow,call==="Death" ? at : head);
     assert.ok(voice.placement.creature);
@@ -168,6 +170,7 @@ test("the large crocodile roars as it winds up for a heavy attack and as it stri
   sound.scene="game";
   sound.context={state:"running",createAnalyser:()=>({getFloatTimeDomainData:a=>a.fill(.2)})};
   sound.bank={};
+  sound.creatureBank={};
   sound.mixer={play(group,buffer,offset,duration,where,volume,rate,pan,placement){const voice=Object.assign(new EventTarget(),{connect(){},group,volume,rate,duration,placement});heard.push(voice);return voice;},stop(voice){stopped.push(voice);}};
   sound.beast(crocForm,true,at,false);
   const bite=heard.pop();
@@ -179,8 +182,9 @@ test("the large crocodile roars as it winds up for a heavy attack and as it stri
   for(const voice of heard){
     assert.equal(voice.group,"threat");
     assert.equal(voice.placement.follow,head);
-    assert.ok(voice.volume>1.3*bite.volume && voice.rate<.75);
+    assert.ok(voice.placement.deep);
   }
+  for(const roar of heard.slice(0,2))assert.ok(roar.volume>1.3*bite.volume && roar.duration>1.5);
   // Whoever strikes it down in the middle silences it.
   sound.endEnemyWindup(at);
   assert.equal(stopped.length,2);

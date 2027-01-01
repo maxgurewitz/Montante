@@ -21,6 +21,7 @@ export function bakeVoice(root, script, name = "fairy") {
   const lines = [...script].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
   const key = createHash("sha256").update(JSON.stringify(lines))
     .update(voiceSourceDigest)
+    .update(readFileSync(join(root,"src/babble.mjs")))
     .update(readFileSync(join(root,"tools/fairy_voice.mjs")))
     .update(readFileSync(join(root,"tools/bake_fairy_voice.mjs")))
     .update(readFileSync(join(root,"node_modules/@breezystack/lamejs/package.json"))).digest("hex").slice(0,16);

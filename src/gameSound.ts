@@ -76,8 +76,16 @@ const beastNames=bestiary.map(({species})=>species);
 const headNames=["lionHead","ramHead","serpentHead"] as const;
 type Voice = typeof beastNames[number] | typeof headNames[number];
 const vultureLevels = { Stalk: .56, Attack: .69, Hurt: .59, Death: .67 };
-const bullLevels = { Stalk: .62, Warning: .94, Attack: .73, Charge: .97, Hurt: .63, Death: .82 };
-const jackalLevels = { Stalk: .57, Attack: .73, Stomp: .84, Strain: .84, Hurt: .61, Death: .68 };
+// A prowling cry is about as loud as the music from eight paces off, whoever it
+// is. The bull's own recordings are shared with the cyclops, so the minotaur's
+// go by other names.
+const prowlLevels = { crocodile: 1.15, goat: .83, wolf: .75, hyena: .75, monkey: .80 } as const;
+type Prowler = keyof typeof prowlLevels;
+const prowls = (name:Voice):name is Prowler => name in prowlLevels;
+const bullCalls = {
+  Stalk: ["Snort", .75], Warning: ["Warning", 1.2], Attack: ["Gore", .95], Charge: ["Rush", .85], Hurt: ["Hurt", .63], Death: ["Death", .82],
+} as const;
+const jackalLevels = { Stalk: .75, Attack: .75, Stomp: .85, Strain: .70, Hurt: .60, Death: .75 };
 // The family, how loud, and how much slower than a bull.
 const giantCalls: Record<Exclude<CyclopsVoice, "cry">, readonly ["Stalk" | "Warning" | "Attack" | "Charge" | "Hurt" | "Death", number, number]> = {
   breath: ["Stalk", .6, .55], groan: ["Hurt", .95, .46], warn: ["Stalk", .95, .60], effort: ["Attack", .95, .58], hurt: ["Hurt", .85, .56],
@@ -85,9 +93,12 @@ const giantCalls: Record<Exclude<CyclopsVoice, "cry">, readonly ["Stalk" | "Warn
 };
 type JackalCall = keyof typeof jackalLevels;
 type VultureCall = keyof typeof vultureLevels;
-type BullCall = keyof typeof bullLevels;
-type MouthCall = BullCall | VultureCall | JackalCall;
-type Family = MouthCall | "Hoof";
+type BullCall = keyof typeof bullCalls;
+type MouthCall = BullCall | VultureCall | JackalCall | typeof bullCalls[BullCall][0] | "Lunge";
+type Family = MouthCall | "Hoof" | "Prowl" | "Snap";
+// How many takes there are of a cry.
+const takes = new Map<string,number>();
+for(const clip of [...Object.keys(clips),...Object.keys(creatureClips)]){const key=clip.replace(/\d+$/,"");takes.set(key,(takes.get(key)??0)+1);}
 const releaseFoley:Record<ChimeraAttack,Clip>={bite:"bite",swipe:"claw",sweep:"claw",charge:"charge",fang:"fang"};
 
 // Each animal works through its own repertoire. Also avoid another member
@@ -100,10 +111,10 @@ export class VoiceDeck {
     if(!families)this.decks.set(actor,families=new Map());
     let deck=families.get(family);
     if(!deck)families.set(family,deck={remaining:[],last:-1});
-    if(!deck.remaining.length)deck.remaining.push(0,1,2,3,4);
     const key=voice+family;
-    const eligible=deck.remaining.filter(i=>i!==deck.last && i!==this.lastHeard.get(key));
-    const pool=eligible.length?eligible:deck.remaining;
+    if(!deck.remaining.length)for(let i=0;i<takes.get(key)!;i++)deck.remaining.push(i);
+    const own=deck.remaining.filter(i=>i!==deck.last), eligible=own.filter(i=>i!==this.lastHeard.get(key));
+    const pool=eligible.length?eligible:own.length?own:deck.remaining;
     const chosen=pool[Math.floor(Math.random()*pool.length)];
     deck.remaining.splice(deck.remaining.indexOf(chosen),1);
     deck.last=chosen;this.lastHeard.set(key,chosen);
@@ -570,7 +581,9 @@ export class GameSound {
     const pitch = fixed ? 1 : rate*(.965 + Math.random()*.07);
     const skip = (placement?.elapsed ?? 0)*pitch;
     if (skip >= duration) return;
-    return this.mixer.play(group, buffer, offset+skip, duration-skip, at, volume, pitch, panOffset, placement);
+    // The crocodile's growl is nearly all bass, and is lost without it.
+    const deep = clip.startsWith("crocodile");
+    return this.mixer.play(group, buffer, offset+skip, duration-skip, at, volume, pitch, panOffset, deep ? { ...placement, deep } : placement);
   }
 
   private contact(group:SoundGroup, table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
@@ -927,7 +940,8 @@ export class GameSound {
     this.contact("movement",impacts,at,.13+.19*force,.79-.11*force);
   }
   bullCall(actor:Point, head:Object3D, call:BullCall) {
-    this.mouthCall(actor,head,"bull",call,bullLevels[call]);
+    const [family,level]=bullCalls[call];
+    this.mouthCall(actor,head,"bull",family,level);
   }
   vultureCall(actor:Point, mouth:Object3D, call:VultureCall) {
     this.mouthCall(actor,mouth,"turkey-vulture",call,vultureLevels[call]);
@@ -939,8 +953,8 @@ export class GameSound {
   // growls with the lion's throat, far lower, and its own cry goes on top.
   crocRoar(actor:Point, head:Object3D, call:"Warning"|"Attack") {
     const warns = call === "Warning";
-    this.mouthCall(actor,head,"lionHead",call,warns ? .92 : 1.05,0,warns ? .56 : .52);
-    if (!warns) this.vocal(actor,"crocodile","Attack",actor,head,.9,.62);
+    this.mouthCall(actor,head,"crocodile",warns ? "Warning" : "Lunge",warns ? 1.25 : 1.3);
+    if (!warns) this.vocal(actor,"crocodile","Snap",actor,head,.65,.78);
   }
   // What the wolf and the hyena have to say between their attacks. The hyena
   // laughs in its own voice, and the wolf howls as one did in Alaska.
@@ -1249,7 +1263,7 @@ export class GameSound {
     this.play("combat", wood ? "barkBump" : "bodyBump", at, .23+.53*force, 1.08-.24*force);
   }
   private vocal(actor:object,name:Voice,family:Family,at:Point,follow:Emitter,level:number,rate=1,elapsed=0){
-    return this.play(family==="Stalk" ? "ambient" : "threat", this.calls.pick(actor,name,family),at,level,rate*this.register(actor),0,{follow,creature:true,elapsed});
+    return this.play(family==="Stalk" || family==="Prowl" || family==="Snort" ? "ambient" : "threat", this.calls.pick(actor,name,family),at,level,rate*this.register(actor),0,{follow,creature:true,elapsed});
   }
   // Each animal is a little higher or lower than the next.
   private register(actor:object){
@@ -1262,7 +1276,10 @@ export class GameSound {
     // It cannot howl and bite at once.
     if(attacking)this.stopMouthCall(at);
     if(attacking && form===apeFolk){this.scream(at,at,heavy?1:.85,heavy?.88:1);return;}
-    this.vocal(at,beastNames[form],attacking?"Attack":"Stalk",at,at,attacking?(heavy?.82:.65):.43,(heavy?.85:1)*(form===crocForm ? .80 : 1));
+    const name=beastNames[form];
+    if(!attacking && prowls(name))this.vocal(at,name,"Prowl",at,at,prowlLevels[name]);
+    else if(form===crocForm)this.vocal(at,name,"Snap",at,at,.95);
+    else this.vocal(at,name,attacking?"Attack":"Stalk",at,at,attacking?(heavy?.82:.65):.43,heavy?.85:1);
   }
   chimeraRoar(at:Point,head:Object3D) {
     this.play("threat","lionEntrance",at,1.6,1,0,{follow:head,creature:true});
