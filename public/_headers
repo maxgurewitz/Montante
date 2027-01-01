@@ -4,3 +4,9 @@
   Cache-Control: public, max-age=31536000, immutable
 /qa/assets/*
   Cache-Control: public, max-age=31536000, immutable
+# The trial of speaking to one's partner (hearing.html) needs memory that threads
+# share. Browsers only give it to a page that takes nothing from elsewhere, and
+# the same has to go for its workers and for the game that it frames.
+/qa/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

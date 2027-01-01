@@ -9,6 +9,7 @@ import { grizzlyScript } from "./src/grizzlyScript";
 import { bakeVoice } from "./tools/bake_fairy_voice.mjs";
 import { strayClips } from "./tools/encyclopedia/source.mjs";
 import { cutUp } from "./tools/file_sizes.mjs";
+import { bringHearing, hearingFiles } from "./tools/hearing.mjs";
 import { formats, unbundle } from "./tools/model_pack.mjs";
 import { modelPath, shadePath } from "./tools/model_path.mjs";
 
@@ -48,10 +49,17 @@ const shared = (file: string) => !!game && !/\.(js|css|html)$/.test(file) && exi
 let toGame = "";
 const transport = process.env.VITE_ROOMS_TRANSPORT;
 if (transport && !["webtransport", "websocket"].includes(transport)) throw Error(`VITE_ROOMS_TRANSPORT is webtransport or websocket, not ${transport}`);
-export default defineConfig({
+// The ear's engine shares memory with its own thread, which browsers only allow
+// to a page that says it takes nothing from elsewhere. Cloudflare says it in
+// public/_headers, and this while developing.
+const isolated = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
+export default defineConfig(({ mode }) => ({
   // Where the files of public/ are, seen from the page.
   define: { __EDITION__: edition(), __PUBLIC__: JSON.stringify(game ? "../" : "./") },
-  build: { copyPublicDir: !game },
+  build: { copyPublicDir: !game, rollupOptions: { input: ["index.html", ...mode === "qa" ? ["hearing.html"] : []].map(page => resolve(import.meta.dirname, page)) } },
+  worker: { format: "es" },
+  server: { headers: isolated },
+  preview: { headers: isolated },
   experimental: game ? {
     renderBuiltUrl(file, { type, hostType, hostId }) {
       // The page itself asks for no more than its icons. Code goes by __PUBLIC__.
@@ -128,6 +136,26 @@ export default defineConfig({
       return `import url from ${JSON.stringify(normalizePath(file) + "?url")}; export { url };`;
     },
   }, {
+    // What speech is heard with (src/hearing). Nobody's page asks for these files
+    // before its player turns the microphone on.
+    name: "hearing",
+    resolveId(source) { if (source === "virtual:hearing") return "\0" + source; },
+    async load(source) {
+      if (source !== "\0virtual:hearing") return;
+      const folder = await bringHearing(import.meta.dirname), imports: string[] = [];
+      const files = Object.keys(hearingFiles).map(name => {
+        const bytes = readFileSync(join(folder, name));
+        return `${JSON.stringify(name)}:{size:${bytes.length},parts:[${cutUp(bytes, join(folder, "parts"), name.replace(/\..*/, "")).map(part => {
+          imports.push(`import part${imports.length} from ${JSON.stringify(normalizePath(part) + "?url&no-inline")};`);
+          return "part" + (imports.length - 1);
+        })}]}`;
+      });
+      return `${imports.join("\n")}
+        import engine from "@moonshine-ai/moonshine-wasm/moonshine.mjs?url&no-inline";
+        import wasm from "@moonshine-ai/moonshine-wasm/moonshine.wasm?url&no-inline";
+        export const files = { engine, wasm, wasmSize: ${statSync(import.meta.dirname + "/node_modules/@moonshine-ai/moonshine-wasm/dist/moonshine.wasm").size}, model: {${files}} };`;
+    },
+  }, {
     name: "bake-speech",
     resolveId(source) { if (speeches.has(source)) return "\0" + source; },
     load(source) {
@@ -141,4 +169,4 @@ export default defineConfig({
         export const cues = ${JSON.stringify(cues)};`;
     },
   }],
-});
+}));

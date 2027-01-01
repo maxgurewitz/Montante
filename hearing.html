@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#1d1818" />
+    <title>Montante · speaking trial</title>
+    <link rel="icon" href="/favicon.png" sizes="48x48" type="image/png" />
+    <style>
+      * { box-sizing:border-box; }
+      html { background:#1d1818; color:#efe1c3; font:1.0625rem/1.45 Georgia,serif; -webkit-text-size-adjust:100%; }
+      body { margin:0; }
+      main { max-width:34rem; margin:auto; padding:max(20px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left)); }
+      h1 { font-size:1.5rem; font-weight:400; margin:0 0 .3rem; }
+      h2 { font-size:1.1875rem; font-weight:400; margin:0 0 .3rem; }
+      p { margin:.3rem 0 .7rem; }
+      section { border-top:1px solid #ad916d66; padding:16px 0 12px; }
+      section.waits { opacity:.45; }
+      button { min-height:44px; padding:8px 16px; font:inherit; color:#efe1c3; background:#2b2320; border:1px solid #ad916d; border-radius:3px; cursor:pointer; }
+      button:disabled { opacity:.5; cursor:default; }
+      button[aria-pressed=true] { background:#d8b77b; color:#1d1818; }
+      button:focus-visible { outline:2px solid #edce8c; outline-offset:2px; }
+      .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+      .found { color:#bfe0c0; }
+      .trouble { color:#ffb59a; }
+      meter { width:100%; height:12px; }
+      progress { width:100%; }
+      ol { margin:.5rem 0; padding:0; list-style:none; }
+      li { padding:4px 10px; margin:5px 0; background:#161e28; color:#e3f4ff; border:1px solid #92b2c7; border-radius:5px; font-style:italic; width:fit-content; }
+      li small { font-style:normal; color:#a9c3d4; }
+      textarea { width:100%; height:11rem; font:.8125rem/1.4 ui-monospace,monospace; color:inherit; background:#14100f; border:1px solid #ad916d66; }
+      #play { position:fixed; inset:0; display:flex; flex-direction:column; background:#1d1818; }
+      #play[hidden] { display:none; }
+      #play iframe { flex:1; width:100%; border:0; }
+      #bar { padding:max(6px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left)); }
+      #bar button { min-height:40px; padding:4px 11px; font-size:.9375rem; }
+      #said { min-height:1.5em; margin:4px 0 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-style:italic; color:#e3f4ff; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Speaking to your partner: a trial</h1>
+      <p>This tries out whether your device can turn your speech into words by itself. Your voice never leaves it. Use the phone's own speaker, no headphones, at your usual volume.</p>
+      <section id="ready">
+        <h2>1. Get ready</h2>
+        <p>Fetches about 60 MB, once, and sees how fast this device listens.</p>
+        <button id="fetch">Start</button>
+        <progress id="part" max="1" value="0" hidden></progress>
+        <p id="ready-result" role="status"></p>
+      </section>
+      <section id="talk" class="waits">
+        <h2>2. Say something</h2>
+        <p>Short things, as in a fight: “Behind you!” You should see your words, and then hear them as a fighter's babble.</p>
+        <button id="mic" disabled>Turn the microphone on</button>
+        <meter id="level" min="0" max="1" value="0" aria-label="How loud you are"></meter>
+        <ol id="lines" aria-live="polite"></ol>
+      </section>
+      <section id="echo" class="waits">
+        <h2>3. Keep quiet</h2>
+        <p>It babbles for about half a minute, and sees whether it takes its own babble for your words.</p>
+        <button id="echo-start" disabled>Start, and keep quiet</button>
+        <p id="echo-result" role="status"></p>
+      </section>
+      <section id="game-step" class="waits">
+        <h2>4. Play with it</h2>
+        <p>The game itself, with three buttons above it. Choose “Fight with the AI” and fight for about 20 seconds with each: <b>Off</b>, <b>Mic A</b> and <b>Mic B</b>. Talk while you play. Listen for whether the game gets quieter or duller, and whether it stutters.</p>
+        <button id="play-start" disabled>Open the game</button>
+      </section>
+      <section>
+        <h2>5. What came out</h2>
+        <p>Copy this and send it back. What you said is in it, so leave out what you like.</p>
+        <textarea id="results" readonly aria-label="Results"></textarea>
+        <div class="row"><button id="copy">Copy</button></div>
+      </section>
+    </main>
+    <div id="play" hidden>
+      <div id="bar">
+        <div class="row" role="group" aria-label="Microphone">
+          <button data-mic="off" aria-pressed="true">Off</button><button data-mic="cancelled">Mic A</button><button data-mic="left in">Mic B</button>
+          <button id="play-end" style="margin-left:auto">Done</button>
+        </div>
+        <p id="said" role="status"></p>
+      </div>
+    </div>
+    <script type="module" src="/src/hearing/trial.ts"></script>
+  </body>
+</html>
