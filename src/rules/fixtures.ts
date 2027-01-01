@@ -21,7 +21,7 @@ export interface Fixture {
   // Who comes, and how many of them, is picked beside the picture. The same
   // fight then comes back each time it is won, without a gift from the keeper.
   picks?: true;
-  // Whoever is right up against him gets the pommel.
+  // The pommel is shown here.
   pommel?: true;
   // A study of horns and teeth. One of each kind stands in an arc, in front of a
   // low sun, and they can hold still.

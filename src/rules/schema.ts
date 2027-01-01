@@ -135,8 +135,6 @@ export const Study = component("Study", group({
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of horns they stand and are looked at.
   still: flag(true),
-  // Whoever is right up against him gets the pommel.
-  pommel: flag(),
   // That is set up and shown, over and over. It can wait for the player.
   drill: flag(), drillAuto: flag(true),
   // Nobody comes, for as long as this is set.

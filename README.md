@@ -196,20 +196,21 @@ A run and every other fixture use the same strikes. The same moment always gets 
 
 1. A boss has just finished an attack, or had one broken off: the sword goes once round overhead before it cuts.
 2. You back away: a wide cut at full reach.
-3. The target is ahead, a step away, and nobody else is within 2.5 m in front or to the side, or within 1.2 m of the target: a cut straight down from overhead. He dives past his front foot behind it, and the rear foot swings through to catch him.
-4. The same, but further off than a step: a stab with a long lunge, which lands sooner than a cut.
-5. The target is just out of reach when you press, from 3.4 to 4.9 m away: a step that drives into the cut, even if you are already running in. If the run alone takes you to someone upright, it stays an ordinary cut.
-6. The target is well off to the side, and two or more are within 5 m: the overhead crossing again. The sword only goes round him for a crowd, or for a boss that stands open.
-7. You stand beside a boss's body: a level cut.
-8. The part of a boss that you aim at is high: a rising cut.
-9. The target is straight ahead within reach, and alone: the cut from overhead again, with no more than an ordinary step.
-10. Anything else: the usual cuts.
+3. Somebody's head is within 1.2 m right in front of him, and no higher than his own: the pommel comes down on it, as **Pommel strike** shows below.
+4. The target is ahead, a step away, and nobody else is within 2.5 m in front or to the side, or within 1.2 m of the target: a cut straight down from overhead. He dives past his front foot behind it, and the rear foot swings through to catch him.
+5. The same, but further off than a step: a stab with a long lunge, which lands sooner than a cut.
+6. The target is just out of reach when you press, from 3.4 to 4.9 m away: a step that drives into the cut, even if you are already running in. If the run alone takes you to someone upright, it stays an ordinary cut.
+7. The target is well off to the side, and two or more are within 5 m: the overhead crossing again. The sword only goes round him for a crowd, or for a boss that stands open.
+8. You stand beside a boss's body: a level cut.
+9. The part of a boss that you aim at is high: a rising cut.
+10. The target is straight ahead within reach, and alone: the cut from overhead again, with no more than an ordinary step.
+11. Anything else: the usual cuts.
 
 How far to the side the overhead cut and the stab still answer depends on the distance. Within reach any cut gets there, so the aim has to be within 7.5° of straight ahead. From 3.4 to 4.9 m they have the 20° on either side of it, and the cut with the driving step has the rest, as far round as 125°. Further off it is 75°, since nothing but the stab reaches.
 
 The cut from overhead, the stab and the turn about only take who is on their line, so he helps the aim a little sideways, as every cut already does in height. He turns part of the way to whoever is closest to the aim, and ahead of them if they move. An aim more than 12° off gets less of this, and at 25° there is none. It is settled about a quarter of the way into the strike, so a late step aside still gets away. A drag still steers, and wide cuts go exactly where you point.
 
-The Grafted point moves every one of these distances 0.85 m out. The steps stay as long.
+The Grafted point moves every one of these distances 0.85 m out, apart from the one for the pommel. The steps stay as long.
 
 The crossing, the overhead cut, the turn and the stab each have a tempo (`tempos` in `src/wheelingStroke.ts`): the blade goes up quickly, nearly stops with the hips already open, and then comes all at once. The tempo leaves the length of the strike and the moment of contact alone.
 
@@ -233,7 +234,7 @@ All but the last two are cuts like any other, with the same damage. One press is
 
 A cut into somebody who is swinging at him goes deeper (`src/rules/into.ts`). It is the same strike, chosen as always, with the same damage and the same risk: strike too late, and the blow lands. He sinks and leans out of its line, and they go on past him while he goes down into the end of the cut. Bosses aren't moved by it.
 
-Choose **Pommel strike** to see what he does with somebody right up against him, where a blade this long is no use. He raises the sword over his head in both hands, with the blade hanging down behind him, and brings the butt of the pommel down on the skull like a hammer. The blade stands up from it as it lands. Only this fixture has it. It takes a head that is no more than 1.2 m in front of him, no more than 40° to either side of where he faces and aims, and no higher than his own. That means hyenas and macaques, and anybody taller only while they duck that low. Everybody else gets the usual cuts, and so does every boss. In the middle of a combination he turns up to 85° into it, and it goes before the cuts that follow from a kill. He bends down to a macaque. The damage is that of any other strike. It goes to one enemy, staggers them and cuts nothing, so nobody it kills comes apart, and the swing doesn't run on to the next. **Demonstration** stands somebody there and repeats it from one guard and then the other. Without **Plays by itself** it waits for your click, and **Speed** slows the whole game down. Turn **Demonstration** off for a free fight. [Open the fixture](https://montante.maxgurewitz.com/qa/?fixture=pommel), or [the free fight](https://montante.maxgurewitz.com/qa/?fixture=pommel&demo=0).
+Choose **Pommel strike** to see what he does with somebody right up against him, where a blade this long is no use. He raises the sword over his head in both hands, with the blade hanging down behind him, and brings the butt of the pommel down on the skull like a hammer. The blade stands up from it as it lands. The whole game has it, and this fixture shows it on its own. It takes a head that is no more than 1.2 m in front of him, no more than 40° to either side of where he faces and aims, and no higher than his own. That means hyenas and macaques, and anybody taller only while they duck that low. Everybody else gets the usual cuts, and so does every boss. In the middle of a combination he turns up to 85° into it, and it goes before the cuts that follow from a kill. He bends down to a macaque. The damage is that of any other strike. It goes to one enemy, staggers them and cuts nothing, so nobody it kills comes apart, and the swing doesn't run on to the next. **Demonstration** stands somebody there and repeats it from one guard and then the other. Without **Plays by itself** it waits for your click, and **Speed** slows the whole game down. Turn **Demonstration** off for a free fight. [Open the fixture](https://montante.maxgurewitz.com/qa/?fixture=pommel), or [the free fight](https://montante.maxgurewitz.com/qa/?fixture=pommel&demo=0).
 
 Shadows fall on bodies in two ways. Whoever or whatever stands between a body and the sun darkens it, by the same map of shadows that the ground uses. And each body shades itself: eye sockets, the underside of a chin, the gaps between plates. `tools/bake_shade.mjs` looks at every dab from 256 directions before the page is built, and keeps how high its own part of the body stands around it on eight sides, in ten bytes. `src/bodyShade.ts` compares that with the sun. Parts that move on their own are baked on their own, so an arm doesn't shade the chest this way. The fighters and all ordinary enemies have both. Bosses, hair and bare bones have only the first, which is fine enough for something that large that a limb darkens the flank behind it. A skeleton also throws a shadow of its own, bone by bone (`castVertex` in `src/corpseDecay.ts`).
 
