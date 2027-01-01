@@ -284,7 +284,7 @@ Add `hour` to a development or QA fixture URL to start that scenario at a partic
 
 Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission. Each patch of grass is laid out once for the whole year, with its flowers, the extra growth of spring and the shade under it, so a change of season grows nothing anew. The light on the bark of the oaks follows how full their crowns are.
 
-The oaks (`src/crown.ts`) carry about 5,000 sprigs of solid leaves each, on boughs that grow from the trunk the rules know. The sun is followed through every crown, a little in each frame. They sway in the gusts that cross the grass, a third of them blossom in spring, and gusts strip them before the snow comes. [How they came to be](docs/tree-rendering.md).
+The oaks (`src/crown.ts`) carry about 5,000 sprigs of solid leaves each, on boughs that grow from the trunk the rules know. The sun is followed through every crown, a little in each frame. They sway in the gusts that cross the grass, a third of them blossom in spring, and gusts strip them before the snow comes. Leaves, boughs and trunks between the camera and your fighter draw back, and so do those in front of your ally. [How they came to be](docs/tree-rendering.md).
 
 Under a landing or a slam the shock runs outward through tall and short grass, which bends over several pictures and swings back a little. [grassFall.ts](src/grassFall.ts) holds how fast each kind falls and how far it swings.
 

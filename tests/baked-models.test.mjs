@@ -22,12 +22,12 @@ test("a model from the pack is the one that the page would have built, to the la
   const { sculptHound } = await get("/src/houndSculpt.ts"), { growTree } = await get("/src/trees.ts");
   const pack = await modelPacker(freeze);
   recordModels(pack.add);
-  const hound = baked("hound", sculptHound), oak = growTree(305, new Vector3());
+  const hound = baked("hound", sculptHound), oak = growTree(305, [new Vector3(), new Vector3()]);
   recordModels(undefined);
   t.after(closePacks);
   await openPacks([...pack.finish().values()].map(bytes => new Uint8Array(bytes)));
   assert.deepEqual(bits(baked("hound", never)), bits(hound));
-  const again = growTree(305, new Vector3());
+  const again = growTree(305, [new Vector3(), new Vector3()]);
   assert.deepEqual(bits(again.geometry), bits(oak.geometry));
   assert.deepEqual(bits(again.shadow), bits(oak.shadow));
   assert.deepEqual(again.rings, oak.rings);

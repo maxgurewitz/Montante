@@ -8,20 +8,20 @@ import { breakTrunk, endGrain, poseFallenTree, stumpSection, WoodChips, type Fra
 import { dressTree } from "./treeSurface";
 import { baked } from "./baked";
 import { pickSplats, splatGeometry, splatMesh, type Splat } from "./splats";
-import { Canopy, foliage, growCrown, leafage, leanInWind, Litter, tellTime } from "./crown";
+import { Canopy, foliage, growCrown, leafage, leanInWind, Litter, tellTime, type Viewers } from "./crown";
 import { Oak, seeded, slideOffTrunks, treeSpacing, trunkFlight, trunkImpact, trunkRings, trunkStem } from "./trunk";
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const up=v(0,1,0), tau=Math.PI*2;
 const polar=(a:number,r:number,y:number)=>v(Math.cos(a)*r,y,Math.sin(a)*r);
 
-export function growTree(seed:number, viewer:T.Vector3) {
+export function growTree(seed:number, viewers:Viewers) {
   const {leaves,transfer,...shape}=baked("oak/"+seed,()=>treeShape(seed)), {geometry}=shape, {material}=splatMesh(geometry);
   transfer.normalized=true;
   geometry.setAttribute("skyTransfer",transfer);
   dressTree(material);
   Object.assign(material.defines,{TREE_SIGHTLINE:1,TREE_TRANSFER:1});
-  material.uniforms.treeViewer={value:viewer};
+  material.uniforms.treeViewers={value:viewers};
   return {...shape,material,foliage:foliage({...leaves,transfer},geometry)};
 }
 function treeShape(seed:number) {
@@ -142,7 +142,7 @@ const keyOf=(column:number,row:number)=>column+","+row;
 // closes again if the row is gone. Splinters, leaves and swaying are its own.
 export class TreeField {
   readonly slots:TreeSlot[]=[];
-  private readonly viewer=v();
+  private readonly viewers:Viewers=[v(),v()];
   private readonly models:Model[];
   private readonly oaks = new Map<string, Oak>();
   // Leaves that a tree has lost don't grow back when it comes into view again.
@@ -155,7 +155,7 @@ export class TreeField {
   private varied = false;
   drySite?: (position:T.Vector3)=>void;
   constructor(private readonly scene:T.Scene,private readonly floor:number){
-    this.models=treeSeeds.map(seed=>growTree(seed,this.viewer));
+    this.models=treeSeeds.map(seed=>growTree(seed,this.viewers));
     this.chips=new WoodChips(floor);
     this.leaves=new FallingLeaves(floor);
     scene.add(this.chips.mesh,this.leaves.mesh,this.leaves.powder);
@@ -163,7 +163,7 @@ export class TreeField {
       const model=this.models[0], mesh=new T.Mesh(model.geometry,model.material);
       mesh.name="Altus broadleaf";
       mesh.matrixAutoUpdate=false;
-      const canopy=new CanopyMotion(), leaves=new Canopy(canopy.flex,canopy.released,this.viewer), litter=new Litter(floor);
+      const canopy=new CanopyMotion(), leaves=new Canopy(canopy.flex,canopy.released,this.viewers), litter=new Litter(floor);
       scene.add(mesh,litter.mesh);
       const slot:TreeSlot={mesh,model,shadow:model.shadow,key:"",placement:new T.Matrix4(),canopy,leaves,litter,settled:false,
         scars:0,damage:0,lastCut:v(),felledAt:NaN};
@@ -199,8 +199,11 @@ export class TreeField {
   }
 
   // The nine nearest oaks are drawn. Crossing a boundary only changes a few.
-  update(player:T.Vector3){
-    this.viewer.copy(player).y+=1.05;
+  // Whatever of them hides the player or their ally from the camera opens.
+  update(player:T.Vector3,ally=player){
+    const [mine,theirs]=this.viewers;
+    mine.copy(player).y+=1.05;
+    theirs.copy(ally).y+=1.05;
     if(Math.hypot(player.x-this.center.x,player.z-this.center.y)<2)return;
     // In a new place all of them are in sight at once.
     const arrived=!Number.isFinite(this.center.x);
@@ -314,7 +317,7 @@ export class TreeField {
     dressTree(upper);
     upper.uniforms.treeFlex=slot.canopy.flex;
     upper.uniforms.releasedLeaves=slot.canopy.released;
-    upper.uniforms.treeViewer=scarred.uniforms.treeViewer;
+    upper.uniforms.treeViewers=scarred.uniforms.treeViewers;
     upper.uniforms.brazierCenters=scarred.uniforms.brazierCenters;
     const plane=new T.Vector4(...cut.plane.normal.toArray(),cut.plane.constant);
     upper.uniforms.cutPlane={value:plane};scarred.uniforms.cutPlane={value:plane.clone().negate()};
@@ -336,7 +339,7 @@ export class TreeField {
     const end=endGrain(cut);
     const grain=model.material.clone();
     grain.defines={...endGrainDefines}; grain.uniforms.treeFlex=slot.canopy.flex;
-    grain.uniforms.treeViewer=model.material.uniforms.treeViewer;
+    grain.uniforms.treeViewers=model.material.uniforms.treeViewers;
     grain.uniforms.brazierCenters=model.material.uniforms.brazierCenters;
     const stumpFace=new T.Mesh(end,grain), crownFace=new T.Mesh(end,grain);
     mesh.add(stumpFace); crown.add(crownFace);
