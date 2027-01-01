@@ -9,6 +9,7 @@ import { groundY, type createGround } from "./world";
 import { meadowMaterial, meadowRange, stalkGeometry } from "./meadowRender";
 import { meadowDensity, noise, stalkHeight } from "./soil";
 import type { Clearing } from "./worldSeed";
+import { dayNight } from "./dayNight";
 
 type Site=Pick<ReturnType<typeof createGround>,"cover"|"samplePatches">;
 const span=5, rows=26, cells=rows*rows, pitch=span/rows;
@@ -180,10 +181,14 @@ export class MeadowGrid {
     // it, only prepare tiles in the current view plus a margin for motion.
     // Visit each wraparound slot once and free old tiles before reusing them.
     this.pending.length=0;
+    // The brow of a hill hides what is far. What it leaves comes a few tiles at a
+    // time, as the view lifts and a lot of it is in sight at once.
+    const brow=dayNight.uniform.value.brow.z>0, sight=brow ? 40 : meadowRange.horizon;
+    let few=2;
     for(let j=cz-reach;j<=cz+reach;j++)for(let i=cx-reach;i<=cx+reach;i++){
       const slot=tileSlot(i,j),tile=this.slots[slot];
       const near=Math.abs(i-cx)<=contactReach && Math.abs(j-cz)<=contactReach;
-      const needed=near || (view && tileDistanceSq(i,j,x,z)<meadowRange.horizon**2 &&
+      const needed=near || (view && tileDistanceSq(i,j,x,z)<sight**2 &&
         view.intersectsBox(tileBounds(this.bounds,i,j,4)));
       if(needed && tile?.x===i && tile.z===j)continue;
       if(tile){
@@ -191,7 +196,7 @@ export class MeadowGrid {
         this.spare.push(tile);
         this.slots[slot]=undefined;
       }
-      if(needed)this.pending.push(i,j);
+      if(needed && (near || !brow || few-->0))this.pending.push(i,j);
     }
     for(let k=0;k<this.pending.length;k+=2){
       const i=this.pending[k],j=this.pending[k+1];

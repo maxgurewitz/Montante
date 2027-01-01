@@ -61,6 +61,7 @@ float opening(vec3 p) {
 const scatterFragment = openings + /* glsl */ `
 uniform sampler2D sceneDepth;
 uniform mat4 invProjection,eyeToWorld;
+uniform float farthest;
 varying vec2 screenUV;
 void main() {
   float z=texture2D(sceneDepth,screenUV).r;
@@ -70,7 +71,7 @@ void main() {
   float depth=-eye.z/eye.w;
   float down=max(.01,-dir.y);
   float start=max(0.,(origin.y-4.6)/down);
-  float end=min(depth,origin.y/down);
+  float end=min(min(depth,origin.y/down),start+farthest);
   float stepZ=max(0.,end-start)/8.;
   // A thin, denser band of suspended dust at shoulder height gives the
   // individual gaps in the canopy definition against the broader glow.
@@ -133,6 +134,8 @@ export class Atmosphere {
   private readonly camera=new T.Camera();
   private readonly uniforms;
   private readonly motes;
+  // How much of a ray is looked through, which only matters near the horizon.
+  set farthest(reach:number){this.uniforms.farthest.value=reach;}
   private lastHour=-1;
   private lastMood=0;
   // Fog and blown snow, which lie over the picture and under the shafts.
@@ -160,7 +163,7 @@ export class Atmosphere {
     this.uniforms={
       ...shadows.receiverUniforms,
       sceneDepth:{value:null as T.Texture|null},invProjection:{value:new T.Matrix4()},
-      eyeToWorld:{value:new T.Matrix4()},seconds:{value:0},focus:{value:new T.Vector2()},
+      eyeToWorld:{value:new T.Matrix4()},farthest:{value:1e4},seconds:{value:0},focus:{value:new T.Vector2()},
       dustLight:{value:0},moteCount:{value:0},pixels:{value:1},hue:{value:new T.Color()},
     };
     this.pass=screenPass(this.uniforms,scatterFragment);

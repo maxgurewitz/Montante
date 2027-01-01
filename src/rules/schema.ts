@@ -137,6 +137,8 @@ export const Study = component("Study", group({
   still: flag(true),
   // Nobody comes, for as long as this is set.
   alone: flag(),
+  // How long it stays quiet between two packs, in seconds.
+  quiet: num(2.8),
   // The keeper is sure to bring this one after a boss.
   gift: maybeName(...giftIds),
 }), arenas);

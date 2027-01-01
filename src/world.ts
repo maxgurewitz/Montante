@@ -10,6 +10,9 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
   ground.rotation.x = -Math.PI / 2;
   ground.name = "ground";
 
+  // To fall away in the distance, it needs more corners than four.
+  function bend() { ground.geometry.dispose(); ground.geometry = new THREE.PlaneGeometry(384, 384, 128, 128); }
+
   const cell = 8;
   scene.add(ground);
   let lastX = Infinity, lastZ = Infinity;
@@ -36,5 +39,5 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
     cover.setPonds(depth);
     lastX=lastZ=Infinity;
   }
-  return {update,setSeed,setPonds,sampleSurface,lampUniforms,material,undergrowth,understory,cover,samplePatches,hatch,canvasClearing,partnerCanvas};
+  return {update,bend,setSeed,setPonds,sampleSurface,lampUniforms,material,undergrowth,understory,cover,samplePatches,hatch,canvasClearing,partnerCanvas};
 }

@@ -71,6 +71,9 @@ export class Stage {
   wilds?: Wilds;
   // The weather, on trial in a fixture.
   weather?: Weather;
+  // The far land, in the fixture that looks out over it.
+  private vista?: import("../vista/vista").Vista;
+  get overlooks() { return !!this.vista; }
   readonly snow: Snow;
   readonly season = new SeasonTurn();
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
@@ -265,6 +268,28 @@ export class Stage {
   center(at: T.Vector3, ally?: T.Vector3) {
     this.ground.update(at.x, at.z);
     this.trees.update(at, ally);
+  }
+  // Put the far land behind this one, which then falls away towards it.
+  async overlook({ Vista }: typeof import("../vista/vista")) {
+    if (this.vista) return;
+    const vista = await Vista.load(), { scene, camera } = this;
+    await this.resolve.prepare(vista.mesh, scene, camera);
+    vista.mesh.visible = false;
+    this.ground.bend();
+    scene.add(vista.mesh);
+    this.vista = vista;
+  }
+  // `lifted` is how far the view has come up to it, from 0 to 1.
+  beyond(at: T.Vector3, lifted: number, on: boolean) {
+    const { vista } = this, { brow } = dayNight.uniform.value;
+    if (!vista) return;
+    brow.set(at.x, at.z, on ? .02 : 0);
+    vista.mesh.visible = lifted > 0;
+    this.scene.getObjectByName("Sky")!.visible = !lifted;
+    this.resolve.openView = lifted;
+    this.atmosphere.farthest = lifted ? 14 : 1e4;
+    document.getElementById("game")!.toggleAttribute("data-outlook", lifted > .1);
+    if (lifted) vista.update(this.clock);
   }
   shakeBy(strength: number) { this.shake = Math.max(this.shake, strength); }
   quakeBy(strength: number) { this.quake = Math.max(this.quake, strength); }

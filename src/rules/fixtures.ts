@@ -30,6 +30,8 @@ export interface Fixture {
   seasons?: true;
   // There with the weather of each season, and buttons to start and hold it.
   weather?: true;
+  // The far land shows whenever it is quiet. Nobody but ordinary packs comes.
+  vista?: true;
   // There it is only for the music, of the seasons or of the bosses.
   music?: "seasons" | "bosses";
   stand?: readonly [x: number, z: number];
@@ -41,6 +43,7 @@ export const fixtures = [
   // No study, but the run for two that the title leads to.
   { id: "co-op", label: "Co-op", wave: 1, campaign: true, unlisted: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
+  { id: "vista", label: "The far land", wave: 1, vista: true, ponds: true },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "weather", label: "Weather of the seasons", wave: 2, repeats: true, seasons: true, weather: true, ponds: true },
   { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },

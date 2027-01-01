@@ -7,6 +7,7 @@ import { CanopyMotion, FallingLeaves } from "./treeCanopy";
 import { breakTrunk, endGrain, poseFallenTree, stumpSection, WoodChips, type Fracture, type Gouge } from "./treeBreak";
 import { dressTree } from "./treeSurface";
 import { baked } from "./baked";
+import { fallAway } from "./brow";
 import { pickSplats, splatGeometry, splatMesh, type Splat } from "./splats";
 import { Canopy, foliage, growCrown, leafage, leanInWind, Litter, tellTime, type Viewers } from "./crown";
 import { Oak, seeded, slideOffTrunks, treeSpacing, trunkFlight, trunkImpact, trunkRings, trunkStem } from "./trunk";
@@ -182,6 +183,11 @@ export class TreeField {
     for(const slot of this.slots){
       const {oak,canopy,leaves}=slot;
       if(!oak)continue;
+      const lower=slot.placement.elements[13]-fallAway(oak.x,oak.z);
+      if(slot.mesh.matrix.elements[13]!==lower && !slot.top){
+        slot.mesh.matrix.elements[13]=slot.litter.mesh.matrix.elements[13]=lower;
+        slot.mesh.matrixWorldNeedsUpdate=slot.litter.mesh.matrixWorldNeedsUpdate=true;
+      }
       if(slot.top)canopy.wind.set(0,0,0,0);
       else leanInWind(canopy.wind,oak.x,oak.z,oak.turn,clock);
       if(!canopy.active)canopy.flex.value.copy(canopy.wind);
