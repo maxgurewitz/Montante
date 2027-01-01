@@ -270,6 +270,12 @@ vec2 reliefGradient(float height,vec2 pos) {
 #ifdef RUPTURE
 ${ruptureShader}
 #endif
+// Where rain gathers: a few crooked puddles in every few metres.
+float hollowAt(vec2 p){
+  vec2 cell=floor(p),f=p-cell;
+  f=f*f*(3.-2.*f);
+  return mix(mix(dropHash(cell).x,dropHash(cell+vec2(1.,0.)).x,f.x),mix(dropHash(cell+vec2(0.,1.)).x,dropHash(cell+1.).x,f.x),f.y);
+}
 vec3 groundColor() {
   vec2 pos=terrainWorld.xz;
 #ifdef RUPTURE
@@ -296,6 +302,9 @@ vec3 groundColor() {
   float stones=smoothstep(${shaleEdges.join(",")},field.g+(grain-.5)*.16)*(1.-.89*turf)*stand.z;
   float damp=smoothstep(.45,.68,field.a + .13*(.5-grain))*(1.-.72*gravel);
   damp=min(1.,damp+.22*yearLook.x*(1.-gravel)*(1.-turf));
+  // Rain soaks the bare earth, and the hollows first.
+  float rainy=daylight.wet;
+  damp=max(damp,rainy*(1.-.6*gravel)*smoothstep(-.2,.55,rainy-.35+.6*field.a));
   vec3 view=cameraPosition-terrainWorld;
   float footprint=max(length(dFdx(pos)),length(dFdy(pos)));
   float resolved=1.-smoothstep(.045,.14,footprint);
@@ -353,7 +362,7 @@ vec3 groundColor() {
   vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
   vec3 soil=mix(vec3(.021,.009,.005),vec3(.13,.068,.037),bed.r*bed.r*1.65);
   // Spring rain has soaked it.
-  soil*=1.-.28*yearLook.x;
+  soil*=(1.-.28*yearLook.x)*(1.-.34*rainy);
   soil*=mix(vec3(1.),mud.r*vec3(.97,.91,.87),damp);
   // bed.g carries the variation painted by each procedural blade stroke.
   float bladeTone=clamp(1.27*bed.g+.32*(bed.a-bed.b),0.,1.);
@@ -386,7 +395,7 @@ vec3 groundColor() {
   grass=mix(grass,grass*.62+soil*.40,under);
   // Pebbles sit in the earth. Fine gravel stains it between the chips.
   vec3 color=mix(mix(soil,gravelBed,gravel*(.32+.50*bed.r)),grass,bladeCover);
-  color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r),rock);
+  color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r)*(1.-.42*rainy),rock);
 
 #ifdef BOOT_IMPRINT
   color+=vec3(.054,.042,.029)*scuff*(rock+.42*gravel*(1.-rock));
@@ -449,11 +458,28 @@ vec3 groundColor() {
 #ifdef BOOT_IMPRINT
   film+=damp*press*(1.-bladeCover)*(1.-film)*.38;
 #endif
+  float pool=0.;
+  if(rainy>0.){
+    // Water stands where the earth is low, and drops ring in it.
+    float hollow=.62*hollowAt(pos*.62+3.7)+.38*hollowAt(pos*1.7+field.b)+.16*(field.a-.5)+.13*(.5-bed.r)-.9*(1.-rainy)*.3;
+    pool=(1.-bladeCover)*(1.-rock)*(1.-.5*gravel)*smoothstep(.60,.645,hollow)*smoothstep(.1,.6,rainy);
+    film=max(film,.62*rainy*(1.-bladeCover)*(1.-.4*gravel));
+    // The mud at its edge is the darkest.
+    color*=1.-.30*rainy*smoothstep(.52,.60,hollow)*(1.-bladeCover);
+    film=max(film,pool);
+    vec2 rings=daylight.rain>0. && pool>.05 ? .30*rainRings(pos) : vec2(0.);
+    normal=normalize(mix(normal,vec3(-rings.x,1.,-rings.y),.92*pool));
+  }
   vec3 eye=normalize(view);
   float grazing=1.-max(0.,dot(normal,eye));
   vec3 reflected=reflect(-eye,normal);
   vec3 sky=mix(horizonLight(reflected),daylight.zenith,smoothstep(0.,.8,reflected.y));
-  float fresnel=.012+.18*pow(grazing,5.);
+  float fresnel=.012+.18*pow(grazing,5.)+.30*pool+.045*rainy*(1.-pool);
+  if(rainy>0.){
+    sky=mix(sky,max(sky,daylight.ambient*.9),rainy);
+    // Torn clouds stand in the puddles, and drift with the view.
+    if(pool>0.)sky*=mix(1.,.55+.85*hollowAt(pos*.45+2.6*reflected.xz+.06*daylight.seconds),pool);
+  }
   float highlight=pow(max(0.,dot(normal,halfLight)),mix(26.,63.,mud.g));
   float backlit=daylight.twilight*bladeCover*bladeTone*sunVisibility*(.08+.18*max(0.,ndl));
   vec3 seen=grass*daylight.direct*backlit+color*light+daylight.direct*glint
@@ -462,6 +488,7 @@ vec3 groundColor() {
   // Whatever light finds its way down a crack does not come back up.
   seen*=1.-.80*broken.w;
 #endif
+  if(rainy>0.)seen+=rainy*rock*(sky*(.035+.25*pow(grazing,4.))+daylight.direct*direct*.16*pow(max(0.,dot(normal,halfLight)),40.));
   return seen;
 }
 `;
@@ -475,7 +502,7 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   // Understory holds the sun and the sky that reach the soil between them.
   const undergrowth=new T.Vector2(), understory=new T.Vector2(1,1);
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v11";
+  material.customProgramCacheKey = () => "ground-relief-v12";
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,lampUniforms,{...yearUniforms,undergrowth:{value:undergrowth},understory:{value:understory},daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},fairies:fairyLight,

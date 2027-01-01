@@ -53,6 +53,11 @@
         <button id="discard-recording" type="button">Discard</button>
       </div>
       <section id="winter-tools" aria-label="The seasons" hidden>
+        <div id="weather-tools" role="group" aria-label="Weather" hidden>
+          <div id="weather-kinds" role="group" aria-label="Kind"></div>
+          <button id="weather-hold" type="button">Hold</button>
+          <label>Moment <input id="weather-moment" type="range" min="0" step="0.1" value="0"> <output id="weather-seconds" for="weather-moment">0 s</output></label>
+        </div>
         <div id="season-music" role="group" aria-label="Wave themes" hidden>
           <div id="theme-seasons" role="group" aria-label="Season"></div>
           <div id="theme-waves" role="group" aria-label="Theme"></div>

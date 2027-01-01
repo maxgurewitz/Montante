@@ -1,3 +1,4 @@
+import { downwind, galeAt } from "./gale";
 import * as T from "three";
 import { HairContact, CapeHairContact } from "./hairContact";
 import type { Drape } from "./cape";
@@ -17,6 +18,8 @@ export class HairDynamics {
   private readonly root=new T.Vector3();
   private readonly air=new T.Vector3();
   private readonly wind=new T.Vector3();
+  // The air of his own running, and the gale.
+  private readonly felt=new T.Vector3();
   private readonly gravity=new T.Vector3();
   private readonly delta=new T.Vector3();
   private readonly goal=new T.Vector3();
@@ -92,8 +95,10 @@ export class HairDynamics {
       this.air.lerp(this.delta.clampLength(0,11),-Math.expm1(-9*dt));
     }
     this.previousRoot.copy(this.root);
-    const speed=this.air.length();
-    this.wind.copy(this.air).applyQuaternion(this.orientation).multiplyScalar(Math.min(speed,9)*.063);
+    const blow=galeAt(this.root.x,this.root.z);
+    this.felt.set(downwind.x*blow*5,0,downwind.z*blow*5).add(this.air);
+    const speed=this.felt.length();
+    this.wind.copy(this.felt).applyQuaternion(this.orientation).multiplyScalar(Math.min(speed,9)*.063);
     this.gravity.set(0,-1,0).applyQuaternion(this.orientation);
     for(const surface of this.contacts) surface.pose(matrix,this.inverse);
     this.cape.pose(this.inverse);

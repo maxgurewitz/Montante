@@ -1,0 +1,67 @@
+import type { GameSound } from "../gameSound";
+import downpourURL from "./downpour.mp3?url";
+import galeURL from "./gale.mp3?url";
+import rainURL from "./rain.mp3?url";
+import thunderURL from "./thunder.mp3?url";
+
+// Rain, wind and thunder, all made by tools/bake_weather.py. The loops only
+// run while they can be heard, and go through the same mixer as the birds.
+const urls = { rain: rainURL, downpour: downpourURL, gale: galeURL } as const;
+type Loop = keyof typeof urls;
+const loops = Object.keys(urls) as Loop[], clap = 7;
+
+export class WeatherSound {
+  private readonly buffers = new Map<Loop | "thunder", AudioBuffer>();
+  private readonly playing = new Map<Loop, { source: AudioBufferSourceNode; gain: GainNode }>();
+  private readonly claps = new Set<AudioBufferSourceNode>();
+  private asked = false;
+  constructor(private readonly sound: GameSound) {}
+  load() {
+    if (this.asked) return;
+    this.asked = true;
+    for (const [name, url] of Object.entries({ ...urls, thunder: thunderURL }) as [Loop | "thunder", string][])
+      this.sound.decode(url).then(buffer => { this.buffers.set(name, buffer); }, () => { /* It is only heard less. */ });
+  }
+  update({ rain, gale }: { rain: number; gale: number }) {
+    const blow = Math.max(0, gale), way = this.sound.ambience;
+    const levels: Record<Loop, number> = { rain: 1.5 * Math.min(1, 2.2 * rain) * (1 - .6 * rain), downpour: 1.7 * Math.max(0, rain - .3) / .7, gale: 1.5 * blow ** 1.3 };
+    for (const name of loops) {
+      const level = way ? levels[name] : 0, on = this.playing.get(name), buffer = this.buffers.get(name);
+      if (on) {
+        const { context } = on.gain;
+        if (level > .004) { on.gain.gain.setTargetAtTime(level, context.currentTime, .12); continue; }
+        on.gain.gain.setTargetAtTime(0, context.currentTime, .08);
+        on.source.stop(context.currentTime + .5);
+        this.playing.delete(name);
+      } else if (way && buffer && level > .004) {
+        const source = way.context.createBufferSource(), gain = way.context.createGain();
+        source.buffer = buffer;
+        source.loop = true;
+        gain.gain.value = 0;
+        gain.gain.setTargetAtTime(level, way.context.currentTime, .12);
+        source.connect(gain).connect(way.out);
+        source.onended = () => gain.disconnect();
+        source.start(0, Math.random() * buffer.duration);
+        this.playing.set(name, { source, gain });
+      }
+    }
+    if (!way) this.hush();
+  }
+  // From `far` 0, right overhead, to 1, beyond the hills.
+  thunder(far: number) {
+    const way = this.sound.ambience, buffer = this.buffers.get("thunder");
+    if (!way || !buffer) return;
+    const source = way.context.createBufferSource(), gain = way.context.createGain(), which = far < .3 ? 0 : far < .7 ? 1 : 2;
+    source.buffer = buffer;
+    source.playbackRate.value = .93 + .12 * Math.random();
+    gain.gain.value = 2.1 - 1.1 * far;
+    source.connect(gain).connect(way.out);
+    source.onended = () => { gain.disconnect(); this.claps.delete(source); };
+    source.start(0, clap * which, clap);
+    this.claps.add(source);
+  }
+  hush() {
+    for (const source of this.claps) source.stop();
+    this.claps.clear();
+  }
+}

@@ -488,6 +488,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
         +beaconIrradiance(fairy.beacon,fairy.course,p.xz-fairy.beacon.xy,p.y));
       vec3 irradiance=heaven+lamps;
       light=head ? moonlit(tone)*heaven+tone*lamps : tone*irradiance;
+      light=rained(light,tangent,eye,sun*visibility.x,h*visibility.y,fract(own*91.3+3.*shape.y));
       // A drop catches some blades of a clump and misses others. More of
       // them are hit, and over more of their length, as the blood builds up.
       float luck=fract(own*17.31), dried=max(0.,time-blood.z);
@@ -503,7 +504,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       gl_Position=projectionMatrix*mvPosition;
       #include <fog_vertex>
     }`,
-    fragmentShader: /* glsl */`
+    fragmentShader: daylightShader + /* glsl */`
     #include <fog_pars_fragment>
     varying vec3 light, ink;
     varying vec4 gore;
@@ -516,6 +517,13 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
         if(r>.70+.30*cos(5.*atan(petal.y,petal.x)))discard;
         tone*=.74+.42*r;
         tone=mix(vec3(1.25,.95,.28)*max(light.r,max(light.g,light.b)),tone,max(smoothstep(.20,.34,r),.85*(petal.z-1.)));
+        // Rain leaves a round drop on some of its petals.
+        if(daylight.wet>0.){
+          float which=fract(gore.y*57.), blur=.5*fwidth(petal.x);
+          vec2 from=petal.xy-(which<.33 ? vec2(.60,0.) : which<.66 ? vec2(.19,.57) : vec2(-.49,-.35));
+          float bead=1.-smoothstep(.13,.19,length(from)), glint=(1.-smoothstep(.04,.09+blur,length(from-vec2(-.05,.05))))*.085/(.085+.6*blur);
+          tone=mix(tone,tone*.62+.10*daylight.zenith,daylight.wet*bead)+daylight.wet*glint*(1.1*daylight.direct+.5*daylight.ambient);
+        }
       }
       float splash=gore.z>.01 ? 1.-smoothstep(gore.z*.7,gore.z,abs(gore.x-gore.y)) : 0.;
       float soaked=gore.w>.01 ? 1.-smoothstep(gore.w-.12,gore.w+.04,gore.x) : 0.;

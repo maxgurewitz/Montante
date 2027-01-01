@@ -29,6 +29,8 @@ type PondModule = Awaited<typeof pondAssets>;
 const wildAssets = import("../wild/wilds");
 type WildModule = Awaited<typeof wildAssets>;
 
+type Weather = import("../weather/weather").Weather;
+
 export interface Country {
   seed: number;
   // There are ponds, and the first oak stands where the seed puts it, not where
@@ -67,6 +69,8 @@ export class Stage {
   lawn?: Lawn;
   // The small things of the land and its animals, on trial in a fixture.
   wilds?: Wilds;
+  // The weather, on trial in a fixture.
+  weather?: Weather;
   readonly snow: Snow;
   readonly season = new SeasonTurn();
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never

@@ -1,3 +1,5 @@
+import { dayNight } from "./dayNight";
+import { downwind, galeAt } from "./gale";
 import * as T from "three";
 import type { Drape } from "./cape";
 import { ClothGrid } from "./clothGrid";
@@ -149,6 +151,7 @@ export class CapeHang implements Drape {
     const slipstream = smoothstep(run, .36, .94);
     // In a roll the back turns under. The cape goes over with it, and spills to its own side.
     const wrap = smoothstep(roll, .16, .42) * (1 - smoothstep(roll, .78, 1)), fold = wrap * (1 - smoothstep(roll, .59, .86));
+    const blow = galeAt(shoulder.x, shoulder.z) * (1 - roll), { seconds } = dayNight.uniform.value;
     for (let n = 0; n < steps; n++) {
       for (let i = 0; i < pos.length; i++) {
         const p = pos[i], lower = Math.floor(i / columns) / (rows - 1), target = scratch.copy(rest[i]);
@@ -163,6 +166,13 @@ export class CapeHang implements Drape {
         const hold = 10 + 150 * (1 - smoothstep(lower, .10, .38)) + 1350 * wrap;
         p.addScaledVector(target.sub(p), hold * step * step);
         p.y -= 9.81 * step * step;
+        if (blow) {
+          // It fills, and snaps along its length.
+          const snap = Math.sin(13 * seconds + 5 * lower + .8 * (i % columns)), force = blow * lower * step * step;
+          p.x += force * (downwind.x * (8 + 3 * snap) - 3 * downwind.z * snap);
+          p.z += force * (downwind.z * (8 + 3 * snap) + 3 * downwind.x * snap);
+          p.y += force * (2.5 + 2 * snap);
+        }
       }
       for (let pass = 0; pass < 5; pass++) {
         grid.constrain();

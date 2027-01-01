@@ -2222,6 +2222,8 @@ void main() {
   ${elderLighting}
   #else
   if (metal > .01) {
+    // Water fills the scratches in steel.
+    roughness*=1.-.42*daylight.wet;
     float small = paintField(brush*2.41 + vec3(12.7,5.1,8.3));
     // Filter fine brush relief when a fragment spans several marks.
     small = mix(small,.5,smoothstep(.55,1.8,length(fwidth(brush))));
@@ -2319,6 +2321,13 @@ void main() {
   hornOpen=mix(.45,1.,openSkin);
   #endif
   ${hornLighting}
+  if(daylight.wet>0.){
+    // Cloth, hide and bark darken. A film of water over them catches the sky.
+    float matte=1.-clamp(metal,0.,1.), facing=max(0.,dot(normalWorld,viewDirection));
+    lit*=1.-.24*daylight.wet*matte;
+    lit+=daylight.wet*(.35+.65*matte)*max(0.,.3+.7*normalWorld.y)*(daylight.zenith*.16*pow(1.-facing,3.)
+      +daylight.direct*.16*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),44.));
+  }
   float accent=0.;
   #ifdef FIGHTER_INJURY
     shadeFighterInjury(surface,normalWorld,viewDirection,key,lit,accent);

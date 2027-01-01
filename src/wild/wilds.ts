@@ -397,9 +397,9 @@ export class Wilds {
     for (const foot of feet) this.raise(foot, dt);
     const { animals } = this, { look } = year, cold = snowLies(at.x, at.z), { hour } = dayNight;
     const fight = foes.some(({ x, z }) => hypot(x - at.x, z - at.z) < 14);
-    animals.update(Math.min(dt, .1), walkers[0], walkers, { spring: springAt(at.x, at.z), autumn: look.value.y, winter: cold, hour }, fight);
+    animals.update(Math.min(dt, .1), walkers[0], walkers, { spring: springAt(at.x, at.z), autumn: look.value.y, winter: cold, hour, foul: light.rain > .1 || light.gale > .4, rain: light.rain > .1 }, fight);
     // Warm nights belong to the fireflies.
-    const night = 1 - T.MathUtils.smoothstep(light.solar.y, -.22, .02), summer = cold ? 0 : Math.max(0, 1 - 1.6 * look.value.x - 2 * look.value.y);
+    const night = 1 - T.MathUtils.smoothstep(light.solar.y, -.22, .02), summer = cold || light.rain > .1 ? 0 : Math.max(0, 1 - 1.6 * look.value.x - 2 * look.value.y);
     this.fright = T.MathUtils.damp(this.fright, Number(animals.alarmed), 1.4, dt);
     this.creatures.show(animals, groundY, at, night * summer, this.fright > .99 ? 1 : this.fright);
     this.mirror.visible = this.batches.blades.count > 0;

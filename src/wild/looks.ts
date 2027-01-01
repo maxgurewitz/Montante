@@ -216,7 +216,7 @@ void main(){
   float diffuse=(petal ? .72 : .44+.26*abs(dot(tangent,daylight.direction))+.12*side*dot(way,vec2(.6,-.8)))+(.10*gust.y+.42*back)*s;
   float sun=sunAt(p);
   vec3 irradiance=low*(daylight.ambient*(petal ? 1.2 : 1.)+daylight.direct*sun*diffuse+lampsAt(p,vec3(0.,1.,0.)));
-  light=tone*irradiance;
+  light=rained(tone*irradiance,tangent,eye,sun,low*s,fract(lone*31.7+own));
   // Smooth leaves shine where they face the light.
   if(leaf && !tuft)light+=.014*(1.-cold)*low*daylight.direct*sun*pow(max(0.,1.-abs(dot(tangent,normalize(eye+daylight.direction)))),12.);
   // Some leaves of a plant catch more of it than others, and what has pooled
@@ -571,6 +571,10 @@ void main(){
     vec3 nut=mix(vec3(.155,.115,.030),vec3(.215,.100,.030),nature.y)*(.72+.45*pow(.5+.5*sin(13.*a+2.*sin(3.*a)),2.))*(.70+.6*smoothstep(1.3,-.2,local.x));
     color=mix(nut,mix(vec3(.045,.030,.017),vec3(.185,.135,.080),scales),paint.x);
     wet=.18*(1.-paint.x);
+  }
+  if(daylight.wet>0.){
+    color*=1.-.36*daylight.wet*(.4+.6*max(0.,n.y));
+    wet=max(wet,daylight.wet*(.30+.55*max(0.,n.y))*(1.-year3.z));
   }
   float sun=sunAt(at), facingSun=dot(n,daylight.direction);
   vec3 light=daylight.ambient*open*(.62+.42*n.y)+daylight.direct*sun*mix(open,1.,.5)*(paint.w>1.5 && paint.w<2.5 ? clamp((facingSun+.35)/1.35,0.,1.) : max(0.,facingSun))+open*lampsAt(at,n);

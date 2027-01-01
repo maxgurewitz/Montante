@@ -216,7 +216,7 @@ export class GameSound {
     try { localStorage.setItem("montante-volume-"+channel, String(percent)); } catch { /* Optional storage. */ }
   }
 
-  private async decode(url:string) {
+  async decode(url:string) {
     const response = await fetch(url);
     if (!response.ok) throw new Error("Sound bank unavailable");
     const decoder = this.context ?? new OfflineAudioContext(1, 1, 32000);
@@ -407,6 +407,12 @@ export class GameSound {
     this.drawing.clear();
     this.mouthVoices.clear();
     this.sprays.clear();
+  }
+
+  // Where a sound of the land goes, while anything can be heard.
+  get ambience() {
+    const { context, mixer } = this;
+    return this.scene === "game" && !this.muted && context?.state === "running" && mixer ? { context, out: mixer.input("ambient") } : undefined;
   }
 
   updateMix() {
