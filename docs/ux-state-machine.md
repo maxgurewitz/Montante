@@ -176,11 +176,11 @@ Each of these is checked in every state that can be reached, in any order of eve
 
 | Check | The page | States |
 | --- | --- | --- |
-| `studies` | A test page without a server: every dialog, scene and saved run, spoiled saves, deep links into the encyclopedia. | 3,954 |
-| `game` | The page that everybody plays on, where **New game** starts at once. | 422 |
-| `land` | A test page whose address asks for certain land. | 3,404 |
-| `computer` | Online on a computer, where a hidden page goes on calling its room. A friend's room and the player's own, one after the other or at once. | 39,352 |
-| `phone` | The same on a phone, which stops hidden pages. | 34,936 |
+| `studies` | A test page without a server: every dialog, scene and saved run, spoiled saves, deep links into the encyclopedia. | 7,206 |
+| `game` | The page that everybody plays on, where **New game** starts at once. Here it knows no server, so **Co-op** offers the AI companion. | 2,400 |
+| `land` | A test page whose address asks for certain land. | 5,024 |
+| `computer` | The page that everybody plays on, online on a computer, where a hidden page goes on calling its room. A friend's room and the player's own, one after the other or at once. | 49,123 |
+| `phone` | The same on a phone, which stops hidden pages. | 44,707 |
 
 Between any two steps the server can answer, refuse, be full, be newer than the page or forget a room. The line can drop, a partner can come, go, get ready or fall silent, the player can press anything, reload, close the tab, come back by an old link, or open the same place in another tab.
 
