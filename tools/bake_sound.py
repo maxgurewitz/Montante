@@ -90,8 +90,6 @@ def add(name, sample, *, clean_peak=None):
 CACHE.mkdir(parents=True, exist_ok=True)
 waves = {name: pcm(download(name+".mp3", "https://cdn.freesound.org/previews/"+asset+"-hq.mp3"))
          for name, asset in SOURCES.items()}
-waves["jackal"] = pcm(download("jackal.ogg", "https://upload.wikimedia.org/wikipedia/commons/1/1a/Jackal.ogg"),
-                      "highpass=f=170,afftdn=nf=-32,lowpass=f=5500")
 # NPS, Grand Teton. Remove wind and low rumble before lowering the calls.
 waves["raven"] = pcm(download("raven.mp3",
     "https://www.nps.gov/nps-audiovideo/legacy/mp3/nri/avElement/nri-CommonRavenGRTE.mp3"),
@@ -428,60 +426,6 @@ for take_id in range(5):
         notes.append((time+.018,.15,take("throat",.07+.06*take_id,length,1.85,.02,.05)))
         time += length + .065
     add("monkeyStalk"+str(take_id),layer(*notes))
-
-# A breathy human onset opens into a broken jackal call. The rasp and
-# pitched cry share one pressure contour, so the vowel breaks with the growl.
-howls = [1.43, 3.89, 6.79, 8.27, 10.76]
-yelps = [.14, 4.25, 6.21, 7.03, 11.26]
-efforts = [.57, 1.33, 5.68, 8.43, 11.35]
-
-
-def jackal_note(i, length, contour, throat, effort, rise=.018, fall=.12, short=False):
-    t = np.arange(round(length*RATE))/RATE
-    start = (yelps if short else howls)[i]
-    cry = pitched_note("jackal", start, length, contour, rise, fall)
-    growl = pitched_note("throat", .055+.033*i, length, [.73, .58, .48], rise, fall)
-    human = pitched_note("filmEfforts", efforts[(i+2)%5], length, [.81,.71,.64], rise, fall)
-    # Follow the throat's amplitude with a short sliding RMS. The howl
-    # comes through on exhalation and frays at the end of each syllable.
-    energy = np.sqrt(np.convolve(growl**2, np.ones(488)/488, mode="same"))
-    flutter = np.sin(2*np.pi*((25+1.3*i)*t+2*t*t))
-    air = (.46+1.7*energy)*(.85+.15*flutter)
-    opening = np.interp(t/length,[0,.12,.42,.79,1],[.11,.57,1,.83,.19])
-    return cry*air*opening + throat*growl + effort*human*(1-.58*t/length)
-
-
-def jackal_cue(family, i, *parts):
-    voice = np.tanh(1.57*layer(*parts))
-    peak = min(.89, .193*np.max(np.abs(voice))/np.sqrt(np.mean(voice**2)))
-    add("jackal"+family+str(i), voice, clean_peak=peak)
-
-
-for i in range(5):
-    j = (i+3)%5
-    # A short catch, then a wavering open vowel. Leave room for the draw.
-    answer = jackal_note(i, [.82,.65,1.08,.88,.97][i], [.34,.63,.67,.52,.28], .46, .30, .085, .24)
-    bark = jackal_note(j, .26, [.49,.79,.50], .44, .56, .018, .074, True)
-    jackal_cue("Stalk", i, (0,.68,bark), ([.32,.40,.23,.29,.15][i],1,answer))
-
-    # Sharp backhand, longer rising warning before the foot comes down.
-    strike = jackal_note(i,.48,[.58,.83,.61,.31],.55,.91,.012,.14,True)
-    jackal_cue("Attack", i, (0,.91,strike), (.21+.018*i,.57,bark))
-    roar = jackal_note(i,.82,[.32,.42,.68,.79,.41],.75,.72,.13,.17)
-    jackal_cue("Stomp", i, (0,.85,roar), (.46,.92,strike))
-
-    # From .39 of a draw to release is 1.273 seconds. Let the effort
-    # tighten in two stages and decay just before the cord snaps.
-    effort = pitched_note("filmEfforts", [8.41,11.38,5.68,8.51,11.50][i],
-                          1.22,[.61,.68,.80,.78],.11,.14)
-    strain = jackal_note(i,.86,[.29,.43,.47,.66,.60],.46,.12,.21,.095)
-    jackal_cue("Strain", i, (0,.68,effort), (.14,.33,bark), (.39,.98,strain))
-
-    pain = jackal_note(j,.42,[.77,1.01,.72,.39],.31,.95,.006,.13,True)
-    jackal_cue("Hurt", i, (0,1,pain),(.19,.46,pitched_note("throat",.08,.26,[1.09,.75])))
-    collapse = jackal_note(i,1.13,[.61,.73,.54,.34,.22],.42,.56,.04,.30)
-    breath = pitched_note("throat",.12,.71,[.70,.46,.34],.05,.29)
-    jackal_cue("Death", i, (0,.78,pain),(.12,1,collapse),(.81+.044*i,.48,breath))
 
 # Stave fibers slip in short, irregular clusters as load increases. Short
 # damped wood resonances and string rubbing roll off before the arrow snaps.
