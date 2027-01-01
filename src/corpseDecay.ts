@@ -1,5 +1,6 @@
 import * as T from "three";
 import { folkBuild } from "./beastfolk";
+import { bodyShade, castShadeShader } from "./bodyShade";
 import { beastBind } from "./creatureSculpt";
 import { traceChimera, type ChimeraPart } from "./chimeraSkeleton";
 import { dayNight, daylightShader } from "./dayNight";
@@ -229,25 +230,30 @@ const gust = /* glsl */`
 const solidVertex = /* glsl */`
   ${gust}
   ${daylightShader}
+  ${castShadeShader}
   uniform float floorY;
   attribute vec3 rest, edge;
+  flat varying vec2 lightHere;
   attribute vec4 grain;
   varying vec2 local;
   flat varying vec4 shape;
   flat varying vec3 spine;
   varying vec3 eye;
   void main() {
+    lightHere=vec2(1.);
     if(position.z>0.) {
+      // Where it touches the soil. Its shadow proper is cast like any other.
       float t=gustTime(rest);
       if(t>.52) {gl_Position=vec4(2.,2.,2.,1.);return;}
       float height=max(0.,rest.y-floorY);
-      vec2 ground=rest.xz-.25*height*daylight.direction.xz;
+      vec2 ground=rest.xz;
       local=position.xy;
       ground+=vec2(local.x,-local.y)*(.06+grain.x*1.25+height*.13);
-      shape=vec4(-1.,0.,0.,.15*smoothstep(4.9,6.2,age)*(1.-smoothstep(0.,.52,t)));
+      shape=vec4(-1.,0.,0.,.12*exp(-5.*height)*smoothstep(4.9,6.2,age)*(1.-smoothstep(0.,.52,t)));
       eye=(viewMatrix*vec4(ground.x,floorY,ground.y,1.)).xyz;
     } else {
       shape=grain;
+      lightHere=castShade(rest,vec3(0.,.3,0.));
       spine=mat3(viewMatrix)*edge;
       float len=length(spine.xy);
       vec2 along=len>.00001 ? spine.xy/len : vec2(1.,0.);
@@ -265,6 +271,7 @@ const solidFragment = /* glsl */`
   varying vec2 local;
   flat varying vec4 shape;
   flat varying vec3 spine;
+  flat varying vec2 lightHere;
   varying vec3 eye;
   uniform mat4 projectionMatrix;
   void main() {
@@ -309,7 +316,7 @@ const solidFragment = /* glsl */`
     bone*=1.-.64*pits-.34*seam;
     bone*=.68+.53*grit.a;
     float key=skyDiffuse(dot(normalize(n+.30*(pores.rgb-.5)),daylight.direction));
-    vec3 shade=bone*shape.z*(.115+.53*daylight.ambient+.43*key*daylight.direct);
+    vec3 shade=bone*shape.z*((.115+.53*daylight.ambient)*lightHere.y+.43*key*lightHere.x*daylight.direct);
     shade*=.53+.47*dz/r;
     shade*=.73+.27*smoothstep(.025,.26,p.y);
     float dry=smoothstep(-.17,0.,front);
@@ -392,10 +399,45 @@ const powderFragment = /* glsl */`
   }
 `;
 
+// The shadow of a bone, drawn into the picture of all shadows (see shadows.ts).
+const castVertex = /* glsl */`
+  ${gust}
+  struct Frame { vec2 origin,slope; float span; };
+  uniform Frame shadowFrame;
+  attribute vec3 rest, edge;
+  attribute vec4 grain;
+  varying vec2 across;      // along the bone and across it, in widths
+  flat varying float reach, strength;
+  void main() {
+    strength=smoothstep(4.9,6.,age)*(1.-smoothstep(0.,.52,gustTime(rest)));
+    if(position.z>0. || strength<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+    vec2 way=edge.xz+edge.y*shadowFrame.slope;
+    float len=length(way), radius=.5*(grain.x+grain.y);
+    way=len>.00001 ? way/len : vec2(1.,0.);
+    // A slender bone falls between the dots of the picture. Draw it as wide as
+    // one of them, and as much fainter.
+    float wide=max(radius,.75*shadowFrame.span/1024.);
+    strength*=min(1.,radius/wide);
+    reach=.5*len/wide;
+    across=vec2(position.x*(reach+1.),position.y);
+    vec2 at=rest.xz+rest.y*shadowFrame.slope-shadowFrame.origin+wide*(way*across.x+vec2(-way.y,way.x)*across.y);
+    gl_Position=vec4(at*(2./shadowFrame.span),clamp(rest.y/6.-1.,-.999,.999),1.);
+  }
+`;
+const castFragment = /* glsl */`
+  varying vec2 across;
+  flat varying float reach, strength;
+  void main() {
+    float past=max(0.,abs(across.x)-reach);
+    if(past*past+across.y*across.y>1.)discard;
+    // How high it lies goes along with how dark it is.
+    gl_FragColor=vec4(strength,strength*gl_FragCoord.z,0.,1.);
+  }
+`;
 function decayMaterials(floor: number, span: T.Vector2) {
   const uniforms = {
     daylight:dayNight.uniform, age:{value:0}, floorY:{value:floor},
-    wind:{value:wind}, span:{value:span}, grainMap:{value:grainTexture()},
+    wind:{value:wind}, span:{value:span}, grainMap:{value:grainTexture()}, bodyShade,
   };
   const bone=new T.ShaderMaterial({
     uniforms, transparent:true, vertexShader:solidVertex, fragmentShader:solidFragment,
@@ -403,20 +445,29 @@ function decayMaterials(floor: number, span: T.Vector2) {
   const powder=new T.ShaderMaterial({
     uniforms, transparent:true, depthWrite:false, vertexShader:powderVertex, fragmentShader:powderFragment,
   });
-  return {bone,powder};
+  const cast=new T.ShaderMaterial({
+    uniforms:{age:uniforms.age, wind:uniforms.wind, span:uniforms.span, shadowFrame:bodyShade}, vertexShader:castVertex, fragmentShader:castFragment,
+    blending:T.CustomBlending, blendEquation:T.MaxEquation, depthTest:false, depthWrite:false,
+  });
+  return {bone,powder,cast};
 }
 
 // The bones and the dust of one body. The next body uses them again.
 export class Skeleton {
   readonly bones: T.Mesh<T.InstancedBufferGeometry,T.ShaderMaterial>;
   readonly dust: T.Mesh<T.InstancedBufferGeometry,T.ShaderMaterial>;
+  // This one hangs among whatever throws shadows, and is never seen.
+  private readonly shadow: T.Mesh<T.InstancedBufferGeometry,T.ShaderMaterial>;
   private readonly span=new T.Vector2(0,1);
-  constructor(capacity=0) {
-    const {bone,powder}=decayMaterials(0,this.span), geometry=boneSpans(capacity);
+  constructor(capacity=0, casts?: T.Object3D) {
+    const {bone,powder,cast}=decayMaterials(0,this.span), geometry=boneSpans(capacity);
     this.bones=new T.Mesh(geometry,bone);
     this.dust=new T.Mesh(geometry,powder);
     this.bones.name="Settled bones";
     this.bones.renderOrder=2;
+    this.shadow=new T.Mesh(geometry,cast);
+    this.shadow.frustumCulled=this.shadow.visible=false;
+    casts?.add(this.shadow);
     this.dust.name="Bone dust";
     this.dust.renderOrder=3;
   }
@@ -427,7 +478,7 @@ export class Skeleton {
   // Its clock. It keeps no other, so whoever laid it out can hold it still.
   set age(age: number) {
     this.bones.material.uniforms.age.value=age;
-    this.bones.visible=age>=4.9 && age<bonesGoneAt;
+    this.bones.visible=this.shadow.visible=age>=4.9 && age<bonesGoneAt;
     this.dust.visible=age>=windAt;
   }
   lay(pieces: readonly (Piece | Laid)[], floor: number) {
@@ -435,7 +486,7 @@ export class Skeleton {
     let {geometry}=this.bones;
     if (geometry.getAttribute("rest").count<count) {
       geometry.dispose();
-      this.bones.geometry=this.dust.geometry=geometry=boneSpans(count);
+      this.bones.geometry=this.dust.geometry=this.shadow.geometry=geometry=boneSpans(count);
     }
     for (const [name,values] of [["rest",centers],["edge",edges],["grain",grains]] as const) {
       const attribute=geometry.getAttribute(name) as T.InstancedBufferAttribute;
@@ -448,9 +499,11 @@ export class Skeleton {
     // Both materials share their uniforms.
     this.bones.material.uniforms.floorY.value=floor;
   }
-  detach() { this.bones.removeFromParent(); this.dust.removeFromParent(); }
+  detach() { this.bones.removeFromParent(); this.dust.removeFromParent(); this.shadow.visible=false; }
   dispose() {
     this.detach();
+    this.shadow.removeFromParent();
+    this.shadow.material.dispose();
     this.bones.geometry.dispose();
     this.bones.material.dispose();
     this.dust.material.dispose();

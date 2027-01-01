@@ -7,6 +7,7 @@ import type { Figure } from "./figures";
 //   baked   how each part of a body shades itself: a nose on a cheek, a brow on
 //           an eye. It never changes, so tools/bake_shade.mjs works it out.
 //   live    what moves by itself: trees, other bodies, an arm before a chest.
+//           Bosses, hair and bare bones have only this one.
 //           Each splat looks itself up in the picture of the shadows on the
 //           ground, which also knows how high each of them starts.
 //
@@ -52,16 +53,18 @@ export function* shadedParts(fig: Figure): Generator<ShadedPart> {
     for (const [i, surface] of node.children.entries()) {
       if (!(surface instanceof T.Mesh) || (fig.bones as readonly { node: T.Object3D }[]).some(bone => bone.node === surface)) continue;
       const group = loose.includes(surface) ? `${bone}/${i}` : node.name === "hair" || node.name === "jaw" ? "head" : bone;
-      let n = 0;
+      let n = 0, near = true;
       const meshes: T.Mesh[] = [];
       surface.traverse(part => { if (part instanceof T.Mesh) meshes.push(part); });
       for (const mesh of meshes) {
         const { geometry, material } = mesh;
-        // The sheet of the near surface is listed under its own level as well.
+        // The sheet of the near surface can be listed under its own level as well.
+        // The folk have only that one: what it hangs on is the clay, unseen.
         const key = `${kind}/${bone}/${i}/${n++}`;
         if (!(geometry instanceof T.InstancedBufferGeometry) || !geometry.hasAttribute("center") || !geometry.hasAttribute("finish")) continue;
-        if (!(material instanceof T.ShaderMaterial) || !material.uniforms.weather || material.defines.SOLID_SKIN || material.defines.FOLK_SPLAT) continue;
-        yield { key, mesh: mesh as ShadedPart["mesh"], group, near: mesh === surface };
+        if (!(material instanceof T.ShaderMaterial) || !material.uniforms.weather || material.defines.SOLID_SKIN) continue;
+        yield { key, mesh: mesh as ShadedPart["mesh"], group, near };
+        near = false;
       }
     }
   }
@@ -100,19 +103,68 @@ const look = {
 // Clones of a material go on sharing it.
 export const bodyShade = { value: look };
 
-export const bodyShadeVertex = /* glsl */`
-#if defined(BODY_SHADE) && !defined(PLANAR_SHADOW)
+// The live part, for anything that has a place in the world. `facing` is where
+// its surface looks. Gives how much of the sun gets here, and how much of the sky.
+export const castShadeShader = /* glsl */`
 struct BodyShade { highp sampler2D mask; vec2 origin,slope; vec3 sun; float span,diffusion; };
 uniform BodyShade bodyShade;
+vec2 gradeShade(float sunny,float open){
+  // Less light comes back from ground that lies in the shade.
+  open*=.72+.28*sunny;
+  // And the sun counts for more against the sky, as a painter would have it.
+  return vec2(1.154*sunny,max(.17,.762*mix(1.,open,.7)));
+}
+vec2 castOn(vec3 place,vec3 facing){
+  // Step off the body first, or it would stand in its own way.
+  vec3 p=place+.065*facing+.05*bodyShade.sun;
+  vec2 uv=(p.xz+p.y*bodyShade.slope-bodyShade.origin)/bodyShade.span+.5;
+  float edge=smoothstep(0.,.025,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
+  float spread=(.55+2.2*bodyShade.diffusion)/1024.,cover=0.,roof=0.;
+  for(int i=0;i<4;i++){
+    vec2 corner=vec2(i%2,i/2)*2.-1., turned=vec2(corner.x+.5*corner.y,corner.y-.5*corner.x);
+    vec2 near=textureLod(bodyShade.mask,uv+turned*spread,0.).rg, wide=textureLod(bodyShade.mask,uv+turned*.0065,0.).rg;
+    // The edge of a shadow is thin, but as high as the rest of it.
+    cover+=near.r*smoothstep(.05,.17,12.*near.g/max(near.r,.01)-p.y);
+    roof+=wide.r*smoothstep(.9,1.8,12.*wide.g/max(wide.r,.01)-p.y);
+  }
+  // Leaves above take some of the sky as well as the sun.
+  return vec2(1.-.96*.25*cover*edge,1.-.45*.25*roof*edge);
+}
+vec2 castShade(vec3 place,vec3 facing){ vec2 live=castOn(place,facing); return gradeShade(live.x,live.y); }
+// The same with a single look, for hair, of which there is a great deal.
+vec2 castShadeOnHair(vec3 place,vec3 facing){
+  vec3 p=place+.065*facing+.05*bodyShade.sun;
+  vec2 uv=(p.xz+p.y*bodyShade.slope-bodyShade.origin)/bodyShade.span+.5, here=textureLod(bodyShade.mask,uv,0.).rg;
+  float above=12.*here.g/max(here.r,.01)-p.y, edge=smoothstep(0.,.025,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
+  return gradeShade(1.-.96*here.r*smoothstep(.05,.17,above)*edge,1.-.45*here.r*smoothstep(.9,1.8,above)*edge);
+}
+`;
+// Two numbers and not a pair: they fit beside others where there is little room.
+// Skin of triangles blends them from corner to corner.
+export const bodyShadeVaryings = /* glsl */`
+#if defined(BODY_SHADE) && !defined(PLANAR_SHADOW)
+#ifdef SOLID_SKIN
+varying float sunOnBody,skyOnBody;
+#else
+flat varying float sunOnBody,skyOnBody;
+#endif
+#endif
+`;
+export const bodyShadeVertex = /* glsl */`
+${bodyShadeVaryings}
+#if defined(BODY_SHADE) && !defined(PLANAR_SHADOW)
+${castShadeShader}
+#ifndef SOLID_SKIN
 attribute vec2 shadeFacing;
-attribute vec4 shadeLow,shadeHigh;
-// How much of the sun gets here, and how much of the sky.
-flat varying vec2 bodyLight;
+// Eight heights, two in each number. Some skins leave room for no more than this.
+attribute vec4 shadeAround;
 vec2 shadeBody(vec3 place,vec3 outward,mat3 toWorld){
   float sunny=1.,open=1.;
   vec3 facing=outward;
   // Nothing was baked for a splat without numbers.
   if(any(greaterThan(shadeFacing,vec2(0.)))){
+    vec4 pairs=floor(shadeAround*65535.+.5), odd=floor(pairs/256.), even=pairs-256.*odd;
+    vec4 shadeLow=vec4(even.x,odd.x,even.y,odd.y)/255., shadeHigh=vec4(even.z,odd.z,even.w,odd.w)/255.;
     vec2 e=shadeFacing*2.-1.;
     vec3 n=vec3(e,1.-abs(e.x)-abs(e.y));
     float fold=max(0.,-n.z);
@@ -127,30 +179,13 @@ vec2 shadeBody(vec3 place,vec3 outward,mat3 toWorld){
     float blocked=mix(first<4 ? shadeLow[first] : shadeHigh[first-4],next<4 ? shadeLow[next] : shadeHigh[next-4],fract(side));
     float soft=.07+.30*bodyShade.diffusion;
     // Skin that turns away is dark by itself, so that edge is left alone.
-    float here=blocked<.02 ? 1. : smoothstep(blocked-soft,blocked+soft,dot(n,sun));
-    sunny=here;
+    sunny=blocked<.02 ? 1. : smoothstep(blocked-soft,blocked+soft,dot(n,sun));
     open=1.-.125*(dot(shadeLow,shadeLow)+dot(shadeHigh,shadeHigh));
   }
-  // Step off the body first, or it would stand in its own way.
-  vec3 p=place+.065*facing+.05*bodyShade.sun;
-  vec2 uv=(p.xz+p.y*bodyShade.slope-bodyShade.origin)/bodyShade.span+.5;
-  float edge=smoothstep(0.,.025,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
-  float spread=(.55+2.2*bodyShade.diffusion)/1024.,cover=0.,roof=0.;
-  for(int i=0;i<4;i++){
-    vec2 corner=vec2(i%2,i/2)*2.-1., turned=vec2(corner.x+.5*corner.y,corner.y-.5*corner.x);
-    vec2 near=textureLod(bodyShade.mask,uv+turned*spread,0.).rg, wide=textureLod(bodyShade.mask,uv+turned*.0065,0.).rg;
-    // The edge of a shadow is thin, but as high as the rest of it.
-    cover+=near.r*smoothstep(.05,.17,12.*near.g/max(near.r,.01)-p.y);
-    roof+=wide.r*smoothstep(.9,1.8,12.*wide.g/max(wide.r,.01)-p.y);
-  }
-  sunny*=1.-.96*.25*cover*edge;
-  // Leaves above take some of the sky as well as the sun.
-  open*=1.-.45*.25*roof*edge;
-  // Less light comes back from ground that lies in the shade.
-  open*=.72+.28*sunny;
-  // And the sun counts for more against the sky, as a painter would have it.
-  return vec2(1.154*sunny,max(.17,.762*mix(1.,open,.7)));
+  vec2 live=castOn(place,facing);
+  return gradeShade(sunny*live.x,open*live.y);
 }
+#endif
 #endif
 `;
 
@@ -167,25 +202,33 @@ function shadeMaterial(material: T.ShaderMaterial) {
 }
 // Shade a figure from now on. Whatever was baked for it lies on shapes that it
 // shares with others of its kind.
-const shaded = new WeakSet<Figure>();
+const shaded = new WeakSet<object>();
 export function wearShade(fig: Figure, bake: ShadeBake) {
   if (shaded.has(fig)) return;
-  shaded.add(fig);
-  const done = new Set<T.Material>();
   for (const { key, mesh } of shadedParts(fig)) {
     const { geometry } = mesh, shade = bake[key];
-    if (shade && !geometry.hasAttribute("shadeFacing") && shade.facing.length === 2 * geometry.attributes.center.count)
-      for (const [name, values, size] of [["shadeFacing", shade.facing, 2], ["shadeLow", shade.low, 4], ["shadeHigh", shade.high, 4]] as const)
-        geometry.setAttribute(name, new T.InstancedBufferAttribute(values, size, true));
+    if (!shade || geometry.hasAttribute("shadeFacing") || shade.facing.length !== 2 * geometry.attributes.center.count) continue;
+    const around = Uint16Array.from({ length: shade.low.length }, (_, i) => {
+      const { low, high } = shade, k = i & 3, from = k < 2 ? low : high, at = (i & ~3) + 2 * (k & 1);
+      return from[at] + 256 * from[at + 1];
+    });
+    geometry.setAttribute("shadeFacing", new T.InstancedBufferAttribute(shade.facing, 2, true));
+    geometry.setAttribute("shadeAround", new T.InstancedBufferAttribute(around, 4, true));
   }
-  const dress = (part: T.Object3D) => {
-    if (!(part instanceof T.Mesh) || !(part.material instanceof T.ShaderMaterial) || done.has(part.material)) return;
-    const { material } = part;
-    if (!material.uniforms.weather || material.defines.BODY_SHADE || material.defines.SOLID_SKIN || material.defines.FOLK_SPLAT || !part.geometry.hasAttribute("finish")) return;
-    done.add(shadeMaterial(material));
-    material.needsUpdate = true;
-  };
-  fig.root.traverse(dress);
+  wearCast(fig);
   // The Feather cloak may hang nowhere for now.
   fig.cloak?.surface.traverse(dress);
+}
+// Only the live part, which needs nothing but a place in the world. A boss is so
+// large that this is fine enough for what its own limbs throw on it as well.
+export function wearCast(body: { readonly root: T.Object3D }) {
+  if (shaded.has(body)) return;
+  shaded.add(body);
+  body.root.traverse(dress);
+}
+function dress(part: T.Object3D) {
+  if (!(part instanceof T.Mesh) || !(part.material instanceof T.ShaderMaterial)) return;
+  const { material } = part;
+  if (!material.uniforms.weather || material.defines.BODY_SHADE || !part.geometry.hasAttribute("finish")) return;
+  shadeMaterial(material).needsUpdate = true;
 }

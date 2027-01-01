@@ -15,9 +15,8 @@ if (!existsSync(path) || process.argv.includes("--fresh")) {
   const vite = await createServer({ root, logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false, watch: null, ws: false } });
   await vite.ssrLoadModule("/src/rules/stableMath.ts");
   const { Figure } = await vite.ssrLoadModule("/src/figures.ts");
-  const { bestiary, isFolk } = await vite.ssrLoadModule("/src/bestiary.ts"), module = await vite.ssrLoadModule("/src/bodyShade.ts"), bake = {};
-  // The folk wear a skin of their own (see src/folkSplats.ts), which takes no shade yet.
-  const beasts = [...bestiary.keys()].filter(form => !isFolk(form)).map(form => new Figure(true, form));
+  const { bestiary } = await vite.ssrLoadModule("/src/bestiary.ts"), module = await vite.ssrLoadModule("/src/bodyShade.ts"), bake = {};
+  const beasts = [...bestiary.keys()].map(form => new Figure(true, form));
   for (const fig of [new Figure(false, 0), ...beasts]) {
     const start = Date.now(), made = await bakeFigure(module, fig);
     Object.assign(bake, made);

@@ -38,6 +38,32 @@ test("the air stands still before the storm, and the land dries after the rain",
   assert.ok(skyAt("storm", 70).rain === 0 && skyAt("storm", 70).wet > .7 && skyAt("storm", 66).steam > .9);
 });
 
+test("the wind raises dust from dry soil only, until the rain lays it", async () => {
+  const { skyAt, kinds } = course, { Dust } = await server.ssrLoadModule("/src/weather/dust.ts"), { Texture } = await server.ssrLoadModule("three");
+  assert.ok(skyAt("storm", 12).dust > .9 && skyAt("storm", 20).dust === 0);
+  assert.ok(Object.keys(kinds).every(name => name === "wind" || name === "storm" || skyAt(name, 15).dust === 0));
+  // Bare soil only on the right, and a pond at the end of it.
+  const dust = new Dust({ receiverUniforms: {} }, new Texture(), { bare: x => x > 2 ? 1 : 0, wet: x => x > 9 }), at = { x: 0, z: 0 }, ahead = { x: 0, z: -1 };
+  const blow = (sky, seconds) => { for (let t = 0; t < seconds; t += 1 / 30) dust.update(1 / 30, { dust: 1, whirl: 0, gale: .8, wet: 0, ...sky }, at, ahead, 600); };
+  const [wisps, grains, whirl] = dust.root.children;
+  blow({}, .1);
+  assert.ok(wisps.visible && grains.visible && !whirl.visible);
+  blow({ wet: .8 }, .1);
+  assert.ok(!wisps.visible && !grains.visible);
+  blow({ whirl: 1 }, 1);
+  const { x, z } = dust.whirl.value;
+  assert.ok(whirl.visible && x > 2 && Math.hypot(x, dust.whirl.value.y) < 10 && z > .5);
+  // It drifts with the wind and dies over the water.
+  for (let i = 0; i < 40 && dust.whirl.value.x < 9.1; i++) blow({ whirl: 1 }, .25);
+  const strong = dust.whirl.value.z;
+  blow({ whirl: 1 }, 1);
+  assert.ok(dust.whirl.value.x > 9 && strong > .5 && dust.whirl.value.z < .3 * strong);
+  // With nothing but grass around there is none.
+  const meadow = new Dust({ receiverUniforms: {} }, new Texture(), { bare: () => 0, wet: () => false });
+  for (let i = 0; i < 30; i++) meadow.update(1 / 30, { dust: 1, whirl: 1, gale: 1, wet: 0 }, at, ahead, 600);
+  assert.equal(meadow.whirl.value.z, 0);
+});
+
 test("lightning is seen before it is heard, and never flickers fast", () => {
   const { flashAt, thunderOf, kinds } = course, { strikes, seconds } = kinds.storm;
   thunderOf("storm").forEach(({ at, far }, i) => assert.ok(at > strikes[i][0] + .4 && far === strikes[i][1]));

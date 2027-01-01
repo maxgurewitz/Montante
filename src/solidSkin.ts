@@ -1,5 +1,6 @@
 import { BufferGeometry, DataTexture, Float32BufferAttribute, FloatType, NearestFilter, Quaternion, RGBAFormat, Vector3, type Object3D } from "three";
 import { bindOf, bindOrder, childrenOf, cyclopsPatches, facing, type Sample } from "./cyclopsBody";
+import { bodyShadeVertex } from "./bodyShade";
 import { forearmRoll } from "./cyclopsPosture";
 
 // The hide of the Mistaken Cyclops as one closed surface.
@@ -129,6 +130,7 @@ uniform vec3 softSway[7];  // in the world
 uniform float ownJoint;
 uniform vec3 brazierCenters[4];
 ${solidVaryings}
+${bodyShadeVertex}
 varying vec3 baseColor;
 flat varying vec4 emberLight;
 flat varying vec2 materialFinish;
@@ -175,6 +177,10 @@ void main() {
   hideCenter=hideAt;
   baseColor=pigment;
   materialFinish=finish;
+  #ifdef BODY_SHADE
+    vec2 shade=castShade(at,bent);
+    sunOnBody=shade.x; skyOnBody=shade.y;
+  #endif
   emberLight=vec4(0.);
   if(max(abs(at.x),abs(at.z))<24.) {
     float nearest=36.;

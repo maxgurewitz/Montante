@@ -2,6 +2,7 @@ import * as T from "three";
 import { cloudShader } from "./cloudLight";
 import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
+import { canvasPressShader } from "./rewardCanvas";
 import { rewardLampShader } from "./rewardLamp";
 import { seasonShader, snowLies, winter } from "./season";
 import type { FigureShadows } from "./shadows";
@@ -165,8 +166,15 @@ export class SnowMap {
             vec2 q=abs(at)-extent+.06;
             edge=length(max(q,0.))+min(max(q.x,q.y),0.)-.10;
             edge+=.022*sin(at.x*9.+chance)*sin(at.y*11.-chance)+.012*sin(at.x*23.+at.y*17.);
-            float swept=1.-smoothstep(-.035,.035,edge);
-            gl_FragColor=vec4(swept,.62*smoothstep(-.035,.035,edge)*(1.-smoothstep(.05,.20,edge)),0.,0.);
+            if(mark.y>.99) {
+              float swept=1.-smoothstep(-.035,.035,edge);
+              gl_FragColor=vec4(swept,.62*smoothstep(-.035,.035,edge)*(1.-smoothstep(.05,.20,edge)),0.,0.);
+              return;
+            }
+            // Or only pressed flat by a cloth, in soft folds.
+            float level=1.-smoothstep(-.07,.05,edge);
+            float folds=.93+.07*sin(at.x*5.+1.6*sin(at.y*4.+chance))*sin(at.y*7.+at.x*2.);
+            gl_FragColor=vec4(level*folds*mark.y,.16*smoothstep(-.05,.05,edge)*(1.-smoothstep(.05,.16,edge)),0.,0.);
             return;
           }
           if(mark.x>6.5) {
@@ -471,8 +479,8 @@ export class Snow {
       fog: true,
       uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...ground.lampUniforms,
         snowMap: { value: map.target.texture }, snowStain: this.stain, mapCenter: { value: map.center }, groundCover: { value: ground.cover.texture },
-        snowCover: winter.cover, seasonTurn: winter.turn, snowBed: { value: this.bed.target.texture }, snowGrain: { value: this.grain.target.texture }, snowHorizon: { value: horizon }, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, iceMap: { value: this.ice }, liftOpening: { value: ground.hatch }, fairy: fairyLight },
-      vertexShader: relief + /* glsl */`
+        snowCover: winter.cover, seasonTurn: winter.turn, snowBed: { value: this.bed.target.texture }, snowGrain: { value: this.grain.target.texture }, snowHorizon: { value: horizon }, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, iceMap: { value: this.ice }, liftOpening: { value: ground.hatch }, canvasClearing: { value: ground.canvasClearing }, partnerCanvas: { value: ground.partnerCanvas }, fairy: fairyLight },
+      vertexShader: relief + canvasPressShader + /* glsl */`
         #include <fog_pars_vertex>
         varying vec3 shadowWorld;
         void main() {
@@ -484,6 +492,10 @@ export class Snow {
           if(position.y>=0.)
           #endif
           p.y+=trodden(freshSnow(p.xz,snowShare(p.xz)).x,mark);
+          // Nothing shows through a cloth that lies here.
+          #ifndef ROOF
+          if(canvasLies())p.y=min(p.y,mix(p.y,(modelMatrix*vec4(0.,position.y,0.,1.)).y+.022,canvasPress(p.xz,.12,.06)));
+          #endif
           shadowWorld=p;
           vec4 mvPosition=viewMatrix*vec4(p,1.);
           gl_Position=projectionMatrix*mvPosition;
@@ -731,7 +743,9 @@ export class Snow {
     this.sweepClear(grip.x + .13 * dx / length, grip.z + .13 * dz / length, yaw, .42, .16);
   }
   // Swept down to the soil. The length turns away from Z by the yaw.
-  sweepClear(x: number, z: number, yaw: number, width: number, length: number) { this.map.stamp("cloth", x, z, yaw, width / 2, length / 2, 1); }
+  private sweepClear(x: number, z: number, yaw: number, width: number, length: number) { this.map.stamp("cloth", x, z, yaw, width / 2, length / 2, 1); }
+  // A cloth is spread over the snow. Whoever treads there later still leaves prints.
+  pressFlat(x: number, z: number, yaw: number, width: number, length: number) { this.map.stamp("cloth", x, z, yaw, width / 2, length / 2, .66); }
 
   // One drop, or what keeps running into a pool. Unlike on soil it stays, for
   // as long as the snow does.

@@ -2,7 +2,7 @@ import { frontShader, frontUniforms } from "./solidFront";
 import { baked } from "./baked";
 import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
-import { bodyShadeVertex } from "./bodyShade";
+import { bodyShadeVaryings, bodyShadeVertex } from "./bodyShade";
 import { cloudShader, cloudUniforms, fighterLightShader } from "./cloudLight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
@@ -848,7 +848,8 @@ void main() {
   #endif
   #ifdef BODY_SHADE
     vec3 upright=normalize(axes[2]);
-    bodyLight=shadeBody(worldCenter,transpose(mat3(viewMatrix))*(dot(upright,c)>0. ? -upright : upright),mat3(modelMatrix));
+    vec2 shade=shadeBody(worldCenter,transpose(mat3(viewMatrix))*(dot(upright,c)>0. ? -upright : upright),mat3(modelMatrix));
+    sunOnBody=shade.x; skyOnBody=shade.y;
   #endif
   emberLight = vec4(0.);
   // Only the starting abbey contains braziers. Evaluate their falloff once per
@@ -1081,9 +1082,7 @@ varying mat3 inverseAxes;
 varying vec2 cameraSlope;
 #endif
 varying vec3 baseColor;
-#ifdef BODY_SHADE
-flat varying vec2 bodyLight;
-#endif
+${bodyShadeVaryings}
 flat varying vec4 emberLight;
 #ifdef FITTED_STEEL
 uniform sampler2D steelFinish;
@@ -1509,7 +1508,7 @@ void main() {
   #endif
   float cloud = cloudSun(cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
   #ifdef BODY_SHADE
-    cloud*=bodyLight.x;
+    cloud*=sunOnBody;
   #endif
   float incidence=dot(normalWorld,key)+(coarse-.5)*.13;
   float sunlight,sky;
@@ -1530,8 +1529,8 @@ void main() {
   vec3 skyHere=daylight.ambient, sunHere=daylight.direct;
   #ifdef BODY_SHADE
     // Warm earth fills a shadow on a body as much as the blue sky does.
-    vec3 shadowTint=bodyLight.y*mix(vec3(1.),dot(ambientLight,vec3(.28,.56,.16))*vec3(1.10,.96,.86)/max(ambientLight,vec3(.001)),.5*max(0.,1.-bodyLight.x));
-    ambientLight*=shadowTint; skyHere*=shadowTint; sunHere*=min(1.,bodyLight.x);
+    vec3 shadowTint=skyOnBody*mix(vec3(1.),dot(ambientLight,vec3(.28,.56,.16))*vec3(1.10,.96,.86)/max(ambientLight,vec3(.001)),.5*max(0.,1.-sunOnBody));
+    ambientLight*=shadowTint; skyHere*=shadowTint; sunHere*=min(1.,sunOnBody);
     #ifdef FINE_FACE
       // Blue light alone makes brown skin gray. Blood and the lit ground keep it warm in the shade.
       if(roughness>.5 && roughness<.9)ambientLight=mix(ambientLight,dot(ambientLight,vec3(.28,.56,.16))*vec3(1.34,.96,.74),.8);

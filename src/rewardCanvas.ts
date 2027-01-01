@@ -9,7 +9,7 @@ export const canvasPressShader=/*glsl*/`
   uniform vec4 liftOpening;
   uniform vec3 canvasClearing;
   uniform vec4 partnerCanvas;
-  float clothPress(vec2 root,float fringe,vec2 centre,vec2 forward,float open){
+  float clothPress(vec2 root,float fringe,vec2 centre,vec2 forward,float open,float clear){
     if(open<=0.)return 0.;
     vec2 delta=root-centre;
     float width=open*${clothWidth.toFixed(2)};
@@ -19,13 +19,15 @@ export const canvasPressShader=/*glsl*/`
     // Grow the clear border with the first turn of the roll and let
     // each grass layer soften its own outer edge.
     float edge=length(max(vec2(side,max(-x,x-width)),vec2(0.)));
-    float margin=.42*smoothstep(0.,.38,width);
+    float margin=clear*smoothstep(0.,.38,width);
     return smoothstep(0.,.09,width)*(1.-smoothstep(margin,margin+fringe,edge));
   }
   bool canvasLies(){return canvasClearing.z>0. || partnerCanvas.z>0.;}
-  float canvasPress(vec2 root,float fringe){
+  // "clear" is how far around the cloth the land is held down, too.
+  float canvasPress(vec2 root,float fringe,float clear){
     return max(
-      clothPress(root,fringe,canvasClearing.xy,normalize(canvasClearing.xy-liftOpening.xy+vec2(0.,1e-6)),canvasClearing.z),
-      clothPress(root,fringe,partnerCanvas.xy,vec2(sin(partnerCanvas.w),cos(partnerCanvas.w)),partnerCanvas.z));
+      clothPress(root,fringe,canvasClearing.xy,normalize(canvasClearing.xy-liftOpening.xy+vec2(0.,1e-6)),canvasClearing.z,clear),
+      clothPress(root,fringe,partnerCanvas.xy,vec2(sin(partnerCanvas.w),cos(partnerCanvas.w)),partnerCanvas.z,clear));
   }
+  float canvasPress(vec2 root,float fringe){return canvasPress(root,fringe,.42);}
 `;

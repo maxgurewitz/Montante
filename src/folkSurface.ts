@@ -104,11 +104,11 @@ export const folkLighting = /* glsl */`
   float facingUs=clamp(dot(bumped,viewDirection),0.,1.);
   lit+=sunlit*daylight.direct*gloss*mix(.045*open,mix(.12,.30,wet),horny)*openSkin;
   lit+=pigment*pow(1.-facingUs,4.)*.35*fillLight*shut;
-  lit+=daylight.ambient*wet*.05*pow(1.-facingUs,2.)*openSkin;
+  lit+=skyHere*wet*.05*pow(1.-facingUs,2.)*openSkin;
   if(folkWet>0.){
     // Water stands on whatever faces the sky, and shines scale by scale.
     float film=folkWet*smoothstep(.10,.80,normalWorld.y)*openSkin*(1.-.6*horny)*(.25+.75*smoothstep(.55,.95,pore));
-    lit+=film*(sunlit*daylight.direct*(.24*pow(max(0.,dot(bumped,halfway)),60.)+.012*pow(max(0.,dot(bumped,halfway)),8.))+daylight.ambient*(.015+.12*pow(1.-facingUs,3.)));
+    lit+=film*(sunlit*daylight.direct*(.24*pow(max(0.,dot(bumped,halfway)),60.)+.012*pow(max(0.,dot(bumped,halfway)),8.))+skyHere*(.015+.12*pow(1.-facingUs,3.)));
   }
   litPigment=pigment*shut;
 `;

@@ -20,7 +20,7 @@ const quad = (many: number) => {
   geometry.instanceCount = 0;
   return geometry;
 };
-const make = (name: string, many: number, uniforms: Record<string, T.IUniform>, vertexShader: string, fragmentShader: string, defines = {}) => {
+export const make = (name: string, many: number, uniforms: Record<string, T.IUniform>, vertexShader: string, fragmentShader: string, defines = {}) => {
   const mesh = new T.Mesh(quad(many), new T.ShaderMaterial({ name, defines, uniforms, vertexShader, fragmentShader, transparent: true, depthWrite: false, side: T.DoubleSide }));
   mesh.name = name;
   mesh.frustumCulled = false;
@@ -28,7 +28,7 @@ const make = (name: string, many: number, uniforms: Record<string, T.IUniform>, 
   mesh.renderOrder = 22;
   return mesh;
 };
-const shared = daylightShader + cloudShader + /* glsl */`
+export const shared = daylightShader + cloudShader + /* glsl */`
 uniform vec2 focus;
 uniform vec3 travel, speed;
 uniform float pixels, amount, many;

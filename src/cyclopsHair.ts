@@ -1,4 +1,5 @@
 import * as T from "three";
+import { bodyShade, castShadeShader } from "./bodyShade";
 import { baked } from "./baked";
 import { bindOf, cyclopsFlesh, cyclopsLimbs, navelAt, rise as smooth, type Follow } from "./cyclopsBody";
 import { cloudShader, cloudUniforms } from "./cloudLight";
@@ -107,6 +108,7 @@ function lashes(upper: boolean) {
 const vertexShader = (loose: boolean) => /* glsl */`
 ${daylightShader}
 ${cloudShader}
+${castShadeShader}
 #include <fog_pars_vertex>
 attribute vec4 root;       // and how long the hair is
 attribute vec4 lie;        // the way it lies, and a number of its own
@@ -159,9 +161,11 @@ void main() {
   gl_Position=projectionMatrix*mvPosition;
   across=position.x;
   vec3 normal=normalize(mat3(modelMatrix)*off);
-  float cloud=cloudSun(worldAt.xyz);
+  vec2 shade=castShadeOnHair(worldAt.xyz,normal);
+  float cloud=cloudSun(worldAt.xyz)*shade.x;
   float sun=cloud*skyDiffuse(dot(normal,daylight.direction));
   vec3 fill=daylight.ambient*(.59+.68*smoothstep(-.8,.9,normal.y));
+  fill*=shade.y;
   // Kajiya and Kay: light runs along a hair as it does along a wire. One faint
   // band is the colour of the sun, and a wider one the colour of the hair.
   vec3 eye=normalize(cameraPosition-worldAt.xyz), halfway=normalize(eye+daylight.direction);
@@ -223,7 +227,7 @@ export class CyclopsHair {
   readonly down = new T.Vector3(0, -1, 0);
   constructor(part: string, joints: Record<string, T.IUniform>, decay: T.IUniform<number>, tailLink = 0) {
     const material = new T.ShaderMaterial({
-      uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), daylight: dayNight.uniform, ...cloudUniforms, viewportHeight: { value: 1 }, thicker: { value: 1 }, decay,
+      uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), daylight: dayNight.uniform, ...cloudUniforms, bodyShade, viewportHeight: { value: 1 }, thicker: { value: 1 }, decay,
         hairSway: { value: this.sway }, hairDown: { value: this.down }, jointTurns: joints.jointTurns, jointPivots: joints.jointPivots,
         ...joints.fleshAt && { fleshAt: joints.fleshAt, fleshSway: joints.fleshSway } },
       vertexShader: vertexShader(!!joints.fleshAt), fragmentShader, transparent: true, depthWrite: false, fog: true, side: T.DoubleSide, forceSinglePass: true,
