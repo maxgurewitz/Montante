@@ -215,10 +215,11 @@ export function woundEnemies() {
 }
 const down = new Vector3(0, -1, 0), away = new Vector2(), outward = new Vector2();
 function wound(e: Entity, i: number) {
-  const by = Hits.by[i], carry = Hits.carry[i], source = Hits.source.of(i), ranged = source === "shot" || source === "blast" || source === "bite";
+  const by = Hits.by[i], carry = Hits.carry[i], source = Hits.source.of(i), ranged = source === "shot" || source === "blast" || source === "bite" || source === "pommel";
   const blow = blowIn(Hits, i), [a, b] = Hits.patched[i] ? trianglesOf(i) : [], depth = a && Hits.depth[i];
   const told: Struck = { skin: Hits.joint[i], carry, strike: Hits.strike[i], source, ranged, depth, a, b };
   const past = source === "sword" ? cutInto(by, e) : undefined;
+  if (source === "pommel") fx.pommel(by, e, blow.point, outward.set(blow.travel.x, blow.travel.z).normalize());
   const left = Health.left[e] = Math.max(0, Health.left[e] - Hits.damage[i]);
   if (left <= 0) {
     Run.kills[arena]++;
@@ -246,7 +247,8 @@ function wound(e: Entity, i: number) {
   away.multiplyScalar(lateral).addScaledVector(outward.normalize(), .28 + .72 * (1 - lateral)).normalize();
   if (past) away.multiplyScalar(.35).add(past).normalize();
   stagger(e, away, force / Math.pow(bestiary[Enemy.form[e]].mass, .78), lateral, Math.max(0, -reaction.y));
-  if (past) carryPast(e);
+  // The pommel makes room.
+  if (past || source === "pommel") carryPast(e);
 }
 
 function stagger(e: Entity, direction: Vector2, response: number, lateral: number, drop: number) {

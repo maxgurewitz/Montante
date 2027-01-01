@@ -879,6 +879,11 @@ export class GameSound {
     this.contact("movement",impacts,at,.16+.33*strength,rate*.87);
     if(strength>.46)this.play("combat","land",at,.43*strength,.7*rate);
   }
+  // Iron into bone: a dull knock, without any ring to it.
+  pommel(at:Point){
+    this.play("combat","bodyBump",at,.86,.86);
+    this.play("combat","barkBump",at,.30,.92);
+  }
   slam(at: Point, radius = 0) {
     const power=Math.min(1,radius/7);
     this.play("combat", "groundSlam",at,.96,1-.18*power);

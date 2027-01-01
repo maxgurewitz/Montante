@@ -4,8 +4,9 @@ import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeili
 import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
-import { beginWheel, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelThrusting } from "../wheelingStroke";
-import { bossAimPoint, diveNeeded, lungeNeeded, nobodyNear, readMoment, stepNeeded } from "./situation";
+import { beginWheel, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelPommel, wheelThrusting } from "../wheelingStroke";
+import { drillHeading } from "./drill";
+import { bossAimPoint, diveNeeded, lungeNeeded, nobodyNear, pushNeeded, readMoment, stepNeeded } from "./situation";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
@@ -33,6 +34,7 @@ export const slamCutLead = { slam: .15, backSlam: .12 };
 export const jumpInvincibilitySeconds = .5;
 
 export function perform(f: Entity, act: Act) {
+  if (act.k === "strike") act = { ...act, heading: drillHeading(f) ?? act.heading };
   if (act.k === "strike") asked(f);
   else if (act.k === "leap" || act.k === "whirl" || act.k === "press" || act.k === "take") breakFlow(f);
   switch (act.k) {
@@ -213,6 +215,7 @@ export function committed(f: Entity) {
   if (wheelFlowing(Wheeling, f)) setOut(f);
   else if (steps.thrust[f]) steps.lunge[f] = lungeNeeded(f, toward);
   else if (steps.dives[f]) steps.lunge[f] = diveNeeded(f, toward);
+  else if (wheelPommel(Wheeling, f)) steps.lunge[f] = pushNeeded(f, toward);
   else if (wheelDriving(Wheeling, f)) steps.lunge[f] = stepNeeded(f, toward);
 }
 function redirectStrike(f: Entity, toward: number | undefined) {
@@ -282,6 +285,7 @@ export function updateAttackTiming(f: Entity) {
 export function beginBladePass(f: Entity) {
   Sword.strike[f] = nextStrike();
   Sword.struck.clear(f);
+  Sword.spent[f] = 0;
   Sword.jostled.clear(f);
   Sword.headsHit.clear(f);
   Sword.bossHit[f] = 0;

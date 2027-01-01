@@ -300,6 +300,13 @@ export class Show implements Screen {
       this.bitten = 0;
       this.stage.shakeBy(.13);
     },
+    pommel: (who, into, at, past) => {
+      this.field.carried(into, past, 3.4);
+      this.stage.sound.pommel(at);
+      if (!this.isMine(who)) return;
+      this.bitten = 0;
+      this.stage.shakeBy(.10);
+    },
     cut: (who, blow, lethal, first) => {
       if (first) this.stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), lethal);
       // The others say themselves whose blood it was.

@@ -507,9 +507,9 @@ export class FieldView {
     const beast = this.find(e);
     if (!beast) return;
     beast.onward = undefined;
-    const { fig } = beast, mesh = fig.nodes[skin]?.children[0] as T.Mesh | undefined;
-    this.stain(blow, false);
-    if (!ranged) this.view(by).stain(blow, false);
+    const { fig } = beast, mesh = fig.nodes[skin]?.children[0] as T.Mesh | undefined, blunt = source === "pommel";
+    if (!blunt) this.stain(blow, false);
+    if (!ranged && !blunt) this.view(by).stain(blow, false);
     if (a && b && mesh) {
       // The blade met the body where this tick has put it.
       this.layBeast(beast, 1, true);
@@ -524,18 +524,18 @@ export class FieldView {
     this.call(beast, "Hurt");
     if (fig.archer) beast.voiceIn = Math.max(beast.voiceIn, 1.5);
     beast.reeling = true;
-    return this.remains.spray(blow, false, fig.wounds);
+    if (!blunt) return this.remains.spray(blow, false, fig.wounds);
   }
   // It was on its way to him, and doesn't stop for dying.
-  carried(e: Entity, past: T.Vector2) {
+  carried(e: Entity, past: T.Vector2, pace = 5.5) {
     const beast = this.find(e);
-    if (beast) beast.onward = new T.Vector3(5.5 * past.x, .6, 5.5 * past.y);
+    if (beast) beast.onward = new T.Vector3(pace * past.x, .6, pace * past.y);
   }
   enemyWounded(e: Entity, by: Entity) { return this.sweeps.begin(e, by); }
   enemyKilled(e: Entity, number: number, by: Entity, struck: Blow, { ranged, strike, source }: Struck): Undo | undefined {
-    const beast = this.beasts.get(number), blow = this.sweeps.finish(e, struck), { stage, remains } = this;
-    this.stain(blow, true);
-    if (!ranged) this.view(by).stain(blow, true);
+    const beast = this.beasts.get(number), blunt = source === "pommel", blow = { ...this.sweeps.finish(e, struck), blunt }, { stage, remains } = this;
+    this.stain(blow, !blunt);
+    if (!ranged && !blunt) this.view(by).stain(blow, true);
     if (!beast) return;
     const { fig } = beast, velocity = beast.onward ?? beast.velocity;
     stage.sound.endEnemyWindup(fig.root.position);

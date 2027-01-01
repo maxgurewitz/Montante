@@ -557,7 +557,7 @@ export class DeathFX {
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
     fig.wounds?.highlight(pulse);
     this.blood = store.blood.take();
-    this.blood.begin(blow, true, pulse);
+    this.blood.begin(blow, !blow.blunt, pulse);
     const massScale = fig.massScale;
     scene.add(this.remains);
     this.boss=fig.form===undefined;
