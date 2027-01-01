@@ -234,6 +234,8 @@ export interface RunPose {
   galeEntry?: WhirlwindEntry;
   // Out of a move that was cut short. Without an age it only keeps the pose.
   ease?: { entry: WhirlwindEntry; age?: number };
+  // How far he goes down into a cut, from 0 to 1.
+  deep?: number;
   // "reach" is how far the arm with the pistol is out. The body and the sword
   // hand follow it by "lead", and leave it to that arm alone once "free".
   // The sword is let down by "lower" while the other hand waits at the belt.

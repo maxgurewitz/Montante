@@ -3,7 +3,6 @@ import type { Undo } from "../cueLog";
 import { Beacon, fairyLight, Vigil } from "../fairyLight";
 import type { Hands } from "../hands";
 import type { HeatHaze } from "../heatHaze";
-import { type Threat, soonest, threats } from "../rules/counter";
 import { killFlash } from "../killFlash";
 import type { Input } from "../rules/input";
 import { recallCyclops, showCyclops } from "../rules/cyclops";
@@ -21,7 +20,6 @@ import type { Controls } from "../input";
 import type { Checkpoint } from "../checkpoint";
 import type { Screen } from "../session";
 import type { AirWake } from "../airWake";
-import { Clash, StrikeRing } from "./clash";
 import { FieldView } from "./fieldView";
 import { FighterView, type Moment } from "./fighterView";
 import type { Guide } from "./guide";
@@ -68,8 +66,8 @@ export class Show implements Screen {
   private readonly vigil = new Vigil();
   private readonly beacon = new Beacon();
   // Only where cuts can meet a blow.
-  private clash?: Clash;
-  private strikeRing?: StrikeRing;
+  // Seconds since a blade bit into an attack.
+  private bitten = Infinity;
   private add<Part extends { mesh: Object3D }>(part: Part) { this.stage.scene.add(part.mesh); return part; }
 
   constructor(private readonly stage: Stage, private readonly guide: Guide, private readonly hud: Hud, private readonly hands: Hands,
@@ -196,7 +194,6 @@ export class Show implements Screen {
     const { dt } = moment, { stage, mourning } = this;
     for (const [view, f] of this.bodies()) view.draw(f, moment);
     this.remains.age(dt);
-    this.clash?.update(dt);
     this.field.draw(moment, !mourning && !this.handsOff);
     stage.flash = Math.max(0, stage.flash - dt * 1.8);
     stage.shake = Math.max(0, stage.shake - dt * .55);
@@ -204,13 +201,12 @@ export class Show implements Screen {
     this.lifts.draw(everyFighter(), moment);
     stage.ears.copy(this.mine.at);
   }
-  // How long before a blow the ring around its owner begins to close.
-  ringAround(shown: boolean) {
-    const f = this.me, lead = .7;
-    let first: Threat | undefined;
-    if (shown && f !== undefined && isStanding(f)) for (const threat of threats(f, lead)) if (!first || threat.landsIn < first.landsIn) first = threat;
-    if (!first && !this.strikeRing) return;
-    (this.strikeRing ??= this.add(new StrikeRing())).show(first && Position.at(first.id), first && (first.landsIn - soonest - Study.window[arena]) / lead);
+  // How fast time goes after this many more seconds. It all but stops as the steel
+  // catches, and then it runs on again.
+  tempo(elapsed: number) {
+    this.bitten += elapsed;
+    const held = .085, back = .16;
+    return .06 + .94 * MathUtils.smoothstep(this.bitten, held, held + back);
   }
   // The fairies fly by the camera's side of things, after it has moved.
   // How far the ring around the partner's place has closed on this screen.
@@ -296,10 +292,11 @@ export class Show implements Screen {
       this.view(who).steam?.burst(tier, this.stage.clock, velocity);
     },
     flourish: (who, move, side) => { this.stage.sound.flourish(move === "shoulder" || move === "salute", side, this.from(who)); },
-    parried: (_who, _by, at, way) => {
-      this.clash ??= this.add(new Clash());
-      this.clash.burst(at, way);
-      this.stage.sound.clang(at);
+    cutInto: (who, into, past) => {
+      if (into) this.field.carried(into, past);
+      if (!this.isMine(who)) return;
+      this.bitten = 0;
+      this.stage.shakeBy(.13);
     },
     cut: (who, blow, lethal, first) => {
       if (first) this.stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), lethal);

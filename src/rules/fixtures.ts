@@ -1,5 +1,5 @@
 import { bestiary, jackalFirstWave, jackalForm, apeFolk } from "../bestiary";
-import { flows, masterCuts } from "../wheelingStroke";
+import { flows } from "../wheelingStroke";
 import type { GiftId } from "./schema";
 
 // A shortcut to one part of the game, for checking it by hand. Everything
@@ -59,7 +59,7 @@ export const fixtures = [
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: apeFolk },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
-  { id: "flow", label: "Kills that flow · master cuts", wave: 3, picks: true, flows: true },
+  { id: "flow", label: "Kills that flow · cuts into attacks", wave: 3, picks: true, flows: true },
   { id: "horns", label: "Horns and teeth · new surface", wave: 3, picks: true, horns: true, stand: [15, 10] },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
@@ -78,8 +78,8 @@ export const formOf = (foe: Foe) => bestiary.findIndex(({ species }) => species 
 export const mostFoes = 9, usualFoes = 3;
 export const isBoss = (foe: Foe | undefined): foe is typeof bossKinds[number] => bossKinds.some(kind => kind === foe);
 // What can be set up by itself: every way out of a kill, several kills in a row,
-// and the cuts into an attack.
-export const drillMoves = [...flows, "chain", ...masterCuts] as const;
+// and cuts into an attack.
+export const drillMoves = [...flows, "chain", "wolf", "goat", "bull"] as const;
 export type DrillMove = typeof drillMoves[number];
 export const fixtureIds = fixtures.map(f => f.id);
 

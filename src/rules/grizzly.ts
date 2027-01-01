@@ -95,10 +95,6 @@ export const isKeening = () => grizzlyLives() && isState("wind", "strike") && Mi
 // Seconds until the current attack connects.
 export const grizzlyLandsIn = () => isState("wind") ? max(0, profileOf().wind - Mind.timer[g]) : isState("strike") ? 0 : undefined;
 
-// The same for its rake, which can be turned aside.
-export const rakeLandsIn = () => Mind.attack.of(g) !== "rake" ? undefined : isState("wind") ? profileOf().wind - Mind.timer[g] + .28 * profileOf().strike
-  : isState("strike") && !Mind.hit[g] ? max(0, .28 * profileOf().strike - Mind.timer[g]) : undefined;
-
 // Where its hands will come down, how far the shock will run from there, and how
 // much of the warning has passed. Nothing until it has settled on the spot.
 export function grizzlySlamGround() {

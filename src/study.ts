@@ -13,7 +13,7 @@ import { arena, flying, living, Study, Wave } from "./rules/schema";
 import { nextWave, pickFight } from "./rules/waves";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
-import { flows, masterCuts } from "./wheelingStroke";
+import { flows } from "./wheelingStroke";
 import type { SeasonMusic } from "./seasonMusic";
 import type { Cameraman } from "./view/cameraman";
 import type { Show } from "./view/show";
@@ -30,9 +30,9 @@ const foeNames: Record<Foe, string> = {
 };
 
 const moveNames: Record<DrillMove, string> = {
-  carryOn: "Carry on round", rollOver: "Roll over the head", rebound: "Rebound from overhead", walkThrough: "Walk through a thrust",
+  carryOn: "Carry on round", rollOver: "Over the head to the other side", rebound: "Up again from overhead", walkThrough: "Thrust after thrust",
   turnOut: "Turn about", stride: "Keep striding", windOut: "Wind out of a spin", shoulder: "Rest on the shoulder", salute: "Last of the wave",
-  chain: "Four kills in a row", thwart: "From above: a wolf's pounce", wrath: "From the side: a hyena's claws", crooked: "Low and ahead: a ram's horns",
+  chain: "Four kills in a row", wolf: "A pouncing wolf", goat: "A butting ram", bull: "A goring Minotaur",
 };
 
 // The switches and sliders that come with some of the fixtures. What the rules
@@ -62,8 +62,6 @@ export class StudyTools {
   private readonly speed = el("flow-speed") as HTMLSelectElement;
   private readonly kills = input("flow-kills");
   private readonly cuts = input("flow-cuts");
-  private readonly window = input("flow-window");
-  private readonly ring = input("flow-ring");
   private readonly newHorns = input("horns-new");
   private readonly closer = input("horns-close");
   private readonly still = input("horns-still");
@@ -140,14 +138,11 @@ export class StudyTools {
       node.append(...list.map(move => new Option(moveNames[move], move)));
       return node;
     };
-    this.move.replaceChildren(new Option("Free play", ""), moves("After a kill", ...flows, "chain"), moves("Cuts into an attack", ...masterCuts));
+    this.move.replaceChildren(new Option("Free play", ""), moves("After a kill", ...flows, "chain"), moves("Cuts into an attack", "wolf", "goat", "bull"));
     this.move.value = drillMoves.find(move => move === query.get("show")) ?? "";
     this.move.onchange = () => { this.move.blur(); fight(); };
     this.speed.onchange = () => this.speed.blur();
-    for (const box of [this.auto, this.kills, this.cuts, this.ring]) box.onchange = () => { box.blur(); this.tell(); };
-    this.window.oninput = () => { this.showWindow(); this.tell(); };
-    this.window.onpointerup = () => this.window.blur();
-    this.showWindow();
+    for (const box of [this.auto, this.kills, this.cuts]) box.onchange = () => { box.blur(); this.tell(); };
     // The fight goes on with the other sword.
     this.point.checked = query.get("point") === "1";
     this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) graftPoint(me, this.point.checked); }); };
@@ -294,7 +289,7 @@ export class StudyTools {
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || !!this.shows,
-      flow: !!this.scene.flows && this.kills.checked, counter: !!this.scene.flows && this.cuts.checked, window: this.window.valueAsNumber,
+      flow: !!this.scene.flows && this.kills.checked, into: !!this.scene.flows && this.cuts.checked,
       drill: this.shows, drillAuto: this.auto.checked,
       still: this.still.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
@@ -309,8 +304,6 @@ export class StudyTools {
   // The move that is played by itself, and how fast the whole game goes.
   private get shows() { return this.scene.flows && this.move.value ? this.move.value as DrillMove : undefined; }
   get pace() { return devFixtures && this.scene.flows ? Number(this.speed.value) : 1; }
-  get showsRing() { return devFixtures && !!this.scene.flows && this.cuts.checked && this.ring.checked; }
-  private showWindow() { (el("flow-seconds") as HTMLOutputElement).value = this.window.valueAsNumber.toFixed(2) + " s"; }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 
   // ---- What the player sees

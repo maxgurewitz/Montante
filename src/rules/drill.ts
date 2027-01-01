@@ -1,16 +1,16 @@
 import type { AttackKind } from "./schema";
 import { advanceAttacks, beginAttack, dropAttack } from "./attacks";
-import { threats } from "./counter";
+import { blowLandsIn } from "./into";
 import { putRow } from "./columns";
 import { destroy, type Entity } from "./ecs";
 import { addEnemy } from "./enemies";
 import { healthOf, isStanding, maxHealth, setYaw, steady, swingOf } from "./fighter";
 import { type DrillMove, type Foe, formOf } from "./fixtures";
 import { cutShort } from "./flow";
-import { wheelFlowing } from "../wheelingStroke";
 import { heading } from "./footing";
 import { viewOf } from "./input";
 import { perform } from "./moves";
+import { now } from "./time";
 import { wood } from "./wood";
 import { arena, Attacking, Drill, Drawing, Enemy, fighterAt, Flow, flying, Health, Knocked, Leaping, living, Melee, Position, Runner, Study, Sword,
   Velocity, Wave, Wheeling, Whirling } from "./schema";
@@ -27,27 +27,28 @@ interface Scene {
   // Each of these falls to one strike.
   falls: readonly Place[];
   others?: readonly Place[];
-  // Or this one attacks.
-  attacker?: { far: number; foe: Foe; choice: AttackKind };
+  // Or this one attacks. It hangs there until the strike, with this many seconds
+  // to go. Its horns or its jaws may touch him a little sooner.
+  attacker?: { held: number; round: number; far: number; foe: Foe; choice: AttackKind };
   // There is no one left, and nobody else comes.
   last?: true;
 }
 const scenes: Record<DrillMove, Scene> = {
-  carryOn: { falls: [[20, 2.2]], others: [[85, 4.2]] },
-  rollOver: { falls: [[20, 2.2]], others: [[-70, 4.2]] },
-  rebound: { falls: [[0, 2.3]], others: [[14, 6]] },
-  walkThrough: { falls: [[0, 5.2]], others: [[8, 9]] },
-  turnOut: { falls: [[20, 2.2]], others: [[170, 4.4]] },
-  stride: { falls: [[45, 4.3]], others: [[40, 8.2]] },
-  windOut: { falls: [[180, 2.2]], others: [[62, 4.9], [85, 5.2], [40, 5.4], [-75, 4.8]] },
+  carryOn: { falls: [[20, 2.2]], others: [[78, 4.1]] },
+  rollOver: { falls: [[20, 2.2]], others: [[-80, 4.0]] },
+  rebound: { falls: [[0, 3.9]], others: [[10, 5.5]] },
+  walkThrough: { falls: [[0, 5.2]], others: [[5, 7.6]] },
+  turnOut: { falls: [[20, 2.2]], others: [[172, 3.4]] },
+  stride: { falls: [[20, 2.2]], others: [[50, 4.9]] },
+  windOut: { falls: [[180, 2.2]], others: [[150, 4.5], [178, 4.4], [206, 4.5]] },
   shoulder: { falls: [[20, 2.2]], others: [[50, 12]] },
   salute: { falls: [[20, 2.2]], last: true },
-  chain: { falls: [[20, 2.2], [85, 3.9], [130, 3.3], [-100, 3.4]], others: [[60, 9]] },
-  thwart: { falls: [], attacker: { far: 3.6, foe: "wolf", choice: "melee" } },
-  wrath: { falls: [], attacker: { far: 2.7, foe: "hyena", choice: "melee" } },
-  crooked: { falls: [], attacker: { far: 3.2, foe: "goat", choice: "melee" } },
+  chain: { falls: [[20, 2.2], [85, 4.0], [-2, 3.9], [180, 2.2]] },
+  wolf: { falls: [], attacker: { held: 1.12, round: 0, far: 3.6, foe: "wolf", choice: "melee" } },
+  goat: { falls: [], attacker: { held: .95, round: 25, far: 3.2, foe: "goat", choice: "melee" } },
+  bull: { falls: [], attacker: { held: 1.3, round: -40, far: 3.4, foe: "bull", choice: "melee" } },
 };
-const settles = .55, rests = 1.15, heldAt = .30;
+const settles = .55, rests = 1.15;
 const degrees = Math.PI / 180;
 const victim = (foe: Foe = "hyena") => formOf(foe);
 
@@ -62,10 +63,6 @@ function put([round, far, foe]: Place, left?: number) {
   return e;
 }
 const headingFrom = (f: Entity, e: Entity) => heading(Position.x[e] - Position.x[f], Position.z[e] - Position.z[f]);
-function nearestEnemy(f: Entity) {
-  const far = (e: Entity) => Math.hypot(Position.x[e] - Position.x[f], Position.z[e] - Position.z[f]);
-  return living.enemies.list().reduce<Entity | undefined>((best, e) => best === undefined || far(e) < far(best) ? e : best, undefined);
-}
 const falling = () => scene().falls.slice(Drill.strikes[arena]);
 
 // ---- Setting it up
@@ -105,13 +102,13 @@ function layScene() {
   setYaw(f, Drill.yaw[arena]);
   Sword.side[f] = Drill.side[arena];
   if (healthOf(f) > 0) Health.left[f] = maxHealth;
-  if (Flow.has(f)) Flow.chain[f] = Flow.owed[f] = Flow.foe[f] = 0;
+  if (Flow.has(f)) Flow.chain[f] = Flow.owed[f] = Flow.spare[f] = Flow.into[f] = 0;
   Drill.stage.set(arena, "set");
   Drill.age[arena] = Drill.strikes[arena] = 0;
   const { falls, others = [], attacker } = scene();
   falls.forEach(place => put(place, 1));
-  others.forEach(place => put(place));
-  if (attacker) put([0, attacker.far, attacker.foe]);
+  others.forEach(place => put(place, 1));
+  if (attacker) put([attacker.round, attacker.far, attacker.foe]);
 }
 
 // ---- Playing it
@@ -121,16 +118,15 @@ const target = (): Entity | undefined => living.enemies.list()[0];
 export function drillStrike(f: Entity, toward: number | undefined): { heading?: number } | undefined {
   if (!drilling() || Drill.stage.of(arena) === "after") return { heading: toward };
   if (Drill.stage.of(arena) === "set") return;
-  const [next] = falling(), foe = target();
-  // After the first of several, whoever is nearest by now.
-  const closest = Drill.strikes[arena] ? nearestEnemy(f) : undefined;
-  if (next) { Drill.strikes[arena]++; Drill.age[arena] = 0; return { heading: closest ? headingFrom(f, closest) : bearing(next[0]) }; }
+  const foe = target();
+  // They fall in the order in which they were put there.
+  if (falling().length && foe) { Drill.strikes[arena]++; Drill.pass[arena] = Sword.strike[f]; Drill.age[arena] = 0; return { heading: headingFrom(f, foe) }; }
   return { heading: Drill.stage.of(arena) === "ready" && foe ? headingFrom(f, foe) : toward };
 }
 // He stays where he was put until then.
 export const drillHolds = () => drilling() && (Drill.stage.of(arena) === "set" || Drill.stage.of(arena) === "ready");
 // The attack hangs where a strike will meet it.
-const hangs = () => { for (const { landsIn } of threats(fighterAt(0))) if (landsIn <= heldAt) return true; return false; };
+const hangs = () => { const foe = target(); return !!foe && (blowLandsIn(foe) ?? 0) <= scene().attacker!.held; };
 
 export function stepDrill(dt: number) {
   chooseDrill();
@@ -161,9 +157,9 @@ export function stepDrill(dt: number) {
       if (!begun()) { if (!auto) return; } else { Drill.stage.set(arena, "on"); Drill.age[arena] = 0; }
       break;
     case "on": {
-      // Several in a row: the next as soon as the last one has run on a little.
+      // Several in a row: the next as soon as the last one has fallen.
       const more = falling().length > 0;
-      if (auto && more && (begun() ? Wheeling.has(f) && wheelFlowing(Wheeling, f) && Wheeling.phase[f] > .55 : age > .5)) break;
+      if (auto && more && (begun() ? Drill.pass[arena] !== Sword.strike[f] || Drill.strikes[arena] === 1 ? Wheeling.phase[f] > .66 && Flow.felledAt[f] > now - .3 : false : age > .5)) break;
       if (begun() || age < .5 || !auto && more && age < 4) return;
       Drill.stage.set(arena, "after");
       Drill.age[arena] = 0;

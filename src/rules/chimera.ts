@@ -75,10 +75,6 @@ const committed = () => ChimeraEntrance.has(chimera) || Bounding.has(chimera) ||
 // Seconds until the current attack connects.
 export const chimeraLandsIn = () => isState("wind") ? Math.max(0, profileOf().wind - Mind.timer[chimera]) : isState("rush") ? 0 : undefined;
 
-// And until the paw of a plain swipe gets there. Only those can be turned aside.
-export const pawLandsIn = () => attacksWith(Lion, "swipe") || attacksWith(Lion, "sweep")
-  ? isState("wind") ? profileOf().wind - Mind.timer[chimera] + .42 * profileOf().rush : isState("rush") && !Mind.hit[chimera] ? Math.max(0, .42 * profileOf().rush - Mind.timer[chimera]) : undefined : undefined;
-
 const parts = () => chimeraRig().parts;
 const leadingPaw = () => parts().legs.find(leg => !leg.rear && leg.side === Mind.lead[chimera])!.paw;
 const worldOf = (joint: { getWorldPosition(out: Vector3): Vector3 }) => joint.getWorldPosition(v());

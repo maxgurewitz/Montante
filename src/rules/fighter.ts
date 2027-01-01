@@ -5,7 +5,7 @@ import { human, skeletonOf } from "../rig";
 import type { Blow } from "../sever";
 import { claimRows, Joints } from "../skeleton";
 import { fitSwordPoint, HeroRig, takeStance } from "../swordsmanPose";
-import { type FlowMove, wheelFlowing } from "../wheelingStroke";
+import { type FlowMove, wheelResting } from "../wheelingStroke";
 import { readRow } from "./columns";
 import { type Entity, nth } from "./ecs";
 import { arena, Away, Belongings, DizzyWalk, Downed, Facing, Fallen, Footwork, Gait, type GiftId, Gloves, Gone, Health,
@@ -26,9 +26,10 @@ export interface FighterCues {
   featherBeat(who: Entity): void;
   windup(who: Entity): void;
   swing(who: Entity, slam: boolean, carry: number, side: number): void;
-  // The same for a move that cuts nobody, and the blade met a blow here.
+  // The same for a move that cuts nobody.
   flourish(who: Entity, move: FlowMove, side: number): void;
-  parried(who: Entity, by: Entity, at: Vector3, way: Vector2): void;
+  // He cut into an attack of `into`, or of a boss. It goes on past him this way.
+  cutInto(who: Entity, into: Entity, past: Vector2): void;
   // The blade crossed this much air in `dt`: its heel and tip before and after.
   blade(who: Entity, heel: Vector3, tip: Vector3, nextHeel: Vector3, nextTip: Vector3, spin: number, dt: number): void;
   slam(who: Entity, at: Vector3, tip: Vector3, radius: number, reach: number): void;
@@ -77,7 +78,7 @@ export function setSwing(f: Entity, phase: number) {
 }
 export const isUnwinding = (f: Entity) => Swinging.has(f) && Swinging.unwinding[f] === 1;
 export function postureOf(f: Entity): SwordPosture {
-  const swing = Wheeling.has(f) && wheelFlowing(Wheeling, f) ? -1 : swingOf(f);
+  const swing = Wheeling.has(f) && wheelResting(Wheeling, f) ? -1 : swingOf(f);
   return Whirling.has(f) ? "cut" : swing < 0 ? "idle" : isUnwinding(f) || swing >= cutEnd ? "recovery" : swing < cutStart ? "windup" : "cut";
 }
 
@@ -113,7 +114,7 @@ export function recallStance(f: Entity) {
 
 // What a pose needs to know, from the columns. Whatever only this tick can say
 // comes along in `doing`.
-export type Doing = Pick<RunPose, "impact" | "pistol" | "bombCast" | "ease">;
+export type Doing = Pick<RunPose, "impact" | "pistol" | "bombCast" | "ease" | "deep">;
 export function gaitOf(f: Entity, doing: Doing): RunPose {
   return { ...readRow(Gait, f) as Omit<RunPose, "e">, e: f,
     slash: Footwork.active[f] ? Footwork.steps : undefined, bladeTurn: Gait.limited[f] ? Sword.turn : undefined,
