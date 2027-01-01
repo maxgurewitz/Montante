@@ -1,7 +1,7 @@
 import { type BufferGeometry, InstancedBufferAttribute, LOD, Matrix4, Mesh, Quaternion, type ShaderMaterial, Vector3 } from "three";
 import { splatGeometry, splatMesh, type Splat } from "./splats";
 
-// The skin of an animal drawn anew, as splats in place of triangles. It is only
+// The skin of one of the beastfolk, as splats in place of triangles. It is only
 // on show beside the closed skin, in the fixture of the enemies' personalities.
 //
 //   corners of the closed skin ──► pool() ──► near     one splat for about 4 corners

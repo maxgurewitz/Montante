@@ -173,7 +173,7 @@ export function poseCrocTrunk(rig: BeastRig, m: CrocMoment) {
   const over = beat - 1.9, sink = cos(2 * over) * gait;
   const place = [
     -.060 * cos(over) * gait + (heavy ? 0 : side * (.10 * wind - .08 * strike)) + side * (.09 * sweep - .06 * load) + (kind === "slam" ? .08 : .075) * swaying,
-    bestiary[rig.look].hip - .02 - .03 * gait - .026 * sink + .006 * breath + (heavy ? .06 : coils ? -.36 : -.17) * wind + (heavy ? .02 : -.028) * swaying * swaying - (heavy ? .07 : 0) * jolt - (heavy ? .14 : .05) * strike - .13 * load - .10 * sweep,
+    bestiary[rig.form].hip - .02 - .03 * gait - .026 * sink + .006 * breath + (heavy ? .06 : coils ? -.36 : -.17) * wind + (heavy ? .02 : -.028) * swaying * swaying - (heavy ? .07 : 0) * jolt - (heavy ? .14 : .05) * strike - .13 * load - .10 * sweep,
     .10 + (heavy ? .12 : coils ? .24 : .18) * wind - (coils ? .26 : .18) * strike - .05 * load + .04 * sweep,
   ];
   hip.position.fromArray(place.map((to, i) => swingTo(m, first + 3 * parts + i, to, rate, .72, dt)));

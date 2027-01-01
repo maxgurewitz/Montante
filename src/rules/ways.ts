@@ -1,5 +1,5 @@
 import { MathUtils, Vector2, Vector3 } from "three";
-import { bestiary, crocForm, heirOf, monkeyForm, ramForm } from "../bestiary";
+import { apeFolk, bestiary, bullForm, crocForm, ramFolk } from "../bestiary";
 import { fighterContact } from "../shotMotion";
 import type { Entity } from "./ecs";
 import { fx } from "./effects";
@@ -31,10 +31,9 @@ import { wood } from "./wood";
 //   collide       whom a charge has run into
 
 const { clamp, damp, smoothstep } = MathUtils, { cos, hypot, max, min, PI, sin } = Math;
-const ape = heirOf(monkeyForm), ram = heirOf(ramForm), bull = 0;
-export const isApe = (e: Entity) => Enemy.form[e] === ape;
-export const isRam = (e: Entity) => Enemy.form[e] === ram;
-export const isBull = (e: Entity) => Enemy.form[e] === bull;
+export const isApe = (e: Entity) => Enemy.form[e] === apeFolk;
+export const isRam = (e: Entity) => Enemy.form[e] === ramFolk;
+export const isBull = (e: Entity) => Enemy.form[e] === bullForm;
 export const isCroc = (e: Entity) => Enemy.form[e] === crocForm;
 const sizeOf = (e: Entity) => bestiary[Enemy.form[e]].size;
 const idle = (e: Entity) => !Acting.has(e) && !Attacking.has(e) && !Reeling.has(e);

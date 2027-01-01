@@ -1,5 +1,4 @@
 import { MathUtils, type Matrix4, Quaternion, Vector2, Vector3 } from "three";
-import { oddity } from "./bestiary";
 import type { SwingRedirect } from "./swingRedirect";
 import type { WheelingStroke } from "./wheelingStroke";
 import type { SlashSteps } from "./slashSteps";
@@ -208,7 +207,7 @@ export function armArc(move: RunPose["special"]) {
 }
 // Animals of a kind breathe and step out of time with each other.
 export const rhythmOf = (variant: number) => {
-  const seed = (oddity(Math.floor(variant)) * 7919 + 975) >>> 0;
+  const seed = (Math.floor(variant) * 7919 + 975) >>> 0;
   return ((Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296 * 2 * Math.PI;
 };
 export interface RunPose {

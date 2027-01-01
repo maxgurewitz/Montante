@@ -36,7 +36,7 @@ export function openedOrgan(
   } else {
     toPlate = (mesh.material as T.ShaderMaterial).uniforms.partToPlate.value;
     center = brain
-      ? new T.Vector3(.5, form === 1 ? .43 : .39, form === 1 ? .72 : .58)
+      ? new T.Vector3(.5, .39, .58)
       : new T.Vector3(.5,.68,.46);
     radii = brain ? new T.Vector3(.17,.17,.16) : new T.Vector3(.24,.26,.23);
   }

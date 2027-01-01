@@ -92,7 +92,7 @@ export function studyLayout(row:0|2|3): SculptLayout {
   const study = studies[row === 0 ? "lion" : row === 2 ? "serpent" : "torso"], [w,h,d] = study.size;
   const local = new T.Matrix4().makeScale(-w,-h,d);
   local.setPosition(w/2,h/2,-d/2);
-  return { study, row, local, boss: true, form: 5, part: row === 3 ? "spine" : "head", start: 0, end: 1 };
+  return { study, row, local, boss: true, form: -1, part: row === 3 ? "spine" : "head", start: 0, end: 1 };
 }
 function studyGeometry(row:0|2|3) {
   const layout = studyLayout(row), [w,h,d] = layout.study.size;

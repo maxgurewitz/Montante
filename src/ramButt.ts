@@ -1,6 +1,6 @@
 import { MathUtils, Vector3 } from "three";
 import type { BeastMoment, BeastRig } from "./beastPose";
-import { bestiary, buttDrive, isFolk } from "./bestiary";
+import { bestiary, buttDrive } from "./bestiary";
 import { flingArms, settleBody } from "./bodyWeight";
 import { solveLimb } from "./limbs";
 import { groundY } from "./world";
@@ -91,17 +91,17 @@ export function poseButt(rig: BeastRig, m: BeastMoment, cycle: number, side: num
   const load = smoothstep(cycle, .1, .3) * (1 - smoothstep(cycle, .36, .5));
   const shake = smoothstep(cycle, .70, .76) * (1 - smoothstep(cycle, .86, .97)) * Math.sin((cycle - .70) * 62);
   const lean = butt.missed ? .30 * smoothstep(cycle, .70, .76) * (1 - smoothstep(cycle, .84, .94)) : 0;
-  // The one with a person's body winds its ribs up against its hips, over one
+  // It winds its ribs up against its hips, over one
   // haunch, and lets go from the hoof upwards. The blow comes back down its spine.
-  const own = isFolk(rig.look), wound = own ? load : 0, freed = own ? smoothstep(cycle, .53, .61) * (1 - smoothstep(cycle, .70, .84)) : 0, follow = own ? smoothstep(cycle, .57, .64) * (1 - smoothstep(cycle, .74, .90)) : 0;
-  const jar = own ? smoothstep(cycle, .625, .64) * (1 - smoothstep(cycle, .64, .72)) * (butt.missed ? .3 : 1) : 0;
+  const freed = smoothstep(cycle, .53, .61) * (1 - smoothstep(cycle, .70, .84)), follow = smoothstep(cycle, .57, .64) * (1 - smoothstep(cycle, .74, .90));
+  const jar = smoothstep(cycle, .625, .64) * (1 - smoothstep(cycle, .64, .72)) * (butt.missed ? .3 : 1);
   const mix = (from: number, to: number) => lerp(from, to, weight), stood = hip.position.y;
-  hip.position.set(mix(hip.position.x, side * (.05 * load + .07 * wound - .08 * freed)), mix(hip.position.y, bestiary[rig.look].hip - at("drop") - .3 * lean - .05 * jar),
+  hip.position.set(mix(hip.position.x, side * (.05 * load + .07 * load - .08 * freed)), mix(hip.position.y, bestiary[rig.form].hip - at("drop") - .3 * lean - .05 * jar),
     mix(hip.position.z, at("back") + .10 * jar));
-  hip.rotation.set(0, mix(hip.rotation.y, side * (-.16 * load - .20 * wound + .30 * freed)), mix(hip.rotation.z, side * (.12 * wound - .12 * freed)));
-  spine.rotation.set(mix(spine.rotation.x, at("spine") - lean + .20 * jar), mix(spine.rotation.y, side * (-.12 * load + .42 * wound - .52 * follow) - .14 * shake * Number(own)), mix(spine.rotation.z, .05 * shake + side * (.20 * wound - .24 * follow)));
-  head.rotation.set(mix(head.rotation.x, at("head") + .5 * lean), mix(head.rotation.y, side * (.26 * load - .24 * wound + .20 * follow) + .26 * shake), mix(head.rotation.z, .16 * shake + side * (.18 * follow - .14 * wound)));
-  if (own) settleBody(rig, m, 24 + 26 * Math.max(freed, jar), 1 - weight);
+  hip.rotation.set(0, mix(hip.rotation.y, side * (-.16 * load - .20 * load + .30 * freed)), mix(hip.rotation.z, side * (.12 * load - .12 * freed)));
+  spine.rotation.set(mix(spine.rotation.x, at("spine") - lean + .20 * jar), mix(spine.rotation.y, side * (-.12 * load + .42 * load - .52 * follow) - .14 * shake), mix(spine.rotation.z, .05 * shake + side * (.20 * load - .24 * follow)));
+  head.rotation.set(mix(head.rotation.x, at("head") + .5 * lean), mix(head.rotation.y, side * (.26 * load - .24 * load + .20 * follow) + .26 * shake), mix(head.rotation.z, .16 * shake + side * (.18 * follow - .14 * load)));
+  settleBody(rig, m, 24 + 26 * Math.max(freed, jar), 1 - weight);
   // It may have come to a halt with its legs far apart, and gets up from there.
   if (m.mood) hip.position.y = min(hip.position.y, lerp(stood, hip.position.y, weight));
   rig.jaw.rotation.x = mix(rig.jaw.rotation.x, -.06 - .22 * smoothstep(cycle, .66, .74));
@@ -111,7 +111,7 @@ export function poseButt(rig: BeastRig, m: BeastMoment, cycle: number, side: num
     const sign = i ? 1 : -1, arm = rig.arms[i].rotation, fore = rig.forearms[i].rotation, swing = (i === rear ? 1 : -1) * pump;
     arm.set(mix(arm.x, at("arm") + swing), mix(arm.y, 0), mix(arm.z, sign * at("splay")));
     fore.set(mix(fore.x, at("elbow")), 0, mix(fore.z, -sign * .12));
-    if (own && i) flingArms(rig, m, .7);
+    if (i) flingArms(rig, m, .7);
     const inverse = hip.quaternion.clone().invert(), foot = rig.feet[i], thigh = rig.thighs[i], shin = rig.shins[i];
     solveLimb(thigh, shin, foot.position, aims[i].sub(hip.position).applyQuaternion(inverse), new Vector3(sign * .2, 0, -1));
     foot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert().multiply(inverse);

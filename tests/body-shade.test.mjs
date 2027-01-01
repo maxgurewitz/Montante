@@ -4,12 +4,11 @@ import { Vector3 } from "three";
 import { createServer } from "vite";
 import { bakeFigure } from "../tools/shade_bake.mjs";
 
-let server, shade, Figure, RidingOutfit;
+let server, shade, Figure;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   shade = await server.ssrLoadModule("/src/bodyShade.ts");
   ({ Figure } = await server.ssrLoadModule("/src/figures.ts"));
-  ({ RidingOutfit } = await server.ssrLoadModule("/src/ridingOutfit.ts"));
 });
 after(() => server?.close());
 
@@ -23,7 +22,6 @@ test("a direction comes back from two small numbers as it was", () => {
 
 test("every shaded part of a dressed fighter and of a Minotaur has a name of its own", () => {
   const hero = new Figure(false, 0);
-  hero.outfit = new RidingOutfit(hero);
   for (const fig of [hero, new Figure(true, 0)]) {
     const parts = [...shade.shadedParts(fig)], keys = parts.map(({ key }) => key);
     assert.ok(parts.length > 12);
@@ -50,6 +48,9 @@ test("his nose and brow shade his face, his own skin does not, and the file keep
   const nose = openAround(0, .105, -.136), corner = openAround(.018, .137, -.11);
   assert.ok(nose > .9, `nose ${nose}`);
   assert.ok(corner < nose - .1, `corner of the eye ${corner}`);
+  // His locks don't black out his forehead, or his mouth would look lit from below.
+  const brow = openAround(0, .165, -.125), cheek = openAround(.035, .095, -.10);
+  assert.ok(brow > .75 && brow > cheek - .15, `forehead ${brow}, cheek ${cheek}`);
   // It faces outwards there.
   const n = new Vector3();
   for (let i = 0; i < center.count; i++) if (center.getZ(i) < -.13) assert.ok(shade.readFacing(facing[2 * i], facing[2 * i + 1], n).z < .2);

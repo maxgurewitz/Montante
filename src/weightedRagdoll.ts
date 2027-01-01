@@ -1,5 +1,6 @@
 import { MathUtils, Matrix4, Vector3, type Object3D } from "three";
 import { ragdollStep as h, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
+import type { RagdollJoints } from "./ragdollJoints";
 import type { Blow } from "./sever";
 
 type Body = {points:Particle[]; center:Vector3; mass:number};
@@ -51,7 +52,7 @@ export class WeightedRagdoll {
   private lastSound=-1;
   private speedY=new Float32Array();
 
-  constructor(private size:keyof typeof releaseTime, private motion?:FallMotion) {}
+  constructor(private size:keyof typeof releaseTime, private motion?:FallMotion, private sockets?:RagdollJoints) {}
 
   track(point:Particle, node:Object3D, kind:string, incoming:Vector3){
     const carry=this.motion?.history.velocity(node,point.p,incoming) ?? incoming;
@@ -104,7 +105,9 @@ export class WeightedRagdoll {
         // The ordinary rig has narrow joint-sized contacts. Let the chest,
         // pelvis and skull meet the ground before their centers sink into it.
         // The Chimera already supplies its own anatomical radii.
-        const girth=this.size==="boss" ? 1 : kind==="spine" ? 2.05 : kind==="hip" || kind==="head" ? 1.65 : 1;
+        const girth=this.size==="boss" ? 1 : kind==="spine" ? 2.05 : kind==="hip" || kind==="head" ? 1.65
+          // A head lies on its skull, and doesn't lever its jaw open.
+          : kind==="jaw" && this.sockets ? .3 : 1;
         pt.previous.copy(pt.p).addScaledVector(v,-h);
         pt.radius*=girth;
       }
@@ -124,7 +127,16 @@ export class WeightedRagdoll {
       const {p,previous}=points[i];
       this.speedY[i]=(previous.y-p.y)/h;
     }
-    stepRagdoll(points,resisting ? this.supported : links,floor,7);
+    const {sockets}=this;
+    if(sockets){
+      // Once it is down, a body of flesh comes to rest. Nothing may go on
+      // sliding because two joints pull against the ground.
+      const calm=MathUtils.smoothstep(this.elapsed,.7,2.4)*.14;
+      if(calm)for(const {p,previous} of points)previous.lerp(p,calm);
+      sockets.slow();
+      sockets.remember();
+    }
+    stepRagdoll(points,resisting ? this.supported : links,floor,7,undefined,sockets && (()=>sockets.solve()));
     this.elapsed+=h;
     // A body may land in stages. Coalesce nearby contacts and use the most
     // energetic impact, not a separate shake and sound for every joint.

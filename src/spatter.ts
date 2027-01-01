@@ -31,6 +31,7 @@ export class FighterBlood {
   private clothPoints = new Float32Array(0);
   private readonly clothBounds = new T.Box3();
   private parts: Receiver[] = [];
+  private airborne: { blow: Blow; lethal: boolean; pigment: BloodPigment; fresh: boolean }[] = [];
   constructor(private figure: Figure) { this.dress(); }
   // Look again at what they wear.
   dress() {
@@ -41,8 +42,8 @@ export class FighterBlood {
       const cloth = mesh.parent!.name === "cape" ? figure.cloth : undefined;
       if (cloth) this.clothPoints = new Float32Array(mesh.geometry.getAttribute("center").count * 3);
       else prepareSkinCells(mesh.geometry);
-      // A weighted tasset can swing relative to its thigh, and the fauld
-      // relative to the spine. Bound that displacement for the ray lookup.
+      // The throat stays in the collar while the head turns. Bound that
+      // displacement for the ray lookup.
       const weights=mesh.geometry.getAttribute("parentBind");
       const hinge=weights ? {weights,undo:new T.Quaternion(),radius:0} : undefined;
       if(hinge){
@@ -79,6 +80,25 @@ export class FighterBlood {
     patch.next = (patch.next + 1) % patch.marks.length;
   }
   hit(blow: Blow, lethal: boolean, pigment:BloodPigment="red") {
+    this.smear(blow,lethal,pigment);
+    this.spray(blow,lethal,pigment);
+  }
+  // The same, but the blood in the air takes a frame to land. The frame of a
+  // kill has enough to do already.
+  hitSoon(blow: Blow, lethal: boolean, pigment:BloodPigment="red") {
+    this.smear(blow,lethal,pigment);
+    this.airborne.push({blow:{...blow,point:blow.point.clone(),travel:blow.travel.clone()},lethal,pigment,fresh:true});
+  }
+  // Once a frame. One blow lands at a time, and never in the frame it was struck.
+  land() {
+    const [next]=this.airborne;
+    if (next && !next.fresh) {
+      this.airborne.shift();
+      this.spray(next.blow,next.lethal,next.pigment);
+    }
+    for (const drops of this.airborne) drops.fresh=false;
+  }
+  private smear(blow: Blow, lethal: boolean, pigment:BloodPigment) {
     const g = this.figure;
     g.root.updateWorldMatrix(true, true);
     const weapon = g.bladeHeel.parent!;
@@ -98,7 +118,10 @@ export class FighterBlood {
       sign*(0.06 + rand() * 0.04),
       true,
     );
-
+  }
+  private spray(blow: Blow, lethal: boolean, pigment:BloodPigment) {
+    const g = this.figure, rand = Math.random, sign=pigment==="teal" ? -1 : 1;
+    g.root.updateWorldMatrix(true, true);
     const target = g.root
       .getObjectByName("spine")!
       .localToWorld(new T.Vector3(0, 0.23, 0));
@@ -216,6 +239,7 @@ export class FighterBlood {
     this.bladeBloodOpacity.value = 1 - amount;
   }
   reset() {
+    this.airborne.length = 0;
     for (const [mesh, patch] of this.patches) {
       mesh.traverse((n) => {
         if (n instanceof T.Mesh) n.material = patch.original;

@@ -1119,7 +1119,7 @@ test("every creature and head cycles through its vocal takes, including across r
   const {readFile}=await import("node:fs/promises");
   const clips=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
   const decks=new VoiceDeck(),offsets=new Set();
-  for(const voice of [...bestiary.map(s=>s.species).filter(s=>!s.startsWith("folk-")),"lionHead","ramHead","serpentHead"]){
+  for(const voice of [...bestiary.map(s=>s.species),"lionHead","ramHead","serpentHead"]){
     const families=voice==="turkey-vulture" ? ["Stalk","Attack","Hurt","Death"] :
       voice==="jackal" ? ["Stalk","Strain","Attack","Stomp","Hurt","Death"] :
       voice==="bull" ? ["Stalk","Warning","Attack","Charge","Hurt","Death"] :
@@ -1136,7 +1136,7 @@ test("every creature and head cycles through its vocal takes, including across r
       }
     }
   }
-  assert.equal(offsets.size,bestiary.filter(s=>!s.species.startsWith("folk-")).length*10+20+3*15+10+20);
+  assert.equal(offsets.size,bestiary.length*10+20+3*15+10+20);
 });
 
 test("ground contact weights follow the same patch when the terrain window moves",()=>{
@@ -1204,8 +1204,7 @@ test("a faster slide and a longer scrape each throw more dirt higher",t=>{
 
 test("common enemy durability follows size",()=>{
   assert.deepEqual(Object.fromEntries(bestiary.map(s=>[s.species,hitsBySize[s.sizeClass]])),
-    {bull:3,crocodile:2,goat:2,wolf:1,hyena:1,monkey:1,jackal:3,"turkey-vulture":2,
-      "folk-crocodile":3,"folk-goat":2,"folk-wolf":1,"folk-hyena":1,"folk-monkey":1});
+    {bull:3,crocodile:3,goat:2,wolf:1,hyena:1,monkey:1,jackal:3,"turkey-vulture":2});
 });
 
 test("four returning blood jets restore three vitality in total as they reach the moving fighter", async () => {

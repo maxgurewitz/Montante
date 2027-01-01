@@ -3,12 +3,13 @@ import { after, before, mock, test } from "node:test";
 import { Group, Plane, Scene, Texture, TextureLoader, Triangle, Vector3 } from "three";
 import { createServer } from "vite";
 
-let server, Figure, DeathFX, PoseHistory;
+let server, Figure, DeathFX, PoseHistory, isFolk;
 before(async()=>{
   mock.method(TextureLoader.prototype,"load",()=>new Texture());
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({Figure,DeathFX}=await server.ssrLoadModule("/src/figures.ts"));
   ({PoseHistory}=await server.ssrLoadModule("/src/weightedRagdoll.ts"));
+  ({isFolk}=await server.ssrLoadModule("/src/bestiary.ts"));
 });
 after(async()=>{mock.restoreAll();await server?.close();});
 
@@ -28,11 +29,11 @@ test("a point leaving a rotating, airborne limb inherits its own velocity",()=>{
   assert.ok(v.y>2.9 && v.z<0);
 });
 
-function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut=false}={}){
+function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut=false,height=.5}={}){
   const rig=new Figure(true,form),scene=new Scene(),events=[];
   scene.add(rig.root);
   rig.animate(0,0,-1,1,0);
-  const point=rig.spine.node.localToWorld(new Vector3(0,.5,0));
+  const point=rig.spine.node.localToWorld(new Vector3(0,height,0));
   const plane=new Plane(new Vector3(0,1,0),-point.y);
   const a=new Triangle(...[[-2,-2],[2,-2],[2,2]].map(([x,z])=>point.clone().add(new Vector3(x,0,z))));
   const b=new Triangle(a.a,a.c,point.clone().add(new Vector3(-2,0,2)));
@@ -182,5 +183,47 @@ test("sharing pose history across enemies keeps their launch velocities independ
   for(const {root} of actors){
     const v=history.velocity(root,root.position,new Vector3());
     assert.ok(v.distanceTo(root.position.clone().multiplyScalar(60))<1e-8);
+  }
+});
+
+test("a dead body hangs together at its joints, and none of them folds or wrings",()=>{
+  for(const form of [0,1,2,3,4,5])for(const travel of [new Vector3(1,0,0),new Vector3(-.3,-.4,1).normalize()]){
+    const {body,advance,scene}=strike(form,{travel});
+    try{
+      const pairs=body.joints.pairs, folk=isFolk(form);
+      assert.ok(pairs.length>10);
+      const neck=body.fragments.find(f=>f.node.name==="head"), carrier=pairs.find(p=>p.child===neck).parent;
+      const skin=body.hinges.find(h=>h.child===neck), before=skin?.turn.clone();
+      if(folk)assert.ok(skin,"the skin of the neck follows the head");
+      advance(230);
+      for(const {parent,child,inParent,inChild,limit} of pairs){
+        const a=inParent.clone().applyQuaternion(parent.turn).add(parent.start.p), b=inChild.clone().applyQuaternion(child.turn).add(child.start.p);
+        assert.ok(a.distanceTo(b)<.06,`${form} ${child.node.name} is ${a.distanceTo(b).toFixed(2)} m out of its socket`);
+        const swung=child.axis.clone().applyQuaternion(parent.turn).angleTo(child.axis.clone().applyQuaternion(child.turn));
+        // The short jaw of a monkey may hang more open: by .23 to .34, as it happened to stand.
+        assert.ok(swung<limit+(child.node.name==="jaw" ? .35 : .2),`${form} ${child.node.name} folds by ${swung}`);
+      }
+      // The skin bends as far as the joint does, and no farther.
+      const turned=carrier.turn.clone().invert().multiply(neck.turn).angleTo(body.fragments[0].turn.clone().identity());
+      if(skin)assert.ok(Math.abs(skin.turn.angleTo(before)-turned)<.01 && turned<1.2);
+      // It lies down, and lies still.
+      const now=body.points.map(({p})=>p.clone());
+      assert.ok(Math.max(...body.points.map(({p,radius})=>p.y-radius))<1);
+      advance(6);
+      assert.ok(Math.max(...body.points.map(({p},i)=>p.distanceTo(now[i])))<.12);
+    }finally{body.dispose();}
+    assert.equal(scene.children.length,0);
+  }
+});
+
+test("a part that a cut lays open is closed with flesh, and no thin slice is left standing",()=>{
+  for(const form of [0,1,2,3]){
+    const {body}=strike(form,{cut:true,height:.1});
+    try{
+      const cuts=body.fragments.filter(f=>f.side).length/2;
+      assert.ok(body.caps.length>cuts,"more faces than cuts");
+      for(const {cap} of body.caps)assert.ok(cap.getAttribute("position").array.every(Number.isFinite));
+      for(const f of body.fragments)if(!f.node.visible)assert.ok(f.side && f.share<.3);
+    }finally{body.dispose();}
   }
 });

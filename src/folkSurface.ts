@@ -2,30 +2,30 @@ import { Vector3 } from "three";
 import { hideUniforms } from "./cyclopsSurface";
 import { enemyAtlas } from "./enemyAtlases";
 
-// The skin of the animals drawn anew. As on the Minotaur and the jackal, what
+// The skin of the beastfolk. As on the Minotaur and the jackal, what
 // one sees up close is painted: a study of the animal from the front, the side
 // and behind, laid on the body by folkStudy.ts, and the photographed skin of an
 // old man, which has the pores, veins and creases of whatever is bare. The clay
 // underneath only says which way it faces and how dark it is there.
 type V = [number, number, number];
 const plates: Record<string, Parameters<typeof enemyAtlas>[0]> = {
-  "folk-hyena": "./creatures/hyena.webp", "folk-wolf": "./creatures/wolf.webp", "folk-goat": "./creatures/goat.webp",
-  "folk-monkey": "./creatures/monkey.webp", "folk-crocodile": "./creatures/crocodile.webp",
+  hyena: "./creatures/hyena.webp", wolf: "./creatures/wolf.webp", goat: "./creatures/goat.webp",
+  monkey: "./creatures/monkey.webp", crocodile: "./creatures/crocodile.webp",
 };
 // The average of each painting, row by row. What is painted lighter or darker
 // than that shows on the skin, which keeps its own colour.
 const means: Record<string, V[]> = {
-  "folk-hyena": [[.146, .089, .056], [.162, .101, .064], [.159, .097, .063], [.157, .096, .061]],
-  "folk-wolf": [[.095, .085, .079], [.105, .091, .083], [.124, .107, .101], [.105, .090, .083]],
-  "folk-goat": [[.104, .082, .068], [.151, .098, .077], [.192, .107, .084], [.151, .100, .075]],
-  "folk-monkey": [[.201, .121, .083], [.215, .146, .102], [.206, .144, .105], [.216, .147, .103]],
-  "folk-crocodile": [[.098, .087, .069], [.097, .086, .065], [.077, .069, .055], [.073, .065, .052]],
+  hyena: [[.146, .089, .056], [.162, .101, .064], [.159, .097, .063], [.157, .096, .061]],
+  wolf: [[.095, .085, .079], [.105, .091, .083], [.124, .107, .101], [.105, .090, .083]],
+  goat: [[.104, .082, .068], [.151, .098, .077], [.192, .107, .084], [.151, .100, .075]],
+  monkey: [[.201, .121, .083], [.215, .146, .102], [.206, .144, .105], [.216, .147, .103]],
+  crocodile: [[.098, .087, .069], [.097, .086, .065], [.077, .069, .055], [.073, .065, .052]],
 };
 export const folkUniforms = (species: string, row: number) => ({
   // A cherub has hardly a crease in his skin.
-  folkAge: { value: species === "folk-monkey" ? .22 : 1 },
+  folkAge: { value: species === "monkey" ? .22 : 1 },
   // The crocodile has just come out of the water.
-  folkWet: { value: species === "folk-crocodile" ? 1 : 0 },
+  folkWet: { value: species === "crocodile" ? 1 : 0 },
   folkMean: { value: new Vector3(...means[species][row]) },
   humanPlate: enemyAtlas("./creatures/centipede.webp"), folkPlate: enemyAtlas(plates[species]), folkRow: { value: row }, hideRelief: hideUniforms().hideRelief,
 });

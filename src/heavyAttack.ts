@@ -30,7 +30,6 @@ export const bossStagger: StaggerImpact = { knockback: 2.4, recovery: 1.25 };
 
 export const heavyAttacks = {
   horn:   { windupExtra: .72, knockback: 2.65, recovery: 1.32 },
-  jaws:   { windupExtra: .54, knockback: 2.15, recovery: 1.16 },
   slam:   { windupExtra: .80, knockback: 3.00, recovery: 1.45, launch: { speed: 5.6, lift: 4.6, spin: 2.9 } },
   coil:   { windupExtra: .74, knockback: 2.90, recovery: 1.40, launch: { speed: 6.9, lift: 3.9, spin: 3.2 } },
   acid:   { windupExtra: .70, knockback: 2.40, recovery: 1.25, launch: { speed: 5.3, lift: 4.2, spin: 3.0 } },

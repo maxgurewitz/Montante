@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { bestiary, heirOf, jackalMelee, strikeBeat } from "../../src/bestiary";
+import { bestiary, jackalMelee, strikeBeat } from "../../src/bestiary";
 import { type HandRow, keysFor } from "../../src/encyclopedia/track";
 import type { Scheme } from "../../src/encyclopedia/entries";
 import { feedRage } from "../../src/motion";
@@ -167,7 +167,7 @@ export class Performance {
         if (species === "centipede") { raiseCentipede(at, 0); continue; }
         if (species === "cyclops") { raiseCyclops(at, 0); continue; }
         if (species === "grizzly") { raiseGrizzly(at, Math.PI); continue; }
-        const form = heirOf(bestiary.findIndex(b => b.species === species));
+        const form = bestiary.findIndex(b => b.species === species);
         if (form < 0 || !addEnemy(form, x + right, z - ahead)) throw Error("Nobody came for " + species);
       }
     });

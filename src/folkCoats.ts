@@ -1,10 +1,10 @@
 import type { Vector3 } from "three";
-import { apeFolk, folkBuild, headSize, hyenaFolk, ramFolk, ringOf, spotted, wolfFolk } from "./beastfolk";
+import { folkBuild, headSize, ringOf, spotted } from "./beastfolk";
 import type { Coat, Growth } from "./beastHair";
-import { crocForm } from "./bestiary";
+import { apeFolk, crocForm, hyenaFolk, ramFolk, wolfFolk } from "./bestiary";
 import { step as smooth } from "./carve";
 
-// The hair of the animals that were drawn anew. Most of their skin is bare, and
+// The hair of the beastfolk. Most of their skin is bare, and
 // the hair is where it is on the animal: a crest, a mane, a beard, a whole coat.
 const { abs, exp, max, min, sign, sin } = Math;
 const bell = (x: number, w: number) => exp(-((x / w) ** 2));

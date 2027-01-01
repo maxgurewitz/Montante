@@ -17,8 +17,6 @@ for path in atlases:
         size = (60, 80)
     elif path.stem in ("keeper-materials","tailor-materials"):
         size = (72, 48)
-    elif path.stem.startswith("beast-"):
-        size = (100, 32)
     else:
         size = (48, 48)
     image = image.resize(size, Image.Resampling.LANCZOS).transpose(Image.Transpose.FLIP_TOP_BOTTOM)

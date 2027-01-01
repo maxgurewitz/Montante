@@ -13,14 +13,13 @@ before(async () => {
   ({ bestiary, isFolk } = await r.load("/src/bestiary.ts"));
 });
 after(async () => { mock.restoreAll(); await r?.close?.(); });
-// The old animals have a coat as well. The game no longer brings them.
 const furred = ["monkey", "hyena", "wolf", "bull", "goat", "jackal"];
 const formOf = species => bestiary.findIndex(kind => kind.species === species);
 const hairOf = fig => fig.bones.flatMap(({ node }) => BeastHair.of(node.children[0]) ?? []);
 
 test("those with a coat have hair in every game, unless it is asked away, and the others never do", () => {
   wearNewCoats(false);
-  const wolf = new Figure(true, formOf("folk-wolf"));
+  const wolf = new Figure(true, formOf("wolf"));
   assert.equal(hairOf(wolf).length, 0);
   wearNewCoats(true);
   for (const [form, { species }] of bestiary.entries()) {
@@ -29,7 +28,7 @@ test("those with a coat have hair in every game, unless it is asked away, and th
     const grown = hairOf(fig), many = grown.reduce((sum, { geometry }) => sum + geometry.userData.hairs, 0);
     if (!furred.includes(species) && !isFolk(form)) { assert.equal(grown.length + hair.length, 0, species); continue; }
     // Only a few strands are left on the crocodile.
-    assert.ok(species === "folk-crocodile" ? many > 40 && many < 200 : many > 5000 && many < 46000, `${species}: ${many} hairs`);
+    assert.ok(species === "crocodile" ? many > 40 && many < 200 : many > 5000 && many < 46000, `${species}: ${many} hairs`);
     for (const { geometry, parent } of grown) {
       const box = parent.geometry.boundingBox.clone().expandByScalar(.03), root = geometry.getAttribute("root"), at = new Vector3();
       for (const name of ["root", "lie", "outward", "tuft", "dye"]) assert.ok(geometry.getAttribute(name).array.every(Number.isFinite), `${species} ${parent.parent.name} ${name}`);
@@ -39,7 +38,7 @@ test("those with a coat have hair in every game, unless it is asked away, and th
   }
   // Another one of the kind has the same hair.
   wolf.animate(0, 0, -1, 1, 0);
-  const other = new Figure(true, formOf("folk-wolf"));
+  const other = new Figure(true, formOf("wolf"));
   other.animate(0, 0, -1, 1, 0);
   assert.deepEqual(hairOf(wolf).map(h => h.geometry.id), hairOf(other).map(h => h.geometry.id));
   wearNewCoats(false);
@@ -50,7 +49,7 @@ test("those with a coat have hair in every game, unless it is asked away, and th
 
 test("a cut leaves hair on both halves, each on its own side, and takes it along at the end", () => {
   wearNewCoats(true);
-  const scene = new Scene(), store = new CorpseStore(scene), fig = new Figure(true, formOf("folk-wolf"));
+  const scene = new Scene(), store = new CorpseStore(scene), fig = new Figure(true, formOf("wolf"));
   scene.add(fig.root);
   fig.animate(0, 0, -1, 1, 0);
   fig.root.updateMatrixWorld(true);

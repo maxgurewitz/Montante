@@ -3,13 +3,13 @@ import { after, before, mock, test } from "node:test";
 import { LOD, Texture, TextureLoader } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, Figure, Coat, bestiary;
+let r, Figure, Coat, bestiary, isFolk;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
   ({ Figure } = await r.load("/src/figures.ts"));
   ({ Coat } = await r.load("/src/coatLayer.ts"));
-  ({ bestiary } = await r.load("/src/bestiary.ts"));
+  ({ bestiary, isFolk } = await r.load("/src/bestiary.ts"));
 });
 after(async () => { mock.restoreAll(); await r?.close?.(); });
 
@@ -20,9 +20,9 @@ const drawn = figure => figure.bones.flatMap(({ node }) => {
 const finishes = ({ geometry }) => { const { array } = geometry.getAttribute("finish"); return Array.from({ length: array.length / 2 }, (_, i) => array[2 * i]); };
 
 test("the skin of every animal is solid, and its hair is drawn over it once all skin is there", () => {
-  // The coats of those drawn anew are in beast-hair.test.mjs.
+  // The coats of the beastfolk are in beast-hair.test.mjs.
   for (let form = 0; form < bestiary.length; form++) {
-    if (bestiary[form].species.startsWith("folk-")) continue;
+    if (isFolk(form)) continue;
     const figure = new Figure(true, form);
     let worn = 0;
     for (const skin of drawn(figure)) {

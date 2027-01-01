@@ -1,6 +1,6 @@
 import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
-import { measureFrame } from "./frameCost";
+import { measureFrame, measureSwitches } from "./frameCost";
 import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearShade } from "./bodyShade";
 import { dayNight, waveHour } from "./dayNight";
 import { hornShine } from "./hornSurface";
@@ -34,7 +34,7 @@ const foeNames: Record<Foe, string> = {
 const moveNames: Record<DrillMove, string> = {
   carryOn: "Carry on round", rollOver: "Roll over the head", rebound: "Rebound from overhead", walkThrough: "Walk through a thrust",
   turnOut: "Turn about", stride: "Keep striding", windOut: "Wind out of a spin", shoulder: "Rest on the shoulder", salute: "Last of the wave",
-  chain: "Four kills in a row", thwart: "From above: a wolf's rake", wrath: "From the side: a hyena's claws", crooked: "Low and ahead: a ram's horns",
+  chain: "Four kills in a row", thwart: "From above: a wolf's pounce", wrath: "From the side: a hyena's claws", crooked: "Low and ahead: a ram's horns",
 };
 
 // The switches and sliders that come with some of the fixtures. What the rules
@@ -111,7 +111,7 @@ export class StudyTools {
     on(cost, () => {
       costs.textContent = "Measuring…";
       // Let the words appear first.
-      setTimeout(() => { costs.textContent = measureFrame(stage, this.scene.shades && { "shadows on bodies": () => { this.shadeBodies(false); return () => this.shadeBodies(); } }); }, 60);
+      setTimeout(() => { costs.textContent = this.scene.shades ? this.measureShades() : measureFrame(stage); }, 60);
     });
     this.moment.oninput = () => {
       const { season } = stage, seconds = this.moment.valueAsNumber;
@@ -186,7 +186,7 @@ export class StudyTools {
     el("fight-many").hidden = !!this.scene.horns || !!shown || isBoss(foe.value as Foe);
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
     el("fight-tempers").hidden = !this.scene.wits;
-    // The five animals drawn anew can be seen in either, and only here.
+    // These five can be seen in either skin, and only here.
     el("fight-skins").hidden = !this.scene.wits || !["", "crocodile", "goat", "wolf", "hyena", "monkey"].includes(foe.value);
     foe.options[0].textContent = this.scene.horns ? "One of each" : this.scene.wits ? "All six with a temper" : "A mix of enemies";
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["skin", this.scene.wits ? this.skin.value : ""], ["show", shown ?? ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
@@ -380,6 +380,15 @@ export class StudyTools {
     look.live = Number(on && this.liveShade.checked);
     look.baked = Number(on && this.bakedShade.checked);
     look.depth = this.depth.valueAsNumber;
+  }
+  // Both are on while they are measured, whatever the switches say.
+  private measureShades() {
+    const look = bodyShade.value, full = () => { look.live = look.baked = 1; };
+    const off = (...parts: ("live" | "baked")[]) => () => { for (const part of parts) look[part] = 0; return full; };
+    full();
+    try {
+      return measureSwitches(this.stage, { "both kinds of shadow": off("live", "baked"), "shadows from others": off("live"), "own shade": off("baked") });
+    } finally { this.shadeBodies(); }
   }
   private async openShades() {
     if (!devFixtures) return;

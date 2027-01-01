@@ -15,7 +15,6 @@ import { dress, dressCape, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
 import { RidingCape } from "../ridingCape";
-import { RidingOutfit } from "../ridingOutfit";
 import { Handover } from "../rewardFitting";
 import { refillPhase } from "../fairyRefill";
 import { liftGuiding } from "../keeperVisit";
@@ -72,7 +71,8 @@ export class FighterView {
   readonly livery: Livery;
   readonly dirt: GroundDirt;
   readonly kit: Kit;
-  readonly steam: RageSteam;
+  // Only the armbands bring it on, and no build has them (see armbands.ts).
+  readonly steam?: RageSteam;
   readonly blood: FighterBlood;
   readonly track = new StanceTrack();
   // Their dog, for as long as they own its collar.
@@ -128,7 +128,6 @@ export class FighterView {
     const { figure } = this, { scene } = stage, joint = (name: string) => figure.root.getObjectByName(name)!;
     this.livery = seat ? "bone" : "midnight";
     this.slide = stage.footprints.slide();
-    const { plates } = figure.outfit = new RidingOutfit(figure);
     dress(figure, this.livery);
     this.fairy = new Fairy(!!seat);
     this.torso = joint("spine");
@@ -139,24 +138,24 @@ export class FighterView {
     figure.root.traverse(part => {
       if (part instanceof T.Mesh && part.material instanceof T.ShaderMaterial && part.material.uniforms.weather) part.material.defines.BAKED_FIGHTER = 1;
     });
-    this.steam = new RageSteam(this.head);
+    if (import.meta.env.DEV) this.steam = new RageSteam(this.head);
     this.healing = new FairyHealing(this.fairy, figure.root);
     const bind = (mesh: T.Mesh) => this.healing.bind(mesh);
     for (const { node } of figure.bones) bind(node.children[0] as T.Mesh);
-    for (const plate of plates) bind(plate);
+    for (const plate of figure.outfit!.plates) bind(plate);
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
     this.dirt.stone = (x, z) => stage.wilds?.stone(x, z);
     this.kit = new Kit(figure, stage, this.livery, bind);
     // Cut it while the game loads, not in the first picture.
     this.wearCape(true);
-    scene.add(figure.root, this.fairy.root, this.steam.mesh, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh);
+    scene.add(figure.root, this.fairy.root, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh, ...this.steam ? [this.steam.mesh] : []);
   }
   get clock() { return this.stage.clock; }
   // What flares up around them now and then, for the shader compiler.
   get effects() {
     const { slamWave, healing, steam, kit: { bombs: { burst } } } = this;
-    return [slamWave.mesh, healing.sparks, burst.smoke, burst.shards, burst.nails, steam.mesh];
+    return [slamWave.mesh, healing.sparks, burst.smoke, burst.shards, burst.nails, ...steam ? [steam.mesh] : []];
   }
   get visible() { return this.figure.root.visible; }
 
@@ -169,7 +168,7 @@ export class FighterView {
     this.at.copy(at);
     this.blood.reset();
     this.dirt.reset();
-    this.steam.reset();
+    this.steam?.reset();
     this.slamWave.reset();
     this.healing.finish();
     this.kit.bombs.reset(blast());
@@ -224,6 +223,7 @@ export class FighterView {
       this.settleCloth(Runner.stride[f], Gait.glide[f], Knocked.has(f) ? fallRollProgress(Knocked, f) : undefined);
     }
     this.figure.root.updateMatrixWorld(true);
+    this.blood.land();
     this.kit.gemFlash.value = Math.max(0, this.kit.gemFlash.value - dt * 4);
     this.carryArms(f, moment);
     this.stir(f, dt);
@@ -332,7 +332,7 @@ export class FighterView {
     const winged = owns(f, "feathered-moccasins"), speed = velocity.length(), falling = Knocked.has(f), leaping = Leaping.has(f);
     const spin = Whirling.has(f) ? Whirling.direction[f] * whirlWeight(Whirling, f) : 0;
     this.dirt.update(dt, velocity, Runner.motion.at(f), gait, !leaping && !rebounds(f) && !falling, winged);
-    this.steam.update(dt, this.clock);
+    this.steam?.update(dt, this.clock);
     this.wind.update(dt, live && !spin, figure.bladeHeel, figure.bladeTip);
     this.gale.update(dt, live && spin !== 0, figure.bladeHeel, figure.bladeTip, 1.42 * Math.abs(spin));
     const breeze = falling ? 0 : smoothstep(Runner.stride[f], .76, 1);
@@ -533,7 +533,7 @@ export class FighterView {
   }
   woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }
   // The blade met flesh or shell, and its blood stays on the steel.
-  stain(blow: Blow, lethal: boolean, pigment?: BloodPigment) { this.blood.hit(blow, lethal, pigment); }
+  stain(blow: Blow, lethal: boolean, pigment?: BloodPigment) { this.blood.hitSoon(blow, lethal, pigment); }
   burst(slot: number, at: T.Vector3, { radius, staggerRadius }: Blast, time: number) {
     const { ponds, sound } = this.stage;
     if (ponds?.impact(at, 1.35, 1.05)) sound.splash(at, 1.4);

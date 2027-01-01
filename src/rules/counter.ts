@@ -1,8 +1,8 @@
 import { MathUtils, Vector2, Vector3 } from "three";
-import { jackalMelee, kin, strikeBeat } from "../bestiary";
+import { apeFolk, bestiary, hyenaFolk, jackalMelee, strikeBeat, wolfFolk } from "../bestiary";
 import { advanceAttack } from "../heavyAttack";
 import { leadWheel, type MasterCut, metAt, wheelMeeting } from "../wheelingStroke";
-import { fighterOf, kindOf, nextMeleeCycle, sweepsTail } from "./bodies";
+import { nextMeleeCycle, sweepsTail } from "./bodies";
 import { pawLandsIn } from "./chimera";
 import type { Entity } from "./ecs";
 import { fx } from "./effects";
@@ -11,7 +11,6 @@ import { stagger } from "./enemies";
 import { isUnwinding, rigOf, swingOf } from "./fighter";
 import { heading, turnTo } from "./footing";
 import { rakeLandsIn } from "./grizzly";
-import { bestiary } from "../bestiary";
 import { arena, Attacking, Backhand, chimera, Enemy, Exposed, Facing, Flow, Gait, grizzly, Leaping, living, Melee, Parried, Position, Stomp, Study, Sword,
   Velocity, Wheeling } from "./schema";
 import { bossAimPoint } from "./situation";
@@ -45,7 +44,7 @@ function enemyLandsIn(e: Entity) {
   };
   if (Melee.has(e)) {
     if (Melee.heavy.of(e)) return;
-    const form = fighterOf(e), { contactAt } = bestiary[form], { beat, phase } = strikeBeat(form, cycle);
+    const form = Enemy.form[e], { contactAt } = bestiary[form], { beat, phase } = strikeBeat(form, cycle);
     if (phase >= contactAt) return;
     const was = Attacking.cycle[e];
     const left = until(() => { Attacking.cycle[e] = cycle; return nextMeleeCycle(e, step); }, beatStart(form, beat, contactAt));
@@ -66,12 +65,11 @@ function beatStart(form: number, beat: number, contactAt: number) {
   }
   return high;
 }
-const wolf = 3, monkey = bestiary.findIndex(({ species }) => species === "monkey"), hyena = 4;
 function answerTo(e: Entity): MasterCut {
-  const kind = kin[kindOf(e)];
+  const kind = Enemy.form[e];
   if (Stomp.has(e)) return "thwart";
-  if (Backhand.has(e) || kind === hyena || Melee.claws[e] || sweepsTail(e, strikeBeat(fighterOf(e), Attacking.cycle[e]).phase)) return "wrath";
-  return kind === wolf || kind === monkey ? "thwart" : "crooked";
+  if (Backhand.has(e) || kind === hyenaFolk || Melee.claws[e] || sweepsTail(e, strikeBeat(Enemy.form[e], Attacking.cycle[e]).phase)) return "wrath";
+  return kind === wolfFolk || kind === apeFolk ? "thwart" : "crooked";
 }
 
 // A leap, a paw and a pair of horns are already there this long before the moment

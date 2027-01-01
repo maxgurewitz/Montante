@@ -3,7 +3,7 @@ import { advanceBeastFeet, type BeastMemory, type BeastMoment, BeastRig, openMou
 import { BeastHair, hasHair, locksOn, newCoats } from "./beastHair";
 import { crocLip } from "./crocodile";
 import { folkIris, folkPupil, gazeOf } from "./beastfolk";
-import { bestiary, crocForm, isFolk, jackalForm, kin, ramForm, vultureForm } from "./bestiary";
+import { bestiary, bullForm, crocForm, isFolk, jackalForm, vultureForm } from "./bestiary";
 import type { BloodSpill } from "./blood";
 import { acquirePart, layoutOf, releasePart, type V } from "./bodyParts";
 import { recallBow } from "./bowPose";
@@ -15,7 +15,6 @@ import { CorpseStore } from "./corpseStore";
 import { bindSculpt, vultureLip, vultureOrbit } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
 import { throwStoneModel } from "./enemyProjectiles";
-import { beastDimensions } from "./enemySurface";
 import { wearLoose } from "./claySkin";
 import { drawnShape } from "./folkSplats";
 import { folkUniforms, studyRow } from "./folkSurface";
@@ -28,19 +27,19 @@ import { bladeLength } from "./greatsword";
 import { wearCoat } from "./coatLayer";
 import { HairDynamics } from "./hair";
 import { RoarMouth } from "./heatHaze";
-import { elbowBind } from "./humanFit";
 import { jackalOrbit, jackalSculpted } from "./jackalSculpt";
 import type { RidingCape } from "./ridingCape";
-import type { RidingOutfit } from "./ridingOutfit";
+import { garment, RidingOutfit } from "./ridingOutfit";
 import { killFlash, unaccented } from "./killFlash";
 import { minotaurLip, minotaurOrbit, minotaurSculpted } from "./minotaur";
 import { rhythmOf, type RunPose } from "./motion";
 import { openedOrgan, OrganSpill } from "./organSpill";
+import { RagdollJoints } from "./ragdollJoints";
 import { type Link, type Particle, ragdollStep } from "./ragdollPhysics";
 import { BoneShape, human, skeletonOf } from "./rig";
 import { group, table } from "./rules/columns";
 import { archerBow, beastStride } from "./rules/schema";
-import { type Blow, section } from "./sever";
+import { type Blow, plug, section } from "./sever";
 import { poseSize, readPose, writePose } from "./skeleton";
 import { bakedPoint } from "./giftModels";
 import { fitSwordPoint, HeroRig, poseSwordsman } from "./swordsmanPose";
@@ -114,13 +113,13 @@ export class Figure {
   cloak?: { surface: THREE.Mesh; cloth: CapeCloth };
   cloth?: Drape;
   cape?: RidingCape;
-  outfit?: RidingOutfit;
+  readonly outfit?: RidingOutfit;
+  // How each hand lies on the grip, for the shaders of all that covers it.
+  readonly grips: readonly { gripTurn: THREE.IUniform<THREE.Quaternion>; gripRoll: THREE.IUniform<number>; gripCenter: THREE.IUniform<THREE.Vector3> }[] = [];
   private hair?: HairDynamics;
   private hairMaterial?: THREE.ShaderMaterial;
   private readonly head: Bone;
   private readonly spine: Bone;
-  private readonly gripTurns: THREE.Quaternion[] = [];
-  private readonly gripRolls: { value: number }[] = [];
   private readonly ownedMaterials: THREE.ShaderMaterial[] = [];
   private readonly fur: FurSpring[] = [];
   private grown?: BeastHair[];
@@ -155,7 +154,9 @@ export class Figure {
       parent.add(node);
       if (!(shape instanceof BoneShape)) continue;
       node.position.copy(shape.at);
-      node.add(acquirePart(shape));
+      const clothes = beast ? undefined : garment(shape.name);
+      if (clothes) this.ownedMaterials.push(clothes.material);
+      node.add(clothes ?? acquirePart(shape));
       const bone: Bone = { node: node as THREE.Group, parent: this.bones.find(({ node }) => node === parent), tip: shape.tip.toArray(), key: shape.key };
       this.bones.push(bone);
       if (beast) this.dressBeast(bone, shape);
@@ -173,7 +174,7 @@ export class Figure {
     this.handStone = joint("hand-stone");
     if (beast) {
       const jaw = one("jaw").node, skull = this.head.node, bird = form === vultureForm, jackal = form === jackalForm;
-      if (bird || jackal || form === 0 || isFolk(form)) {
+      if (bird || jackal || form === bullForm || isFolk(form)) {
         // The skull geometry is shared, but the direction of gaze belongs
         // to this animal. Keep its uniform references when wounds are added.
         const face = skull.children[0] as SplatMesh, shared = face.material, skin = shared.clone();
@@ -185,9 +186,15 @@ export class Figure {
         const eyes = wearLoose(face);
         if (eyes) this.ownedMaterials.push(eyes);
       }
-      const lip = bird ? v(vultureLip) : jackal ? v([0, .034, -.545]) : form === 1 ? v([0, .075, -1.02]) : form === crocForm ? v(crocLip) : form === 0 ? v(minotaurLip) : undefined;
+      const lip = bird ? v(vultureLip) : jackal ? v([0, .034, -.545]) : form === crocForm ? v(crocLip) : form === bullForm ? v(minotaurLip) : undefined;
       if (lip) this.roarMouth = new RoarMouth(skull, lip, jaw);
-    } else this.injuries = this.dressFighter(one);
+    } else {
+      this.grips = this.forearms.map(({ tip }) => ({ gripTurn: { value: new THREE.Quaternion() }, gripRoll: { value: 0 }, gripCenter: { value: v(tip) } }));
+      this.outfit = new RidingOutfit(this);
+      for (const { material } of this.outfit.plates) this.ownedMaterials.push(material);
+      this.dressFighter(one);
+      this.injuries = new FighterInjuries(this);
+    }
     this.animate(0, 0, -1, 1, 0);
   }
 
@@ -197,7 +204,7 @@ export class Figure {
     const surface = node.children[0] as SplatMesh, mat = surface.material;
     mat.uniforms.paintedLocks = locksOn(kind, form);
     if (layout) bindSculpt(mat, layout);
-    if (form === 0 && layout && minotaurSculpted(kind)) {
+    if (form === bullForm && layout && minotaurSculpted(kind)) {
       mat.defines.MINOTAUR = 1;
       mat.uniforms.humanPlate = enemyAtlas("./creatures/centipede.webp");
       // Project both halves of each joint in the same rest space.
@@ -236,18 +243,11 @@ export class Figure {
       this.ownedMaterials.push(joint);
     }
     wearCoat(surface);
-    mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
-    mat.uniforms.faceSpec.value.set(
-      [0.355, 0.465, 0.36, 0.43, 0.34, .32, .42, .16][kin[form]],
-      form === 0 ? -0.219 : form === 1 ? -0.203 : -0.188,
-      form === 0 ? 0.184 : form === 1 ? 0.202 : 0.182,
-      form,
-    );
-    const limbCoat = (form === 0 && kind === "arm") || jackal &&
+    const limbCoat = (form === bullForm && kind === "arm") || jackal &&
       (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip" || kind === "neck");
     if (form === vultureForm && (kind === "arm" || kind === "forearm" || kind === "hand" || kind === "tail"))
       this.fur.push(new FurSpring(node, kind === "tail" ? v([0, 0, .72]) : v([0, -.22, .25]), 26));
-    else if (kin[form] !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
+    else if (form !== crocForm && (kind === "spine" || kind === "head" || limbCoat)) {
       const probe = kind === "head" ? v([0, .28, jackal ? .15 : -.28]) : kind === "spine" ? v([.13, .63, .21])
         : v(tip).multiplyScalar(.75).add(v([0, 0, .09]));
       this.fur.push(new FurSpring(node, probe, limbCoat ? 23 : kind === "head" ? 16 : 20));
@@ -255,20 +255,12 @@ export class Figure {
   }
   private dressFighter(one: (name: string) => Bone) {
     const { spine, head, thighs, arms, forearms, shins, bladeHeel, bladeTip } = this;
-    for (const bone of [spine, head, ...thighs, ...arms, ...forearms]) {
-      const mesh = bone.node.children[0] as SplatMesh, material = mesh.material.clone();
-      material.uniforms = { ...mesh.material.uniforms, garmentTurn: { value: bone.node.quaternion } };
-      const forearm = forearms.indexOf(bone);
-      if (forearm >= 0) {
-        material.defines.FOREARM_SKIN = 1;
-        material.uniforms.gripTurn = { value: this.gripTurns[forearm] = new THREE.Quaternion() };
-        material.uniforms.gripRoll = this.gripRolls[forearm] = { value: 0 };
-        material.uniforms.gripCenter = { value: v(bone.tip) };
-        material.uniforms.elbowRest = { value: new THREE.Quaternion(...elbowBind(forearm ? 1 : -1)) };
-      } else material.defines[arms.includes(bone) ? "SHOULDER_SKIN" : "PARENT_HINGE"] = 1;
-      mesh.traverse(node => { if (node instanceof THREE.Mesh) node.material = material; });
-      this.ownedMaterials.push(material);
-    }
+    // The neck stays in the collar while the head turns.
+    const face = head.node.children[0] as SplatMesh, skin = face.material.clone();
+    skin.uniforms = { ...face.material.uniforms, garmentTurn: { value: head.node.quaternion } };
+    skin.defines.PARENT_HINGE = 1;
+    face.traverse(node => { if (node instanceof THREE.Mesh) node.material = skin; });
+    this.ownedMaterials.push(skin);
     const hair = one("hair").node, locks = hair.children[0] as SplatMesh, material = locks.material.clone();
     material.defines.FLOWING_HAIR = 1;
     material.uniforms.brazierCenters = locks.material.uniforms.brazierCenters;
@@ -294,7 +286,6 @@ export class Figure {
     this.hair = new HairDynamics(hair, locks.geometry, this.root, spine.node, arms.map(arm => arm.node), cape, cloth);
     material.uniforms.hairOffsets = { value: this.hair.offsets };
     material.uniforms.hairMantleDepth = { value: this.hair.mantleDepth };
-    return new FighterInjuries(this);
   }
 
   // ---- What the rest of the screen asks about it
@@ -369,8 +360,8 @@ export class Figure {
     }
     if (!hero) return;
     for (let i = 0; i < 2; i++) {
-      this.gripTurns[i].copy(hero.stance.gripTurns.at(hero.e * 2 + i));
-      this.gripRolls[i].value = hero.stance.gripRolls[hero.e * 2 + i];
+      this.grips[i].gripTurn.value.copy(hero.stance.gripTurns.at(hero.e * 2 + i));
+      this.grips[i].gripRoll.value = hero.stance.gripRolls[hero.e * 2 + i];
     }
     this.fitBlade(hero);
   }
@@ -483,9 +474,13 @@ type Fragment = {
   tip: V;
   offset: THREE.Vector3;
   side: number;
+  // How much of the part a cut has left here.
+  share: number;
   start: Particle;
   end: Particle;
   axis: THREE.Vector3;
+  // How far it has come round since death, and how it lay then.
+  turn: THREE.Quaternion;
   rotation: THREE.Quaternion;
   rib?: { point: Particle; rest: THREE.Vector3 };
 };
@@ -512,6 +507,13 @@ const segmentMass: Record<string, number> = {
   tail: 1.1,
 };
 
+const sliver = .3;
+
+// How far the joints of a dead one give, next to those of most. A long armoured
+// back stays stiff, and a small monkey flops.
+const looseness: Partial<Record<(typeof bestiary)[number]["species"], number>> = {
+  bull: .85, crocodile: .7, goat: .95, hyena: .95, monkey: 1.2,
+};
 
 export class DeathFX {
   private readonly fall: WeightedRagdoll;
@@ -522,6 +524,10 @@ export class DeathFX {
   private readonly points: Particle[] = [];
   private readonly links: Link[] = [];
   private readonly fragments: Fragment[] = [];
+  // Ordinary bodies hang together at their joints. The bosses fall as they are tuned to.
+  private readonly joints?: RagdollJoints;
+  // Skin that bends with the joint it grows over.
+  private readonly hinges: { turn: THREE.Quaternion; under: THREE.Quaternion; parent: Fragment; child: Fragment }[] = [];
   readonly remains = new THREE.Group();
   caster?: {root: THREE.Group; bones: {node: THREE.Group}[]};
   readonly blood: BloodSpill;
@@ -556,7 +562,8 @@ export class DeathFX {
     const massScale = fig.massScale;
     scene.add(this.remains);
     this.boss=fig.form===undefined;
-    this.fall=new WeightedRagdoll(fig.form===undefined ? "boss" : bestiary[fig.form].sizeClass,motion);
+    if (fig.form !== undefined) this.joints = new RagdollJoints(looseness[bestiary[fig.form].species] ?? 1);
+    this.fall=new WeightedRagdoll(fig.form===undefined ? "boss" : bestiary[fig.form].sizeClass,motion,this.joints);
     if (finalContact || motion) this.caster = {root: this.remains, bones: this.fragments};
     const byBone = new Map<CorpseBone, {pieces: Fragment[]; plane?: THREE.Plane}>();
     const connect = (a: Particle, b: Particle) =>
@@ -579,7 +586,7 @@ export class DeathFX {
     for (const bone of fig.bones) {
       const mesh = bone.node.children[0] as THREE.Mesh;
       const kind = bone.kind ?? bone.node.name.split("-")[0];
-      const skeleton=fig.form === undefined ? bone.skeleton : kin[fig.form];
+      const skeleton=fig.form === undefined ? bone.skeleton : fig.form;
       if(skeleton===undefined)throw new Error("Missing skeletal profile for "+kind);
       let faces: ReturnType<typeof store.faces.take> | undefined;
       const split = section(mesh, blow, mesh === finalContact, () => (faces = store.faces.take()).cap);
@@ -660,7 +667,7 @@ export class DeathFX {
           startPos = center.clone().addScaledVector(axis, -halfLength);
           endPos = center.clone().addScaledVector(axis, halfLength);
         }
-        if (fig.form !== undefined && fig.form !== 1 && (kind === "spine" || kind === "head"))
+        if (fig.form !== undefined && (kind === "spine" || kind === "head"))
           this.fur.push(
             new FurSpring(
               node,
@@ -680,8 +687,10 @@ export class DeathFX {
           start,
           end,
           axis,
+          turn: new THREE.Quaternion(),
           rotation,
           side: sign,
+          share: fraction,
           offset: origin
             .clone()
             .sub(startPos)
@@ -689,8 +698,23 @@ export class DeathFX {
         };
         pieces.push(f);
         this.fragments.push(f);
+        this.joints?.add(f);
         connect(start, end);
-        if (bone.rib) {
+        const shoulder = this.joints && kind === "spine" ? fig.bones.find(({ parent, kind, node }) => parent === bone && (kind ?? node.name).startsWith("arm")) : undefined;
+        if (shoulder) {
+          // Half a trunk to either side. Without it, one that falls on a shoulder
+          // stays up on that like a board.
+          const at = bone.node.worldToLocal(shoulder.node.localToWorld(shoulder.base ? v(shoulder.base) : new THREE.Vector3())).setY(0).setZ(0);
+          const lateral = bone.node.localToWorld(at).sub(bone.node.localToWorld(new THREE.Vector3())).multiplyScalar(.8 * Math.cbrt(fraction));
+          const [rib, other] = [1, -1].map(side => particle(startPos.clone().addScaledVector(lateral, side), mass * .4, girth * .45));
+          for (const point of [rib, other]) {
+            this.fall.track(point, bone.node, kind, incoming);
+            connect(start, point);
+            connect(end, point);
+          }
+          connect(rib, other);
+          f.rib = { point: rib, rest: lateral };
+        } else if (bone.rib) {
           const lateral = bone.node.localToWorld(v(bone.rib)).sub(socket).multiplyScalar(Math.cbrt(fraction));
           const rib = particle(startPos.clone().add(lateral), mass * .65, girth * .8);
           this.fall.track(rib,bone.node,kind,incoming);
@@ -711,13 +735,18 @@ export class DeathFX {
           const childSide = crossesBoth ? sign : childDepth < 0 ? -1 : 1;
           const child = pieces.find(f => f.side === childSide) ?? pieces[0];
           const base = parent.pieces.find(f => f.side === sign) ?? parent.pieces[0];
-          connect(base.end, child.start);
-          connect(base.start, child.start);
+          if (this.joints) this.joints.join(base, child, socket, kind, Math.min(base.share, child.share) < .5);
+          else {
+            connect(base.end, child.start);
+            connect(base.start, child.start);
+          }
           this.fall.brace(base.start, child.end);
-          if (base.rib) connect(base.rib.point, child.start);
+          if (base.rib && !this.joints) connect(base.rib.point, child.start);
         }
       }
     }
+    this.joints?.settle();
+    if (this.joints) this.mendJoints(byBone, pulse);
     this.fall.prepare(this.connectedPieces(),this.links,blow,massScale);
     for (const f of this.fragments) this.remains.attach(f.node);
     fig.root.removeFromParent();
@@ -727,6 +756,57 @@ export class DeathFX {
       if (pieces.length === 2) bone.node.removeFromParent();
     this.update(0);
   }
+  // Before anything moves: skin over a joint follows it from here on, and flesh
+  // fills the end of a part that the cut has laid open.
+  // A thin slice of a part that a cut leaves on its neighbour is a large open face
+  // with next to no skin, and would hang over the edge. It goes, and the neighbour
+  // is closed instead.
+  private slivers() {
+    const { pairs } = this.joints!, thin = new Set<Fragment>();
+    for (const f of this.fragments)
+      if (f.side && f.share < sliver) {
+        const held = pairs.filter(({ parent, child }) => parent === f || child === f).length;
+        // The loose end of a limb is something to see, but a ring out of the trunk isn't.
+        if (held === 1 || (!held && /^(spine|belly|neck|hip)/.test(f.node.name))) thin.add(f);
+      }
+    return thin;
+  }
+  private mendJoints(byBone: Map<CorpseBone, {pieces: Fragment[]; plane?: THREE.Plane}>, pulse: typeof unaccented) {
+    const thin = this.slivers(), { pairs } = this.joints!;
+    for (const f of thin) f.node.visible = false;
+    for (const [bone, {pieces, plane}] of byBone) {
+      const mesh = bone.node.children[0] as THREE.Mesh, parent = bone.parent && byBone.get(bone.parent);
+      const turn = (mesh.material as THREE.ShaderMaterial).uniforms?.garmentTurn as { value: THREE.Quaternion } | undefined;
+      // It was the turn of the living bone, which from now on lies in the world.
+      if (turn) turn.value = turn.value.clone();
+      if (!parent) continue;
+      const socket = bone.node.localToWorld(bone.base ? v(bone.base) : new THREE.Vector3());
+      const size = mesh.geometry.boundingBox!.getSize(new THREE.Vector3()).multiplyScalar(.35 * mesh.getWorldScale(new THREE.Vector3()).x);
+      const cut = plane ?? parent.plane, bared = pairs.some(pair => pieces.includes(pair.child as Fragment) && parent.pieces.includes(pair.parent as Fragment) && (thin.has(pair.child as Fragment) || thin.has(pair.parent as Fragment)));
+      const laidOpen = bared || cut && Math.abs(cut.distanceToPoint(socket)) < Math.min(size.x, size.y, size.z);
+      if (laidOpen) {
+        this.fill(pieces, mesh, socket, bone.node.localToWorld(v(bone.tip)), pulse);
+        const { node, base, tip } = bone.parent!;
+        this.fill(parent.pieces, node.children[0] as THREE.Mesh, socket, node.localToWorld((base ? v(base) : new THREE.Vector3()).lerp(v(tip), .5)), pulse);
+      } else if (turn && !plane) {
+        const [child] = pieces, base = this.joints!.pairs.find(pair => pair.child === child)?.parent as Fragment | undefined;
+        if (base) this.hinges.push({ turn: turn.value, under: bone.node.parent!.getWorldQuaternion(new THREE.Quaternion()), parent: base, child });
+      }
+    }
+  }
+  private fill(pieces: readonly Fragment[], mesh: THREE.Mesh, mouth: THREE.Vector3, middle: THREE.Vector3, pulse: typeof unaccented) {
+    const at = mesh.worldToLocal(mouth.clone()), outward = at.clone().sub(mesh.worldToLocal(middle.clone())).normalize();
+    for (const { side, node } of pieces) {
+      const skin = side ? node.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> : mesh;
+      if (!node.visible) continue;
+      const left = side ? (skin.material as THREE.ShaderMaterial).uniforms.cutPlane.value as THREE.Vector4 : undefined;
+      let faces: ReturnType<CorpseStore["faces"]["take"]> | undefined;
+      if (!plug(mesh, at, outward, left, () => (faces = this.store.faces.take()).cap)) continue;
+      faces!.material.uniforms.killPulse = pulse;
+      this.caps.push(faces!);
+      skin.add(faces!.sides[0]);
+    }
+  }
   private connectedPieces() {
     // Transfer momentum once per connected piece so the joint solver cannot
     // average away a kick at the blade contact across a chain of resting limbs.
@@ -734,6 +814,10 @@ export class DeathFX {
     for (const { a, b } of this.links) {
       neighbors.get(a)!.push(b);
       neighbors.get(b)!.push(a);
+    }
+    for (const { parent, child } of this.joints?.pairs ?? []) {
+      neighbors.get(parent.start)!.push(child.start);
+      neighbors.get(child.start)!.push(parent.start);
     }
     const seen = new Set<Particle>();
     const bodies = [];
@@ -775,10 +859,11 @@ export class DeathFX {
       this.accumulator -= ragdollStep;
     }
     const axis = new THREE.Vector3();
+    this.joints?.turnAll();
     for (const f of this.fragments) {
       axis.subVectors(f.end.p, f.start.p).normalize();
-      const turn = f.node.quaternion.setFromUnitVectors(f.axis, axis);
-      if (f.rib) {
+      const turn = this.joints ? f.node.quaternion.copy(f.turn) : f.node.quaternion.setFromUnitVectors(f.axis, axis);
+      if (f.rib && !this.joints) {
         const from = f.rib.rest.clone().applyQuaternion(turn).projectOnPlane(axis).normalize();
         const to = f.rib.point.p.clone().sub(f.start.p).projectOnPlane(axis).normalize();
         const roll = Math.atan2(from.clone().cross(to).dot(axis), from.dot(to));
@@ -790,6 +875,8 @@ export class DeathFX {
         .applyQuaternion(f.node.quaternion)
         .add(f.start.p);
     }
+    for (const { turn, under, parent, child } of this.hinges)
+      turn.copy(parent.turn).multiply(under).invert().multiply(child.turn).multiply(child.rotation);
     for (const spring of this.fur) spring.update(this.age);
     if (this.hair.length) this.remains.updateWorldMatrix(true, true);
     for (const hair of this.hair) hair.update(this.age);

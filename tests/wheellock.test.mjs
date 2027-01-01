@@ -152,9 +152,10 @@ test("a diagonal shot doubles its lateral reach without hitting ahead of the bal
     const p=direction.clone().multiplyScalar(distance).addScaledVector(across,offset);
     return foe(p.z,p.x);
   }
-  // A size-one target previously registered within .55 on each side.
-  const left=target(4,-1.099), right=target(4,1.099), ahead=target(6.6,0);
-  target(4,-1.101);target(4,1.101);
+  // A target of size one once registered within .55 on each side.
+  const wide=2*(.21+.34*forms[2].size);
+  const left=target(4,-wide+.001), right=target(4,wide-.001), ahead=target(6.6,0);
+  target(4,-wide-.001);target(4,wide+.001);
   const round=new PistolRound(v(),direction,10,1), hits=[];
   round.advance(6/pistolStats.speed,e=>hits.push(e));
   assert.deepEqual(hits,[left,right]);
@@ -672,7 +673,7 @@ test("the lift is heard however many samples of the thumb came with it",async()=
 
 test("the small ones and what they throw leave the pistol in his hand, and anyone bigger takes it",async()=>{
   const {bestiary}=await rules.load("/src/bestiary.ts");
-  const forms={monkey:"small",wolf:"small",hyena:"small",crocodile:"medium",bull:"large"};
+  const forms={monkey:"small",wolf:"small",hyena:"small",goat:"medium",bull:"large"};
   for(const [species,size] of Object.entries(forms)){
     const g=afterShot(), form=bestiary.findIndex(b=>b.species===species), by=rules.addEnemy(form,0,-5);
     assert.equal(bestiary[form].sizeClass,size);
@@ -785,7 +786,7 @@ test("with nobody near, a hold draws the pistol at once and a click swings when 
 
 test("how far is near depends on how fast each kind of enemy is",()=>{
   // The furthest that each could be and still walk into the swing.
-  const arrives={bull:7.2,"folk-wolf":6.2,"folk-crocodile":5.2,"folk-goat":4.2,"folk-hyena":4.3};
+  const arrives={bull:7.2,"wolf":6.2,"crocodile":5.2,"goat":4.2,"hyena":4.3};
   for(const [species,distance] of Object.entries(arrives)){
     const near=handled(species,distance+1);
     assert.ok(near.play(.1,...near.press)[0].swing,species);
@@ -793,12 +794,12 @@ test("how far is near depends on how fast each kind of enemy is",()=>{
     assert.ok(far.play(1,...far.press).every(t=>!t.swing),species);
   }
   const first=species=>[...Array(60)].findIndex((_,i)=>{const g=handled(species,6+i*.25);return !g.play(1/60,...g.press)[0].swing;});
-  assert.ok(first("bull")>first("folk-crocodile"));
+  assert.ok(first("bull")>first("crocodile"));
 });
 
 test("with somebody near, the hand leaves the sword as soon as the cut is done",async()=>{
   const {cutEnd}=await rules.load("/src/motion.ts");
-  const g=handled("folk-crocodile",5), seen=g.play(1.9,...g.press), from=seen.findIndex(t=>t.grasp>0);
+  const g=handled("crocodile",5), seen=g.play(1.9,...g.press), from=seen.findIndex(t=>t.grasp>0);
   assert.ok(seen[0].swing);
   // The sword is still coming to rest by then.
   assert.ok(from>.4*60 && from<.6*60 && seen[from].swing && seen[from].phase>cutEnd,`${from}`);
@@ -837,7 +838,7 @@ test("circling for the gloves goes straight into the spin",()=>{
 });
 
 test("the arm goes round for the whole of the charge, and is on the grip before the draw",()=>{
-  for(const [species,distance] of [[undefined,0],["folk-crocodile",5]]){
+  for(const [species,distance] of [[undefined,0],["crocodile",5]]){
     const g=handled(species,distance), {holdSeconds,coilSeconds}=pistolStats;
     const sweep=[];
     let last=new Vector3(), still=0;

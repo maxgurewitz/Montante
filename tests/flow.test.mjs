@@ -128,7 +128,7 @@ function meetAll(scene, ticks, keep) {
   }
   return { met: scene.count("parried"), cuts: [...cuts].sort(), after };
 }
-for (const [species, far, ...cuts] of [["bull", 3.2, "crooked"], ["crocodile", 3.2, "crooked"], ["goat", 3.2, "crooked"], ["wolf", 3.2, "thwart"],
+for (const [species, far, ...cuts] of [["bull", 3.2, "crooked"], ["crocodile", 3.2, "crooked"], ["goat", 3.2, "crooked"], ["wolf", 3.2, "thwart", "wrath"],
   ["hyena", 3.2, "wrath"], ["monkey", 1.6, "thwart"], ["jackal", 1.6, "thwart", "wrath"]]) test(`the blows of a ${species} can be met`, () => {
   const scene = start(), { f } = scene, { x, z } = r.Position.at(f);
   const e = r.addEnemy(bestiary.findIndex(entry => entry.species === species), x, z - far);

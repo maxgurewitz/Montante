@@ -18,6 +18,9 @@ SPECIES = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey", "jackal"]
 ROWS = [[0,267,536,814,1086], [0,214,516,816,1086], [0,233,539,811,1086],
         [0,270,540,817,1086], [0,250,526,815,1086], [0,302,658,1078,1448], [0,292,652,1033,1448]]
 TILE = 288
+# These five have a body of their own (src/beastfolk.ts). It only takes the
+# outlines of a torso, an arm and a leg from here, and no head.
+BEASTFOLK = {"crocodile", "goat", "wolf", "hyena", "monkey"}
 # Approximate model-space width, height, depth for choosing sampling density.
 SIZE = [
     [(1.43,.91,1.04),(1.47,1.3,1.01),(.51,1.45,.55),(.51,1.55,.65)],
@@ -304,6 +307,6 @@ if __name__ == '__main__':
             atlas=make_plate(Path(sys.argv[1])/(name+".png"),ROWS[i])
             atlas.save(path,quality=92,method=6,exact=True)
         atlas=Image.open(path).convert("RGBA")
-        parts=[surface(atlas,i,r) for r in range(4)]
+        parts=[surface(atlas,i,r) for r in range(1 if name in BEASTFOLK else 0,4)]
         (OUT/(name+".json")).write_text(json.dumps(parts,separators=(',',':'))+'\n')
         print(name,[len(p['data'])//8 for p in parts],flush=True)

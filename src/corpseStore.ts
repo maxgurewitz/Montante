@@ -122,7 +122,7 @@ export class CorpseStore {
   stock(): T.Mesh[] {
     this.spans = usualSpans;
     return [
-      ...this.faces.stock(3 * crowd).map(({ sides }) => sides[0]!),
+      ...this.faces.stock(5 * crowd).map(({ sides }) => sides[0]!),
       ...stumps.flatMap(kind => this.shelf(kind).stock(crowd)),
       ...Object.values(this.organs).flatMap(shelf => shelf.stock(crowd).map(({ mesh }) => mesh)),
       ...this.skeletons.stock(crowd).flatMap(({ bones, dust }) => [bones, dust]),

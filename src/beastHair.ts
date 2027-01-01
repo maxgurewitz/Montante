@@ -1,5 +1,5 @@
 import * as T from "three";
-import { isFolk, jackalForm, monkeyForm } from "./bestiary";
+import { bullForm, isFolk, jackalForm } from "./bestiary";
 import { cloudShader, cloudUniforms } from "./cloudLight";
 import { folkCoats } from "./folkCoats";
 import { dayNight, daylightShader } from "./dayNight";
@@ -47,85 +47,8 @@ const patches = (p: T.Vector3) => .5 + .5 * sin(p.x * 13 + 2 * sin(p.y * 9)) * c
 // down from their joint and a tail runs back along +z.
 const coats: Partial<Record<number, Coat>> = {
   ...folkCoats,
-  // The wolf: a deep ruff around the neck, a shaggy back and a brush of a tail.
-  3: {
-    dyes: [0x1f2328, 0x3a3e43, 0x5d5f61, 0x8b8980, 0xb3ac9b],
-    hairs: { head: 2400, jaw: 500, spine: 5200, hip: 1700, tail: 800, arm: 1000, forearm: 500, thigh: 1250, shin: 300 },
-    grow({ kind, index }, p, n) {
-      const ax = abs(p.x), out = .35 * sign(p.x);
-      if (kind === "tail") return { many: 1, lie: [0, -.12, 1], long: .19 - .016 * index, lift: .55, droop: .5, clump: .5 };
-      if (kind === "head") {
-        // The mask stays short. Behind the cheeks the ruff begins.
-        const ruff = smooth(p.z, -.16, .02), ear = smooth(p.y, .40, .47);
-        if (ear > .5) return { many: .25, lie: [0, 1, .2], long: .045, lift: .5, droop: .1 };
-        if (ruff < .05) return { many: .5 * smooth(p.z, -.42, -.2), lie: [out, -.15, 1], long: .035, lift: .3, droop: .15 };
-        return { many: ruff, lie: [1.3 * out, -.75, .9], long: .07 + .11 * ruff, lift: .65, droop: .55, clump: .55 };
-      }
-      if (kind === "jaw") return { many: smooth(p.z, -.34, -.18) * smooth(-n.y, -.2, .5), lie: [.5 * out, -.7, 1], long: .10, lift: .5, droop: .6, clump: .5, dye: [0x6d6c69, 0x9d988b, 0xb9b19f] };
-      if (kind === "spine") {
-        const ruff = smooth(p.y, .62, .92), ridge = exp(-((p.x / .15) ** 2)) * smooth(n.z, .1, .6), front = smooth(-n.z, .1, .7);
-        return { many: .55 + .45 * max(ruff, ridge), lie: [1.2 * out * (1 - ridge), -1, .25 - .3 * front], long: .10 + .09 * ruff + .05 * ridge, lift: .45 + .35 * max(ruff, ridge), droop: .55, clump: .55,
-          dye: front > .5 ? [0x5d5f61, 0x8b8980, 0xb3ac9b] : undefined };
-      }
-      if (kind === "hip") return { many: 1, lie: [.5 * out, -1, .5], long: .12, lift: .45, droop: .5, clump: .5 };
-      const behind = smooth(n.z, -.3, .6);
-      if (kind === "arm") return { many: .45 + .55 * behind, lie: [.2 * out, -1, .55 * behind], long: .06 + .07 * behind, lift: .4, droop: .45, clump: .5 };
-      if (kind === "forearm") return { many: behind * smooth(p.y, -.72, -.4), lie: [0, -1, .6], long: .055 + .03 * behind, lift: .4, droop: .4 };
-      if (kind === "thigh") return { many: .4 + .6 * max(behind, smooth(p.y, -.4, 0)), lie: [.1 * out, -1, .5 * behind], long: .06 + .07 * behind, lift: .4, droop: .45, clump: .5 };
-      return { many: behind * smooth(p.y, -.6, -.1), lie: [0, -1, .5], long: .06, lift: .4, droop: .4 };
-    },
-  },
-  // The hyena: scruffy all over, with a stiff crest from its brow to its tail.
-  4: {
-    dyes: [0x2a201b, 0x43342a, 0x64503a, 0x86704f, 0xa8916d],
-    hairs: { head: 2000, jaw: 250, spine: 5000, hip: 1500, tail: 1000, arm: 750, forearm: 400, thigh: 950, shin: 260 },
-    grow({ kind, last }, p, n) {
-      const ax = abs(p.x), out = .35 * sign(p.x), scruff = .15 + .75 * smooth(patches(p), .25, .7), crest = exp(-((p.x / .11) ** 2));
-      const dark = [0x1d1613, 0x33271f, 0x4b3a2b];
-      if (kind === "tail") return { many: last ? 1 : .8, lie: [0, -.25, 1], long: last ? .20 : .12, lift: .5, droop: .7, clump: .5, dye: last ? dark : undefined };
-      if (kind === "head") {
-        if (crest > .2 && n.y + n.z > .3 && p.z > -.16) return { many: 1, lie: [0, .35, 1], long: .19 * crest ** .5, lift: 1.7, droop: .10, wide: 1.25, clump: .35, dye: dark };
-        const ruff = smooth(p.z, -.16, .04) * (1 - smooth(abs(p.x), .25, .31) * smooth(p.y, .28, .36));
-        return { many: ruff * (.5 + .5 * scruff), lie: [out, -.7, 1], long: .075, lift: .6, droop: .4, clump: .5 };
-      }
-      if (kind === "jaw") return { many: smooth(p.z, -.32, -.2) * smooth(-n.y, 0, .5), lie: [0, -.5, 1], long: .06, lift: .5, droop: .5 };
-      if (kind === "spine" || kind === "hip") {
-        const up = crest * smooth(n.z, .15, .6);
-        if (up > .3) return { many: 1, lie: [.12 * out, -.55, .6], long: .10 + .13 * up * (kind === "hip" ? .6 : 1), lift: 1.7, droop: .10, wide: 1.25, clump: .35, dye: dark };
-        return { many: .75 * scruff, lie: [out, -1, .25], long: .085, lift: .55, droop: .4, clump: .5 };
-      }
-      const behind = smooth(n.z, -.3, .6), low = kind === "forearm" || kind === "shin";
-      return { many: scruff * (low ? behind * smooth(p.y, -.55, -.15) : .4 + .6 * behind), lie: [.1 * out, -1, .4 * behind], long: low ? .05 : .075, lift: .5, droop: .4, clump: .5 };
-    },
-  },
-  // The ram: long strings of hair that hang from its back, its flanks and its
-  // chin, over bare and wasted flesh.
-  2: {
-    dyes: [0x2b2521, 0x4c4138, 0x776a5c, 0xa2968a, 0xc4bbad],
-    hairs: { head: 1500, jaw: 700, spine: 5600, hip: 2600, tail: 450, arm: 800, forearm: 400, thigh: 1700, shin: 500 },
-    grow({ kind }, p, n) {
-      const out = .35 * sign(p.x), hang = { droop: 1.5, clump: .8, wide: 1.1 };
-      if (kind === "tail") return { many: 1, lie: [0, -.5, 1], long: .13, lift: .4, ...hang };
-      if (kind === "jaw") return { many: smooth(-n.y, .1, .6) * smooth(-p.z, .3, .42), lie: [0, -1, .15], long: .30, lift: .3, ...hang };
-      if (kind === "head") {
-        if (p.y > .46 || abs(p.x) > .27) return undefined;
-        const nape = smooth(p.z, -.05, .12);
-        return { many: nape * .9, lie: [out, -1, .7], long: .10 + .14 * nape, lift: .5, ...hang };
-      }
-      if (kind === "spine") {
-        const back = smooth(n.z, -.15, .4), mane = smooth(p.y, .55, .9), breast = smooth(-n.z, .3, .8) * mane * .55;
-        return { many: max(back * (.45 + .55 * mane), breast), lie: [.7 * out, -1, .15], long: back > breast ? .17 + .17 * mane : .19, lift: .45, ...hang };
-      }
-      if (kind === "hip") return { many: .9, lie: [.4 * out, -1, .1], long: .24, lift: .45, ...hang };
-      const behind = smooth(n.z, -.2, .6);
-      if (kind === "arm") return { many: behind * smooth(p.y, -.6, -.05), lie: [0, -1, .3], long: .16, lift: .45, ...hang };
-      if (kind === "forearm") return { many: behind * smooth(p.y, -.55, -.1), lie: [0, -1, .3], long: .12, lift: .45, ...hang };
-      if (kind === "thigh") return { many: .35 + .65 * smooth(p.y, -.75, -.1), lie: [.1 * out, -1, .1], long: .19, lift: .4, ...hang };
-      return { many: smooth(p.y, -.5, 0) * .8, lie: [0, -1, .2], long: .13, lift: .4, ...hang };
-    },
-  },
   // The Minotaur: heavy matted shag on his legs, and a bull's mane down his nape.
-  0: {
+  [bullForm]: {
     dyes: [0x140f0e, 0x271b18, 0x40302a, 0x5d483c, 0x7a6353],
     hairs: { head: 1700, spine: 2600, hip: 1900, tail: 900, arm: 600, thigh: 2900, shin: 1900 },
     grow({ kind, last }, p, n) {
@@ -147,24 +70,6 @@ const coats: Partial<Record<number, Coat>> = {
       // Feathers over the hoof.
       const low = smooth(-p.y, .30, .55);
       return { many: .55 + .45 * low, lie: [.3 * out * low, -1, .15], long: .10 + .08 * low, lift: .45, ...mat };
-    },
-  },
-  // The macaque: soft down that stands off its outline, thin on the belly.
-  [monkeyForm]: {
-    dyes: [0x4a3c2c, 0x6a5741, 0x8a7355, 0xa99170, 0xc5b18f],
-    hairs: { head: 2200, spine: 3600, hip: 1200, tail: 620, arm: 850, forearm: 650, thigh: 850, shin: 400 },
-    grow({ kind }, p, n) {
-      const out = .35 * sign(p.x), soft = { lift: .85, droop: .3, wide: .8, clump: .3 };
-      if (kind === "tail") return { many: 1, lie: [0, -.05, 1], long: .075, ...soft, wide: 1.1, dye: [0x4a3c2c, 0x6a5741, 0x8a7355] };
-      if (kind === "head") {
-        const face = 1 - smooth(p.z, -.19, -.08), crown = smooth(p.y, .30, .40);
-        if (abs(p.x) > .28 && p.y > .1) return { many: .3, lie: [out, .5, .5], long: .035, ...soft };
-        const many = max(1 - face, crown * smooth(p.z, -.3, -.2));
-        return { many, lie: [1.2 * out, -.5 * (1 - crown), 1], long: crown > .5 ? .07 : .10, ...soft, dye: crown > .4 ? [0x5b2f17, 0x8a4a22, 0xa9622f] : undefined };
-      }
-      const belly = smooth(-n.z, .1, .7);
-      if (kind === "spine" || kind === "hip") return { many: 1 - .75 * belly, lie: [out, -1, .2], long: .085 - .03 * belly, ...soft, dye: belly > .5 ? [0x8a7355, 0xc5b18f, 0xd6c7ab] : undefined };
-      return { many: 1 - .5 * belly, lie: [.1 * out, -1, .3], long: kind === "forearm" ? .075 : .06, ...soft };
     },
   },
   // The jackal: sleek and short, a low ridge along its spine and a full brush.
@@ -195,7 +100,7 @@ function shape(part: PartOf, skin: T.BufferGeometry) {
   if (shapes.has(part.key)) return shapes.get(part.key);
   const coat = coats[part.form]!, wanted = coat.hairs[part.kind] ?? 0, hairs: Hair[] = [];
   const center = skin.getAttribute("center"), radii = skin.getAttribute("radii"), turn = skin.getAttribute("rotation"), finish = skin.getAttribute("finish"), bind = skin.getAttribute("parentBind") as T.BufferAttribute | undefined;
-  // On the ones drawn anew what shines is horn.
+  // On those with a person's skin what shines is horn.
   const folk = isFolk(part.form), bare: number[] = [], sums: number[] = [];
   let sum = 0;
   // Locks are no skin, and neither are eyes, teeth and horns.

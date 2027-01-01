@@ -33,6 +33,19 @@ every(2 seconds) {
 }
 ```
 
+## The frame of a kill
+
+Where the blade goes through is only known when it lands, but most of the work can be done before. While loading, `src/skinCells.ts` sorts the samples of every part into cells, and picks a third of each cell to stand for the rest. The cut is made on the blade's own plane:
+
+```ts
+for (const cell of part.cells) {
+  if (besideTheBlade(cell)) sides[side].add(cell.sum);      // nothing to look at
+  else for (const sample of cell.few) outline.add(sample);  // ends up as two dozen corners
+}
+```
+
+The steel is bloody at once. The drops that fly back at the fighter land one frame later, one blow at a time.
+
 ## Measuring without a graphics card
 
 Frame times from a software renderer say nothing about a phone. What does carry over is the work that is asked of the driver, and to some extent the time the CPU spends asking.
