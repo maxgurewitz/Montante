@@ -10,7 +10,7 @@ import { folkSkins } from "./folkSplats";
 import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
-import { arena, flying, living, Study, Wave } from "./rules/schema";
+import { arena, Facing, flying, living, Study, Wave } from "./rules/schema";
 import { nextWave, pickFight } from "./rules/waves";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
@@ -126,7 +126,11 @@ export class StudyTools {
     this.depth.oninput = () => this.shadeBodies();
     this.depth.onpointerup = () => this.depth.blur();
     this.shadeStill.onchange = () => { this.shadeStill.blur(); this.tell(); };
-    this.shadeView.onchange = () => { this.shadeView.blur(); this.lookOn(); };
+    this.shadeView.onchange = () => { this.shadeView.blur(); this.lookOn();
+      // Come round to the front. From there the view can be turned as usual.
+      const { me } = this.show;
+      if (this.shadeView.value && me !== undefined) this.cameraman.yaw = Facing.yaw[me] + Math.PI + .6;
+    };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
