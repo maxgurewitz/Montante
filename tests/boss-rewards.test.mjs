@@ -1143,7 +1143,8 @@ test("only spills belonging to victims of the current strike receive its pigment
 
 test("every creature and head cycles through its vocal takes, including across refills",async()=>{
   const {readFile}=await import("node:fs/promises");
-  const clips=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
+  const read=async bank=>JSON.parse(await readFile(new URL(`../src/${bank}.json`,import.meta.url)));
+  const clips=await read("combat-foley"),recorded=await read("creature-voices");
   const decks=new VoiceDeck(),offsets=new Set();
   for(const voice of [...bestiary.map(s=>s.species),"lionHead","ramHead","serpentHead"]){
     const families=voice==="turkey-vulture" ? ["Stalk","Attack","Hurt","Death"] :
@@ -1155,8 +1156,8 @@ test("every creature and head cycles through its vocal takes, including across r
       for(let n=0;n<20;n++){
         for(const [i,actor] of actors.entries()){
           const cue=decks.pick(actor,voice,family);
-          assert.ok(cue.startsWith(voice+family));assert.ok(clips[cue][1]>.25);
-          assert.notEqual(cue,last[i]);last[i]=cue;picks[i].add(cue);offsets.add(clips[cue][0]);
+          assert.ok(cue.startsWith(voice+family));assert.notEqual(cue in clips,cue in recorded);assert.ok((clips[cue] ?? recorded[cue])[1]>.25);
+          assert.notEqual(cue,last[i]);last[i]=cue;picks[i].add(cue);offsets.add(clips[cue]?.[0] ?? `recorded ${recorded[cue][0]}`);
           if(n%5===4){assert.equal(picks[i].size,5);picks[i].clear();}
         }
       }
