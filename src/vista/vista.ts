@@ -73,7 +73,7 @@ vec3 softly(sampler2D map,vec2 uv,float wide){
   vec2 a=texel*across*vec2(.62,.22), b=texel*across*vec2(-.22,.62);
   return .25*(textureLod(map,uv+a,lod).rgb+textureLod(map,uv-a,lod).rgb+textureLod(map,uv+b,lod).rgb+textureLod(map,uv-b,lod).rgb);
 }
-float softness(float far){return clamp(log2(far/5000.),0.,2.8);}
+float softness(float far){return clamp(log2(far/7500.),0.,2.8);}
 // Shadows of clouds that drift over land and sea.
 float shadeAt(vec2 p){
   vec2 q=p/15000.+seconds*vec2(.00045,-.00018);
@@ -87,7 +87,7 @@ vec3 keyLight(){return dayPart()>.4 ? normalize(vec3(daylight.solar.x,max(daylig
 const vec4 chosen[8]=vec4[8](
   vec4(-.335,.245,.150,.110), vec4(.055,.150,.085,.070), vec4(.205,.005,.050,.040), vec4(-.66,.120,.090,.045),
   vec4(-1.40,.205,.210,.095), vec4(-2.30,.150,.130,.070), vec4(2.92,.085,.120,.055), vec4(.56,.030,.060,.040));
-float lightOn(float az,float rise,vec2 p,float far){
+float lightOn(float az,float rise,float far){
   // The edge of the light is ragged, for it fell through clouds.
   vec2 rag=textureLod(ripple,vec2(az*1.3+seconds*.0006,rise*2.6),1.).rg-.5;
   float much=0.;
@@ -98,7 +98,8 @@ float lightOn(float az,float rise,vec2 p,float far){
     much=max(much,(1.-smoothstep(.40,1.6,length(d)))*(.86+.14*sin(seconds*.07+float(i)*2.1)));
   }
   // Over the low land it goes in long pools, with sharp borders.
-  vec2 q=p/vec2(9000.,5200.)+seconds*vec2(.00055,-.0002);
+  // How far it is is only known in steps, so it may count for little.
+  vec2 q=vec2(az*1.5+seconds*.00055,log2(far/1000.)*.34-seconds*.0002)+rag*.10;
   float n=.68*textureLod(ripple,q,1.).g+.32*textureLod(ripple,q*3.1+.4,1.).r;
   return max(much,smoothstep(.49,.63,n)*(1.-smoothstep(9500.,12500.,far)));
 }
@@ -207,9 +208,12 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   vec2 wide=textureLod(when,uv,5.5).rg*6.4+vec2(5.6,12.);
   float reached=mix(1.,smoothstep(wide.x-.9,wide.x+.9,hour)*(1.-smoothstep(wide.y-.9,wide.y+.9,hour)),smoothstep(-.06,.02,daylight.solar.y));
   float sun=max(0.,dot(n,daylight.solar))*shone*dayPart(), az=atan(ray.x,-ray.z), rise=asin(ray.y);
+  // At a ridge the distance runs over from this hill to the one behind. What is
+  // lit there goes by what lies just below.
+  float nearer=1000.*pow(50.,min(textureLod(when,uv,2.).b,min(textureLod(when,uv-vec2(0.,.007),2.).b,textureLod(when,uv-vec2(0.,.015),2.).b)));
   // Where the sun is behind the mountains they stand black, but it still finds
   // its way down into the valleys.
-  float high01=smoothstep(600.,1800.,high), on=lightOn(az,rise,p,far)*mix(mix(.70,.10,high01),1.,reached);
+  float high01=smoothstep(600.,1800.,high), on=lightOn(az,rise,nearer)*mix(mix(.70,.10,high01),1.,reached);
   float remote=smoothstep(10500.,18000.,far), face=smoothstep(mix(-.05,-.25,remote),mix(.98,.80,remote),dot(n,raking(ray,remote))), gold=on*face;
   float moon=max(0.,dot(n,daylight.direction))*(1.-dayPart());
   // Just before the sun comes and after it has gone, the heights glow.
@@ -225,12 +229,12 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   a*=1.+falls*(.9*textureLod(ripple,vec2(az*19.,high/420.+seconds*.055),0.).b-.25);
   // In the dark the land is one mass, and hides what is in it.
   float gray=dot(a,vec3(.25,.62,.13)), leafy=smoothstep(.02,.24,(a.g-max(a.r,a.b))/max(.01,a.g))*(1.-smoothstep(.16,.42,gray));
-  vec3 mass=mix(a,textureLod(tone,uv,3.).rgb,.55);
+  vec3 mass=mix(a*(1.+.6*leafy),textureLod(tone,uv,3.).rgb,.55-.30*leafy);
   mass=mix(vec3(dot(mass,vec3(.25,.62,.13))),mass,.45);
   vec3 shaded=mass*(sky*mix(vec3(.30,.29,.26),vec3(.66,.74,.92),remote)+daylight.direct*(sun*.10+.015));
   // And light is a color: the green of summer turns fresh and yellow in it, the
   // woods of autumn turn to gold, and snow and rock only grow warm.
-  vec3 gilt=mix(a*vec3(1.10,1.,.84),gray*leafLight,.72*leafy)*(1.+.9*leafy)*(1.-.42*smoothstep(.34,.80,gray));
+  vec3 gilt=mix(a*vec3(1.10,1.,.84),gray*leafLight,.45*leafy)*mix(1.,.55+13.*gray,leafy)*(1.-.42*smoothstep(.34,.80,gray));
   vec3 lit=shaded+gilt*(daylight.direct*gold*mix(2.3,1.75,dayPart())+sky*.35*on)+a*(bounce*.3+moon*daylight.direct*.25+glow*vec3(1.10,.40,.30)*.95+falls*daylight.ambient*.35);
   vec3 mirrored=skyLight(normalize(vec3(ray.x,.10+.10*a.g,ray.z)));
   lit=mix(lit,mirrored*mix(.45,.85,on)+daylight.direct*.35*pow(max(0.,dot(normalize(vec3(ray.x,0.,ray.z)),normalize(vec3(daylight.solar.x,0.,daylight.solar.z)))),10.)*dayPart(),wet);
@@ -417,7 +421,7 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-const summerLeaf = new T.Vector3(1.16, 1.34, .36), autumnLeaf = new T.Vector3(1.75, 1.12, .30);
+const summerLeaf = new T.Vector3(1.06, 1.27, .44), autumnLeaf = new T.Vector3(1.75, 1.12, .30);
 
 export class Vista {
   readonly mesh: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;

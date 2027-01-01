@@ -203,12 +203,24 @@ inline uint8_t eight(float v) { return (uint8_t)lrintf(255 * clamp01(v)); }
 
 // ---- Fine things that are only worked out where they are looked at
 struct Look { V3 tone, normal; float high; };
-inline float conifers(float x, float y, float *own) {
-  // Crowns, two sizes, as the nearest cone of a jittered grid.
-  const float pitch = 15; int i = (int)floorf(x / pitch), j = (int)floorf(y / pitch); float best = 0; *own = 0;
-  for (int b = j - 1; b <= j + 1; b++) for (int a = i - 1; a <= i + 1; a++) {
-    uint32_t r = hashed(a, b, 5); float px = (a + .5f + .8f * ((r & 255) / 255.f - .5f)) * pitch, py = (b + .5f + .8f * ((r >> 8 & 255) / 255.f - .5f)) * pitch, tall = 13 + 13 * (r >> 16 & 255) / 255.f;
-    float h = tall * (1 - hypotf(x - px, y - py) / (pitch * .62f)); if (h > best) best = h, *own = (r >> 24) / 255.f;
+// Woods, as they are painted: heaps of round crowns, each of them light above and
+// nearly black where it meets the next, with a few that stand out over the rest,
+// and pointed firs higher up. From afar a true crown would be a speck, so they are
+// drawn larger the farther they are, and never smaller than the eye can tell.
+struct Canopy { float high, top, own, fir; };
+inline Canopy canopy(float x, float y, float wide, float dense, float firs) {
+  const float level = max(0.f, log2f(wide / 17)), grow = level - floorf(level); Canopy best{ 0, 0, .5f, 0 };
+  for (int k = 0; k < 2; k++) {
+    float pitch = 17 * exp2f(floorf(level) + k); int seed = 50 + (int)floorf(level) + k, i = (int)floorf(x / pitch), j = (int)floorf(y / pitch);
+    for (int b = j - 1; b <= j + 1; b++) for (int a = i - 1; a <= i + 1; a++) {
+      // The sizes change with the distance, tree by tree.
+      float turn = chance(a, b, seed + 300); if (k ? turn > grow : turn < grow * .9f) continue;
+      if (chance(a, b, seed + 400) > dense) continue;
+      uint32_t h = hashed(a, b, seed); float u = (h & 255) / 255.f, v = (h >> 8 & 255) / 255.f, w = (h >> 16 & 255) / 255.f, own = (h >> 24) / 255.f;
+      bool fir = chance(a, b, seed + 500) < firs; float px = (a + .5f + .8f * (u - .5f)) * pitch, py = (b + .5f + .8f * (v - .5f)) * pitch, R = pitch * (fir ? .36f + .14f * w : .52f + .26f * w), d = hypotf(x - px, y - py) / R; if (d >= 1) continue;
+      float dome = fir ? 1 - d : sqrtf(1 - d * d), tall = pitch * (fir ? .15f + (1.0f + .7f * w) * dome : .18f + .30f * own + (w > .9f ? .45f : 0) + .58f * dome);
+      if (tall > best.high) best = { tall, dome, own, fir ? 1.f : 0.f };
+    }
   }
   return best;
 }
@@ -253,6 +265,10 @@ const Horn horns[] = {
 // the other, and lead the eye to the range. Which way, how far, and how high.
 typedef vector<V3> Line;
 const Line hills_[] = {
+  // The first of them begin right below the meadow, and frame the view.
+  { { -92, 3100, 200 }, { -76, 2800, 430 }, { -62, 2800, 455 }, { -50, 2950, 330 }, { -40, 3200, 190 }, { -31, 3500, 60 } },
+  { { 40, 3700, 40 }, { 50, 3200, 210 }, { 63, 2900, 360 }, { 77, 2900, 300 }, { 92, 3300, 110 } },
+  { { 122, 3500, 90 }, { 138, 3000, 330 }, { 155, 2800, 440 }, { 172, 2900, 350 }, { -174, 3200, 210 }, { -160, 3500, 80 } },
   { { -98, 5200, 560 }, { -84, 5600, 830 }, { -72, 5900, 760 }, { -62, 6300, 590 }, { -52, 6900, 430 }, { -43, 7600, 230 }, { -37, 8200, 40 } },
   { { -84, 8800, 1250 }, { -72, 9000, 1480 }, { -63, 9300, 1220 }, { -54, 9700, 1130 }, { -45, 10200, 760 }, { -37, 10700, 420 }, { -31, 11000, 90 } },
   { { -58, 12200, 1900 }, { -49, 12400, 2050 }, { -41, 12500, 1560 }, { -34, 12600, 1250 }, { -29, 12700, 700 } },
@@ -302,7 +318,7 @@ void raise(Land &l) {
   }
   for (const Line &line : hills_) for (size_t i = 0; i + 1 < line.size(); i++) {
     b.count += 11; auto there = [&](V3 p) { float a = p.x * pi / 180; return V3{ p.y * sinf(a), p.y * cosf(a), p.z }; }; V3 p = there(line[i]), q = there(line[i + 1]);
-    b.crests.push_back({ p.x, p.y, p.z, q.x, q.y, q.z, .50f, .50f, true, 420 });
+    b.crests.push_back({ p.x, p.y, p.z, q.x, q.y, q.z, .50f, .50f, true, min(420.f, .09f * line[i].y) });
     // Folds run down from them on both sides.
     for (int side = -1; side <= 1; side += 2) for (int k = 0; k < 2; k++) { float at = (k + .25f + .5f * b.luck(60 + k + side)) / 2, way = atan2f(q.y - p.y, q.x - p.x) + side * (1.1f + .5f * b.luck(63 + k)), x = mix(p.x, q.x, at), y = mix(p.y, q.y, at), h = mix(p.z, q.z, at) - 15, go = h / .40f; b.crests.push_back({ x, y, h, x + go * cosf(way), y + go * sinf(way), 10, .62f, .62f, false, 260 }); }
   }
@@ -471,20 +487,32 @@ void lookAround(const string &folder) {
     }
     // Green climbs the lower slopes, steep as they are, and gives up by and by.
     float climbs = .62f * step01(2000, 500, h) * step01(3000, 7000, r), fineWood = fbm(x / 170, y / 170, 4, 305);
-    float wood = step01(2050, 1750, h + 260 * fbm(x / 900, y / 900, 4, 300)) * step01(1.25f, .80f, steep + .35f * fineWood + .35f * stroke - climbs) * step01(-.10f, .06f, fbm(x / 1300, y / 1300, 5, 310) + .30f * step01(.10f, .32f, steep) + .09f) * step01(8, 30, h);
-    float own = 0, tree = 0;
-    if (wood > .02f && r < 16000) { float k = step01(.35f, .6f, wood + .3f * noise(x / 40, y / 40, 33)); tree = k * conifers(x, y, &own); float o2; float g = max(2.5f, .5f * fine); if (k > 0) { dx += k * .55f * clamp01(7 / fine) * (conifers(x + g, y, &o2) - conifers(x - g, y, &o2)) / (2 * g); dy += k * .55f * clamp01(7 / fine) * (conifers(x, y + g, &o2) - conifers(x, y - g, &o2)) / (2 * g); } wood = k; }
-    else own = .5f;
+    float wood = step01(2050, 1750, h + 260 * fbm(x / 900, y / 900, 4, 300)) * step01(1.25f, .80f, steep + .35f * fineWood + .35f * stroke - climbs) * step01(-.10f, .06f, fbm(x / 1300, y / 1300, 5, 310) + .30f * step01(.10f, .32f, steep) + .05f + .03f * step01(6000, 8000, r)) * step01(8, 30, h);
+    Canopy tree{ 0, 0, .5f, 0 }; float wide = max(17.f, .0068f * r), dense = 0;
+    if (wood > .02f && r < 24000) {
+      // Groves and single trees at the borders, and clearings with a shape.
+      dense = step01(.25f, .75f, wood + .30f * noise(x / 110, y / 110, 33) + .30f * noise(x / 330, y / 330, 34)) * .97f;
+      float firs = step01(350, 1150, h + 330 * fbm(x / 800, y / 800, 3, 36)) * .93f + .05f, g = max(.07f * wide, .5f * fine); tree = canopy(x, y, wide, dense, firs);
+      // The heaps are heaped up themselves, and leaves make them rough.
+      // Their sizes may not follow the distance smoothly, or they would be drawn out along the view.
+      const float level = log2f(wide / 17), fade = level - floorf(level), a0 = 17 * exp2f(floorf(level)), a1 = 2 * a0;
+      auto heap = [](float px, float py, float a) { return 1.1f * a * fbm(px / (4.2f * a), py / (4.2f * a), 2, 37) + .16f * a * noise(px / (.24f * a), py / (.24f * a), 38); };
+      auto lumps = [&](float px, float py) { return (1 - fade) * heap(px, py, a0) + fade * heap(px, py, a1); };
+      float here = lumps(x, y), less = min(1.f, dense * 1.6f); auto held = [](float v) { return max(-1.7f, min(1.7f, v)); };
+      dx += less * held((canopy(x + g, y, wide, dense, firs).high - tree.high + lumps(x + g, y) - here) / g); dy += less * held((canopy(x, y + g, wide, dense, firs).high - tree.high + lumps(x, y + g) - here) / g); detail += less * max(0.f, here);
+    }
     sx += dx; sy += dy; float nz = 1 / sqrtf(1 + sx * sx + sy * sy); out.normal = { -sx * nz, -sy * nz, nz };
-    out.high = h + detail + tree;
+    out.high = h + detail + tree.high;
     float mottled = fbm(x / 260, y / 260, 5, 320), fineSpeck = fbm(x / 30, y / 30, 3, 330), broad = fbm(x / 2600, y / 2600, 4, 340);
     // From the bottom up: meadows, wood, alps, rock, snow.
     V3 grass = mix(V3{ .082f, .118f, .036f }, V3{ .158f, .150f, .062f }, clamp01(.45f + 1.1f * mottled + .5f * broad)), t = grass;
     V3 alp = mix(V3{ .15f, .165f, .055f }, V3{ .22f, .195f, .095f }, clamp01(.5f + 1.4f * mottled)); t = mix(t, alp, step01(1250, 1900, h));
-    V3 needles = mix(V3{ .020f, .045f, .020f }, V3{ .060f, .095f, .030f }, clamp01(.35f * own + .5f * step01(900, 100, h) + .5f * mottled)); t = mix(t, needles, wood * .95f);
-    if (tree > 0) { t.x *= .55f + .045f * tree * .6f; t.y *= .55f + .045f * tree * .6f; t.z *= .6f + .04f * tree * .6f; }
+    // Every crown has a green of its own, from nearly blue to nearly yellow.
+    V3 leaf = mix(mix(V3{ .034f, .068f, .022f }, V3{ .118f, .150f, .038f }, clamp01(.15f + .75f * tree.own + .5f * mottled)), mix(V3{ .016f, .038f, .022f }, V3{ .040f, .070f, .032f }, tree.own), tree.fir);
+    float lightOf = tree.high > 0 ? .20f + 1.05f * tree.top * tree.top : .16f; leaf = { leaf.x * lightOf, leaf.y * lightOf, leaf.z * lightOf };
+    t = mix(t, leaf, tree.high > 0 ? .97f : .80f * step01(.35f, .9f, dense));
     float strata = sinf((h + .25f * x * .2f + 40 * mottled) / 27) * .5f + .5f; V3 rock = mix(V3{ .175f, .158f, .145f }, V3{ .335f, .305f, .270f }, clamp01(.22f * strata + .48f + .35f * mottled + .3f * fineSpeck + .8f * stroke)); rock = mix(rock, V3{ .30f, .235f, .185f }, .5f * clamp01(.4f + 2 * broad));
-    t = mix(t, rock, max(step01(.78f, 1.10f, steep + .12f * fineSpeck + .28f * stroke + .3f * mottled - climbs), step01(1950, 2500, h + 300 * mottled + 260 * stroke) * .9f));
+    t = mix(t, rock, (1 - .9f * step01(0, 4, tree.high)) * max(step01(.78f, 1.10f, steep + .12f * fineSpeck + .28f * stroke + .3f * mottled - climbs), step01(1950, 2500, h + 300 * mottled + 260 * stroke) * .9f));
     // Snow lies longest where the sun comes least, and slides off what is steep.
     float shade = .5f + .5f * (-out.normal.y * .9f + .2f), line = 2450 - 900 * (shade - .5f) + 1100 * fbm(x / 3400, y / 3400, 3, 345) + 300 * mottled + 620 * stroke;
     // Rock comes through along the ribs of a face, more of it the steeper it is.
@@ -508,7 +536,7 @@ void lookAround(const string &folder) {
         float stride = max(1.2f, r * .00042f);
         if (h > .3f) {
           // Look closer only if something here can rise above what is in front.
-          float best = atan2f(h + 45 - curve - eyeHeight, r); int reach = (int)((best - low) / pixel);
+          float best = atan2f(h + 45 + .022f * r - curve - eyeHeight, r); int reach = (int)((best - low) / pixel);
           if (reach >= row) {
             Look k = sample(x, y, r, fine); float tall = atan2f(k.high - curve - eyeHeight, r); int to = min(rows - 1, (int)floorf((tall - low) / pixel - .5f));
             if (to >= row) {
