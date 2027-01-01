@@ -3,6 +3,7 @@ import type { Clearing } from "./worldSeed";
 import { shadowReceiver } from "./shadowReceiver";
 import { yearShader, yearUniforms } from "./season";
 import * as T from "three";
+import { browShader } from "./brow";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { bedPeriod, gravelEdges, heightRange, lawnRange, patchPeriod, patchSize, patchWarp, familyGain, sampleTexel, shaleEdges, shalePeriod,
@@ -514,7 +515,12 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
       mudHorizon:{value:horizons[3]},mudMaterial:{value:mudMaterial},
       groundSlopes:{value:detail.slopes},groundShale:{value:detail.shale},
     });
-    shader.vertexShader = 'varying vec3 terrainWorld;\n' + shader.vertexShader.replace(
+    shader.vertexShader = 'varying vec3 terrainWorld;\n' + daylightShader + browShader + shader.vertexShader.replace(
+      '#include <begin_vertex>', `#include <begin_vertex>
+      // The plane lies on its back. Marks in the soil are never that far away.
+      #ifndef USE_INSTANCING
+        transformed.z-=fallAway((modelMatrix*vec4(transformed,1.)).xz);
+      #endif`).replace(
       '#include <worldpos_vertex>', `#include <worldpos_vertex>
       vec4 groundPoint=vec4(transformed,1.);
       #ifdef USE_INSTANCING

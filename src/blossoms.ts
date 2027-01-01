@@ -1,4 +1,5 @@
 import * as T from "three";
+import { browShader } from "./brow";
 import { daylightShader, dayNight } from "./dayNight";
 import { noise } from "./soil";
 import { groundY } from "./world";
@@ -90,7 +91,7 @@ export class Petals {
     geometry.instanceCount = 0;
     this.mesh = new T.Mesh(geometry, new T.ShaderMaterial({
       side: T.DoubleSide, uniforms: { daylight: dayNight.uniform, time: this.time },
-      vertexShader: daylightShader + /* glsl */`
+      vertexShader: daylightShader + browShader + /* glsl */`
       attribute vec4 from; // where, and when
       attribute vec4 push; // how fast it is thrown, and seconds until it lands
       attribute vec4 tint;
@@ -110,7 +111,7 @@ export class Petals {
         p+=(u*position.x*.72+v*position.y)*size+vec3(0.,.004*lies,0.);
         at=position.xy;
         lit=moonlit(tint.rgb)*(daylight.ambient+daylight.direct*(.30+.55*abs(dot(n,daylight.direction))));
-        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*viewMatrix*vec4(p.x,p.y-fallAway(p.xz),p.z,1.);
       }`,
       fragmentShader: /* glsl */`
       varying vec2 at;

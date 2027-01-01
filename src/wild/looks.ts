@@ -1,5 +1,6 @@
 import * as T from "three";
 import { cloudShader } from "../cloudLight";
+import { browShader } from "../brow";
 import { daylightShader } from "../dayNight";
 import { fairyLight, fairyLightShader } from "../fairyLight";
 import { grassPigmentShader } from "../groundSurface";
@@ -24,6 +25,7 @@ export const cutLasts = 8;
 // lower, but nothing on itself.
 export const lightShader = /* glsl */`
 ${daylightShader}
+${browShader}
 ${cloudShader}
 ${fairyLightShader}
 ${seasonShader}
@@ -228,7 +230,7 @@ void main(){
   ink=bloodTone(blood,wet)*irradiance+.010*wet*low*daylight.direct*sun;
   across=vec3(side,type==2. ? 1. : 0.,s);
   grown=vec4(size*full*s+3.*lone,lone,leaf && !tuft ? 1. : 0.,age_);
-  vec4 mvPosition=viewMatrix*vec4(p,1.);
+  vec4 mvPosition=viewMatrix*vec4(p.x,p.y-fallAway(p.xz),p.z,1.);
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 #endif
@@ -362,7 +364,7 @@ void main(){
   }
 #endif
   light=mix(light,snowLight(daylight.ambient+daylight.direct*sun*max(0.,facing)),.35*cold*smoothstep(.55,.9,n.y));
-  vec4 mvPosition=viewMatrix*vec4(p,1.);
+  vec4 mvPosition=viewMatrix*vec4(p.x,p.y-fallAway(p.xz),p.z,1.);
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 }`;
@@ -499,7 +501,7 @@ void main(){
   nature=vec4(kind.x,kind.y,kind.z,kind.w);
   trodden=sort<1.5 ? treadsNear(p.xz) : 0.;
   year3=vec3(yearLook,cold);
-  vec4 mvPosition=viewMatrix*vec4(p,1.);
+  vec4 mvPosition=viewMatrix*vec4(p.x,p.y-fallAway(p.xz),p.z,1.);
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 #endif
@@ -658,7 +660,7 @@ export const rimMaterial = (uniforms: Shared) => new T.ShaderMaterial({ name: "W
     inside=position.y*length(modelMatrix[2].xyz);
     at=vec3(world.x,SOIL+.006,world.z);
     cold=snowCover>0. ? winterPart(seasonTurn.w==0. ? 0. : seasonAge(at.xz),vec2(.3,1.4),vec2(1.,2.)) : 0.;
-    vec4 mvPosition=viewMatrix*vec4(at,1.);
+    vec4 mvPosition=viewMatrix*vec4(at.x,at.y-fallAway(at.xz),at.z,1.);
     gl_Position=projectionMatrix*mvPosition;
     #include <fog_vertex>
   }`,

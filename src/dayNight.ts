@@ -57,6 +57,8 @@ export class DayNightCycle {
     // is, how much rain falls, how hard it blows (below zero the air stands
     // still), and a clock for the drops.
     wet:0, rain:0, gale:0, seconds:0,
+    // Around which spot the land falls away, and how fast (see brow.ts).
+    brow:new T.Vector3(),
   }};
   // How the weather dims and tints the light. `stamp` tells that it has changed.
   readonly mood = { gloom:0, green:0, flash:0, haze:0, stamp:0 };
@@ -140,6 +142,7 @@ struct Daylight {
   vec3 direction, solar, lunar, direct, ambient, horizon, zenith;
   float twilight, diffusion, shadowStrength, fairyGlowScale;
   float wet, rain, gale, seconds;
+  vec3 brow;
 };
 uniform Daylight daylight;
 float skyDiffuse(float ndl) {
@@ -196,6 +199,27 @@ vec3 horizonLight(vec3 ray) {
 }
 `;
 
+// The clear sky, with the sun and the moon in it.
+export const skyShader = /* glsl */`
+vec3 skyLight(vec3 ray) {
+  float height=smoothstep(-.015,.70,ray.y);
+  vec3 horizon=horizonLight(ray);
+  vec3 color=mix(horizon,daylight.zenith,height);
+  // The afterglow sits in a shallow layer above the limb.
+  float belt=exp(-70.*(ray.y-.105)*(ray.y-.105));
+  color+=daylight.twilight*belt*vec3(.090,.022,.049)*(1.-max(dot(ray,daylight.solar),0.));
+  float sun=max(dot(ray,daylight.solar),0.), moon=max(dot(ray,daylight.lunar),0.);
+  float above=smoothstep(-.008,.014,ray.y);
+  color+=daylight.direct*(.12*pow(sun,14.)+.25*pow(sun,150.)
+    +.88*smoothstep(.99976,.99995,sun))*above*smoothstep(-.13,.01,daylight.solar.y);
+  color+=vec3(.55,.71,1.)*(.055*pow(moon,64.)+.65*smoothstep(.99977,.99994,moon))
+    *above*smoothstep(-.04,.12,daylight.lunar.y);
+  vec3 farAir=mix(daylight.horizon,daylight.zenith,.25*daylight.twilight);
+  color=mix(color,farAir,daylight.twilight*(1.-smoothstep(-.025,.095,ray.y)));
+  return color;
+}
+`;
+
 // Ordinary Three materials (the lift, the canvas and small props) share the
 // same world-space direction as the splats. Their local lamps stay independent.
 export function addWorldLighting(scene: T.Scene) {
@@ -208,29 +232,15 @@ export function addWorldLighting(scene: T.Scene) {
     vertexShader:`varying vec3 skyRay;
       void main(){skyRay=position; vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
         gl_Position=clip.xyww;}`,
-    fragmentShader:daylightShader+`
+    fragmentShader:daylightShader+skyShader+`
       varying vec3 skyRay;
       void main(){
-        vec3 ray=normalize(skyRay);
-        float height=smoothstep(-.015,.70,ray.y);
-        vec3 horizon=horizonLight(ray);
-        vec3 color=mix(horizon,daylight.zenith,height);
-        // The afterglow sits in a shallow layer above the limb.
-        float belt=exp(-70.*(ray.y-.105)*(ray.y-.105));
-        color+=daylight.twilight*belt*vec3(.090,.022,.049)*(1.-max(dot(ray,daylight.solar),0.));
-        float sun=max(dot(ray,daylight.solar),0.), moon=max(dot(ray,daylight.lunar),0.);
-        float above=smoothstep(-.008,.014,ray.y);
-        color+=daylight.direct*(.12*pow(sun,14.)+.25*pow(sun,150.)
-          +.88*smoothstep(.99976,.99995,sun))*above*smoothstep(-.13,.01,daylight.solar.y);
-        color+=vec3(.55,.71,1.)*(.055*pow(moon,64.)+.65*smoothstep(.99977,.99994,moon))
-          *above*smoothstep(-.04,.12,daylight.lunar.y);
-        vec3 farAir=mix(daylight.horizon,daylight.zenith,.25*daylight.twilight);
-        color=mix(color,farAir,daylight.twilight*(1.-smoothstep(-.025,.095,ray.y)));
+        vec3 color=skyLight(normalize(skyRay));
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,
   }));
-  dome.frustumCulled=false; dome.renderOrder=100;
+  dome.name="Sky"; dome.frustumCulled=false; dome.renderOrder=100;
   scene.add(dome);
   const sync=()=>{
     const light=dayNight.uniform.value;

@@ -76,6 +76,18 @@ Which server the page uses is decided when it is built. [The publishing workflow
 
 A link can lead the QA page to another server: `?fixture=co-op&server=name.example:443&transport=websocket`. For a WebTransport server that signed its own certificate, `&cert=` gives the fingerprint. The clearing shows which server a link leads to. Only open links from people you trust, as whoever runs the server sees your address and could spoil your game. The main game ignores such links.
 
+### Speaking to your partner (a trial)
+
+The plan is that a player can speak, and the partner sees the words over the fighter's head and hears them as babble. So far there is only [a page that tries it out](https://montante.maxgurewitz.com/qa/hearing) on a player's own device (`hearing.html`): how fast it listens, what the microphone does to the sound of the game, and whether the game's own babble is taken for words.
+
+```ts
+// src/hearing: the player's voice never leaves the device
+microphone -> ear(worker) -> { k: "heard", text: "Behind you." }    // one thread, beside the game
+play(voiceFrom(takes)("Behind you.", "partner"))                     // src/babble.mjs, the fairy's tongue
+```
+
+The ear is [Moonshine](https://github.com/moonshine-ai/moonshine)'s smallest English model that listens along, under the MIT licence. It is about 60 MB with its engine, in files of their own that no page fetches before its player asks for it. A build gets them from their makers once, and checks them against the hashes in `tools/hearing.mjs`. The engine needs memory that threads share, so the page has to be [cross-origin isolated](https://developer.mozilla.org/docs/Web/API/Window/crossOriginIsolated) (`public/_headers`).
+
 ### How the game is put together
 
 There is one game state and one set of rules. The same state and the same inputs always give the same next state, bit for bit, on any machine.
@@ -293,6 +305,8 @@ Tall and short grass both use the sun or moon direction, the density of their ne
 The oaks (`src/crown.ts`) carry about 5,000 sprigs of solid leaves each, on boughs that grow from the trunk the rules know. The sun is followed through every crown, a little in each frame. They sway in the gusts that cross the grass, a third of them blossom in spring, and gusts strip them before the snow comes. Leaves, boughs and trunks between the camera and your fighter draw back, and so do those in front of your ally. [How they came to be](docs/tree-rendering.md).
 
 Under a landing or a slam the shock runs outward through tall and short grass, which bends over several pictures and swings back a little. [grassFall.ts](src/grassFall.ts) holds how fast each kind falls and how far it swings.
+
+Choose **The far land** to look out over horned peaks, waterfalls, a bay with islands, the open sea and a sky full of clouds. The great landscape painters of the 19th century set its tone: the light is stronger than it could be, the mist hangs before the summits, and nothing that people made is in sight. It is on trial there, in summer only, and no other page has it. **Just the view** keeps the camera low behind the fighter, who can walk about and turn it, and a slider sets the time of day. **Waves** brings ordinary packs without bosses, and the camera rises to the land whenever it is quiet. It is down again a second before anybody comes, or as soon as you draw the sword, and **Break** says how long it stays quiet. Nobody could draw that much land as it plays, so `tools/bake_vista.cpp` sculpts it once, with rivers and rain to wear it down, and looks around from this hill. For every direction the pictures in `src/vista` hold the color of the land, its slope, how far it is, and from when until when the sun reaches it. The clouds keep how much light comes through them from each side. So the game can light all of it for any hour, with the shadows of whole mountains, for the price of one picture on the sky. The water is worked out as it plays. To hide where the near land ends, the ground falls away beyond 19 metres like the brow of a hill (`src/brow.ts`), which the usual view never sees. To bake it again, run the commands at the top of that file. Open [the view](https://montante.maxgurewitz.com/qa/?fixture=vista), [at sunset](https://montante.maxgurewitz.com/qa/?fixture=vista&hour=17.6), or [the waves](https://montante.maxgurewitz.com/qa/?fixture=vista&view=waves).
 
 Choose **The four seasons** to look at any part of the year without playing up to it. **Season** switches between spring, summer, autumn and winter. **Next season** goes on through the year in its order, so winter comes only after autumn and goes into spring. Each change spreads from where you stand and takes 20 seconds. It crosses the land that the camera shows at a pace that turns about as much of the picture every second. The slider beside the button holds it at any moment. Add `season` to the address to start in one of them. [Open the seasons fixture](https://montante.maxgurewitz.com/qa/?fixture=seasons).
 
