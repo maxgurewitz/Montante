@@ -27,3 +27,21 @@ And for color, trees and hills:
 | `church-heart-of-the-andes.jpg` (F. E. Church, *Heart of the Andes*, 1859, a detail) | A huge white dome far behind brown and violet ridges, each paler than the one before it. |
 | `wood-with-a-stream.jpg` (painter not known to us) | Dark trees that frame a bright gap with water in it. |
 | `ford-below-the-hills.jpg` (painter not known to us) | Violet hills under soft white cloud, and trees with airy, separate clumps of leaves. |
+
+## How the weather works
+
+One clock moves everything: `src/vista/drama.ts` turns seconds into one moment of a storm that goes round in 264 seconds (calm, gathering, storm, clearing).
+
+```ts
+const now = dramaAt(clock)            // wind, cover, rain, swell, lightning, the shaft of light …
+farLand.update(now)                   // sea, sky, woods, snow, mist
+meadow.weather = onMeadow(dramaAt(clock - 1.6))   // the same gust, a little later
+
+// While the view is up, and never otherwise:
+each frame: paint half of the far land into a small picture; show the last whole one, turned to the camera
+if (most frames come late) picture.size *= .86
+```
+
+- The sea has waves with a real height. The ray of each pixel goes on until it meets one. `coast.webp` says how far the shore is, so that they turn to it, stand up and break.
+- `skyline.webp` says where the snow is that the wind tears off.
+- The test page tells how many pictures a second there are in the fight, in the raised view and in between.

@@ -258,8 +258,8 @@ const Horn horns[] = {
   { -177, 17400, 2600, 1, 200, 800 }, { 167, 13400, 2900, -1, 150, 0 }, { 156, 16400, 1900, 1, 150, 700 }, { 143, 13800, 2000, -1, 100, 500 }, { 121, 17500, 1500, 1, 0, 300 },
   // Islands.
   { 27, 11800, 1000, 1, -40, 260 }, { 31.5f, 13000, 480, 1, -40, 0 }, { 47, 17800, 1250, -1, -40, 500 }, { 53, 18500, 600, 1, -40, 0 }, { 41, 25500, 1900, 1, -40, 0 }, { 68, 23500, 1150, -1, -40, 900 }, { 86, 15500, 800, 1, -40, 300 },
-  // The crag by the bay.
-  { 12, 4300, 620, -1, 5, 0 }, { 9.2f, 4420, 330, 1, 5, 0 }, { 14.6f, 4350, 270, 1, 5, 0 },
+  // A low rock at the near shore.
+  { 12, 6100, 800, -1, -30, 0 }, { 9.3f, 6250, 430, 1, -30, 0 }, { 14.5f, 6150, 330, 1, -30, 0 },
 };
 // 2 The middle distance: long wooded hills that come in from the sides, one behind
 // the other, and lead the eye to the range. Which way, how far, and how high.
@@ -308,7 +308,7 @@ void raise(Land &l) {
       float way = atan2f(q.y - p.y, q.x - p.x); for (int k = 0; k < 2; k++) for (int side = -1; side <= 1; side += 2) { float at = .25f + .5f * k + .2f * b.luck(32 + k); b.count += 3; b.ridge(mix(p.x, q.x, at), mix(p.y, q.y, at), mix(p.z, q.z, at) - 25, way + side * (1.0f + .4f * b.luck(34)), .84f + .22f * b.luck(35), 2600, max(200.f, mix(p.z, q.z, at) - 2000 - 1100 * b.luck(36)), 2); }
     } }
   for (const Horn &p : horns) {
-    float a = p.az * pi / 180, x = p.r * sinf(a), y = p.r * cosf(a), along = p.sheer > 0 ? -a : pi - a; b.count += 97; bool crag = p.r < 5000; float k = b.sharp = crag ? 2.6f : 1;
+    float a = p.az * pi / 180, x = p.r * sinf(a), y = p.r * cosf(a), along = p.sheer > 0 ? -a : pi - a; b.count += 97; bool crag = p.r < 7000; float k = b.sharp = crag ? 2.6f : 1;
     // One long ridge, one sheer one, and three or four across the range.
     float front = -pi / 2 - a, ex = x, ey = y, eh = p.high;
     // Some end in a broken wall and not in a point.
@@ -350,7 +350,7 @@ void raise(Land &l) {
   Land far; far.n = m; far.cell = one; far.h = wet;
   #pragma omp parallel for schedule(dynamic, 16)
   for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
-    size_t k = l.at(i, j); if (up[k] < 5) continue; float x = l.x(i), y = l.x(j), dry = read(far, far.h, x, y), away = hypotf(x, y), foot = away < 5500 ? 1 : .05f + .95f * step01(-200, min(3000.f, .9f * max(up[k], 400.f)), dry + 500 * fbm(x / 1500, y / 1500, 3, 621));
+    size_t k = l.at(i, j); if (up[k] < 5) continue; float x = l.x(i), y = l.x(j), dry = read(far, far.h, x, y), away = hypotf(x, y), foot = away < 6900 ? 1 : .05f + .95f * step01(-200, min(3000.f, .9f * max(up[k], 400.f)), dry + 500 * fbm(x / 1500, y / 1500, 3, 621));
     if (l.h[k] > 0 || up[k] > 30) l.h[k] = max(l.h[k], up[k] * foot);
   }
 }
