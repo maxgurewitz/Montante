@@ -153,6 +153,12 @@ test("it never says the same thing twice running, and only a dog brings its soun
   treads("grass");
   sound.snowDepth = () => .12;
   treads("snow");
+  // Snow is no more than a little louder, for it sounds brighter than the rest.
+  const { snowSteps } = await server.ssrLoadModule("/src/gameSound.ts"), loud = [];
+  sound.mixer.play = (_group, _bank, _start, _length, _at, volume) => loud.push(volume);
+  const mean = depth => { sound.snowDepth = () => depth; loud.length = 0; for (let i = 0; i < 200; i++) sound.paw(at, true, 6); return loud.reduce((a, b) => a + b) / 200; };
+  assert.ok(Math.abs(mean(.12) / mean(0) - snowSteps.paw) < .03);
+  sound.mixer.play = (_group, bank, start) => bank === sound.stepBank && trod.push(start);
   sound.iceUnder = () => true;
   treads("ice");
 });

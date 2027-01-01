@@ -43,7 +43,13 @@ function silk() {
 export const gustShader=/*glsl*/`
 vec2 gustAt(vec2 root,float time){
   float wave=dot(root,vec2(.71,-.38))-time*1.81+.74*sin(.87*root.y+.53*time);
-  return vec2(wave,smoothstep(-.69,1.,sin(wave)+.33*sin(2.43*wave-root.y*.61)));
+  float blow=smoothstep(-.69,1.,sin(wave)+.33*sin(2.43*wave-root.y*.61));
+  // Foul weather sends long, fast fronts across it. gale.ts has the same sum.
+  if(daylight.gale>0.){
+    float front=dot(root,vec2(.43,-.23))-3.7*time+.9*sin(.31*root.y+.4*time);
+    blow+=daylight.gale*(.35+.95*smoothstep(-.6,1.,sin(front)+.35*sin(2.7*front+.5*root.y)));
+  }else if(daylight.gale<0.)blow*=1.+daylight.gale;
+  return vec2(wave,blow);
 }
 `;
 

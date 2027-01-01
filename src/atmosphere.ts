@@ -134,12 +134,17 @@ export class Atmosphere {
   private readonly uniforms;
   private readonly motes;
   private lastHour=-1;
+  private lastMood=0;
+  // Fog and blown snow, which lie over the picture and under the shafts.
+  veil?:{render(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,depth:T.DepthTexture,size:T.Vector2):void};
   private light=atmosphereAt(dayNight.hour);
   private minutes?:Float32Array;
   readonly composite={
     shaftMap:{value:this.volume.texture},
     shaftColor:{value:new T.Color()},
     shaftsOn:{value:false},
+    veilMap:{value:null as T.Texture|null},
+    veilOn:{value:false},
   };
 
   constructor(scene:T.Scene, shadows:FigureShadows){
@@ -178,8 +183,9 @@ export class Atmosphere {
 
   update(dt:number,player:T.Vector3,height:number){
     const u=this.uniforms;
-    if(this.lastHour!==dayNight.hour){
+    if(this.lastHour!==dayNight.hour || this.lastMood!==dayNight.mood.stamp){
       this.lastHour=dayNight.hour;
+      this.lastMood=dayNight.mood.stamp;
       const light=this.light=atmosphereAt(dayNight.hour);
       if(this.minutes){
         const offset=(Math.round(dayNight.hour*60)%1440)*minuteStride;
@@ -188,6 +194,8 @@ export class Atmosphere {
         weather.diffusion=this.minutes[offset+5];
         weather.direct.fromArray(this.minutes,offset+6);
         weather.ambient.fromArray(this.minutes,offset+9);
+        weather.direct.multiply(dayNight.left.direct);
+        weather.ambient.multiply(dayNight.left.ambient);
       }
       weather.layer=light.layer;
       u.hue.value.setRGB(1,light.green,light.blue);
@@ -206,7 +214,7 @@ export class Atmosphere {
     // Snow lays the dust, so that no beam of light shows in it.
     const {cover,turn:{value:turn}}=winter, settling=T.MathUtils.smoothstep(turn.z,.5,4);
     const dusty=!cover.value ? 1 : turn.w>0 ? 1-settling : turn.w<0 ? settling : 0;
-    this.composite.shaftColor.value.copy(u.hue.value).multiplyScalar(this.light.power*dusty);
+    this.composite.shaftColor.value.copy(u.hue.value).multiplyScalar(this.light.power*dusty*(1-dayNight.mood.gloom));
     this.motes.visible=!winter.cover.value && weather.enabled && this.light.count>0 && this.light.dustLight>0;
     this.composite.shaftsOn.value=weather.enabled && this.light.power*dusty>0;
   }
@@ -220,6 +228,7 @@ export class Atmosphere {
   }
 
   render(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,depth:T.DepthTexture,size:T.Vector2){
+    this.veil?.render(renderer,camera,depth,size);
     if(!this.composite.shaftsOn.value)return;
     this.volume.setSize(Math.ceil(size.x/4),Math.ceil(size.y/4));
     this.uniforms.sceneDepth.value=depth;

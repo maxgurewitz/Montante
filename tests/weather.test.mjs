@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "vite";
+
+let server, course, dayNight, galeAt;
+before(async () => {
+  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
+  course = await server.ssrLoadModule("/src/weather/course.ts");
+  ({ dayNight } = await server.ssrLoadModule("/src/dayNight.ts"));
+  ({ galeAt } = await server.ssrLoadModule("/src/gale.ts"));
+});
+after(async () => { await server?.close(); });
+
+test("every season has weather of its own, which begins and ends with a clear sky", () => {
+  const { kinds, kindNames, skyAt, channels } = course;
+  assert.deepEqual(new Set(kindNames.map(name => kinds[name].season)), new Set(["spring", "summer", "autumn", "winter"]));
+  for (const name of kindNames) {
+    const { seconds } = kinds[name], first = skyAt(name, 0), last = skyAt(name, seconds);
+    for (const channel of channels) {
+      assert.ok(Math.abs(first[channel]) < 1e-9, `${name} starts with ${channel}`);
+      // The land stays wet for a while. All else is over.
+      if (channel !== "wet") assert.ok(Math.abs(last[channel]) < 1e-9, `${name} ends with ${channel}`);
+      let before = first[channel];
+      for (let t = 0; t <= seconds; t += 1 / 30) {
+        const now = skyAt(name, t)[channel];
+        assert.ok(now >= (channel === "gale" ? -1 : 0) && now <= 1, `${name} ${channel} ${now}`);
+        assert.ok(Math.abs(now - before) < .06, `${name} ${channel} jumps at ${t}`);
+        before = now;
+      }
+    }
+  }
+});
+
+test("the air stands still before the storm, and the land dries after the rain", () => {
+  const { skyAt } = course;
+  assert.ok(skyAt("storm", 9.5).gale < -.9 && skyAt("storm", 9.5).rain === 0);
+  assert.ok(skyAt("storm", 13).gale > .9);
+  assert.ok(skyAt("storm", 70).rain === 0 && skyAt("storm", 70).wet > .7 && skyAt("storm", 66).steam > .9);
+});
+
+test("lightning is seen before it is heard, and never flickers fast", () => {
+  const { flashAt, thunderOf, kinds } = course, { strikes, seconds } = kinds.storm;
+  thunderOf("storm").forEach(({ at, far }, i) => assert.ok(at > strikes[i][0] + .4 && far === strikes[i][1]));
+  // No more than three flashes in any second.
+  const rises = [];
+  for (let t = 0, was = 0, up = false; t < seconds; t += .004) {
+    const now = flashAt("storm", t);
+    if (now > was + 1e-4 && !up) { rises.push(t); up = true; } else if (now < was) up = false;
+    was = now;
+    assert.ok(now <= 1);
+    assert.ok(flashAt("storm", t, true) < .2);
+  }
+  assert.ok(rises.length >= strikes.length);
+  rises.forEach((t, i) => assert.ok(rises.filter(other => other >= t && other < t + 1).length <= 3));
+  assert.equal(flashAt("fog", 20), 0);
+});
+
+test("a clear day has the light it always had, and a storm takes the sun and gives it back", () => {
+  const { mood, uniform: { value: light } } = dayNight;
+  dayNight.setHour(15);
+  const read = () => [light.direct, light.ambient, light.horizon, light.zenith].flatMap(color => color.toArray()).concat(light.diffusion, light.shadowStrength, dayNight.fog.density);
+  const clear = read();
+  Object.assign(mood, { gloom: 1, green: 1, haze: .5 });
+  dayNight.setHour(15);
+  const dark = read();
+  assert.ok(dark[0] < .35 * clear[0] && dark[4] < clear[4]);
+  assert.ok(dayNight.left.direct.r < .35 && light.shadowStrength < clear[13] && dayNight.fog.density > clear[14]);
+  mood.flash = 1;
+  dayNight.setHour(15);
+  assert.ok(light.ambient.b > dark[5] + .5);
+  Object.assign(mood, { gloom: 0, green: 0, haze: 0, flash: 0 });
+  dayNight.setHour(15);
+  assert.deepEqual(read(), clear);
+  assert.deepEqual(dayNight.left.direct.toArray(), [1, 1, 1]);
+});
+
+test("cloth feels nothing on a clear day and the gale in a storm", () => {
+  const { value } = dayNight.uniform;
+  value.seconds = 12;
+  for (const gale of [0, -1]) { value.gale = gale; assert.equal(galeAt(3, 4), 0); }
+  value.gale = 1;
+  const felt = Array.from({ length: 200 }, (_, i) => { value.seconds = i * .1; return galeAt(3, 4); });
+  assert.ok(Math.min(...felt) >= .35 && Math.max(...felt) <= 1.3 + 1e-9 && Math.max(...felt) - Math.min(...felt) > .8);
+  value.gale = 0;
+});

@@ -18,7 +18,8 @@ export interface Habitat {
   splash(x: number, z: number, force: number): void;
   wings(x: number, z: number, many: number): void;
 }
-export interface Season { spring: number; autumn: number; winter: boolean; hour: number }
+// `foul` weather sends all that flies into hiding. `rain` is what frogs like.
+export interface Season { spring: number; autumn: number; winter: boolean; hour: number; foul?: boolean; rain?: boolean }
 
 const { damp, lerp, clamp, euclideanModulo } = MathUtils, tau = 2 * Math.PI, { hypot, sin, cos, atan2, sqrt } = Math;
 // Tests can replace it with something that repeats itself.
@@ -77,7 +78,7 @@ export class Animals {
   update(dt: number, at: Walker, walkers: readonly Walker[], season: Season, fight: boolean) {
     if (!dt) return;
     if (fight) this.alarm(); else this.threat = Math.max(0, this.threat - dt);
-    const day = season.hour > 5.9 && season.hour < 19.2;
+    const day = season.hour > 5.9 && season.hour < 19.2 && !season.foul;
     for (const insect of this.insects) this.buzz(insect, dt, at, walkers, season, day);
     this.coverts.forEach((_, flock) => this.gather(flock, dt, at, walkers, season, day));
     for (const bird of this.birds) this.fly(bird, dt, walkers);
@@ -87,8 +88,8 @@ export class Animals {
   }
 
   // ---- Butterflies, bees and dragonflies
-  private wanted(kind: Insect["kind"], { spring, autumn, winter }: Season, day: boolean) {
-    if (winter || !day || this.threat) return false;
+  private wanted(kind: Insect["kind"], { spring, autumn, winter, foul }: Season, day: boolean) {
+    if (winter || foul || !day || this.threat) return false;
     return kind === 2 ? spring < .5 && autumn < .4 : spring > .5;
   }
   private place(kind: Insect["kind"], from: Spot | Walker, reach: number): Spot | undefined {
@@ -248,10 +249,10 @@ export class Animals {
   }
 
   // ---- Frogs
-  private leap(o: Frog, dt: number, at: Walker, walkers: readonly Walker[], { autumn, winter }: Season) {
+  private leap(o: Frog, dt: number, at: Walker, walkers: readonly Walker[], { autumn, winter, rain }: Season) {
     const { habitat } = this;
     if (o.state === "gone") {
-      o.wait -= dt;
+      o.wait -= rain ? 3 * dt : dt;
       if (o.wait > 0 || winter || autumn > .7 || this.threat) return;
       o.wait = between(.4, 1.2);
       // Walk from a place in the water to its bank.

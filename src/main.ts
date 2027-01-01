@@ -528,12 +528,14 @@ function draw(dt: number) {
   // The picture.
   const moving = live() || mode === "dying";
   if (moving) killFlash.update(dt);
+  stage.weather?.update(moving ? dt : 0, clock, camera, mine.at, [mine.at, ...show.others.map(({ fig }) => fig.root.position), ...show.hounds.map(({ root }) => root.position), ...field.footing()], canvas.height);
   stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height);
   const { others } = show;
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper, show.hounds);
   stage.season.update(moving ? dt : 0);
   stage.follow();
   study.showSeason();
+  study.showWeather();
   stage.snow.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, show.hounds, clock, moving ? dt : 0, middle);
   heat.begin();

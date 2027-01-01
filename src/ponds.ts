@@ -273,6 +273,7 @@ void main(){
   float activeArea=1.-smoothstep(.41,.49,max(abs(uv.x),abs(uv.y)));
   vec4 wake=texture2D(field,uv+.5);
   vec2 ripple=(wake.rg-128./255.)*activeArea;
+  if(daylight.rain>0.)ripple+=.20*rainRings(p);
   ripple*=open;
   vec2 slope=(wind*open+ripple*.94)+tilt*grown.x;
   vec3 n=normalize(vec3(slope.x,1.,slope.y));

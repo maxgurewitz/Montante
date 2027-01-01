@@ -219,11 +219,11 @@ function sprigShape() {
   }
   return { position: new T.Float32BufferAttribute(position, 3), normal: new T.Float32BufferAttribute(normal, 3), leaf: new T.Float32BufferAttribute(leaf, 3), index: new T.Uint16BufferAttribute(index, 1) };
 }
-const oneLeaf = () => {
+export const oneLeaf = () => {
   const flat = leafOutline.map(([x, y]) => [x * 1.16, y - .5, .16 * Math.abs(x) - .22 * (y - .5) ** 2]);
   return { position: new T.Float32BufferAttribute(flat.flat(), 3), leaf: new T.Float32BufferAttribute(leafOutline.flatMap(([x, y]) => [x / .25, y, 0]), 3), index: new T.Uint16BufferAttribute(leafFaces, 1) };
 };
-function instanced(shape: Record<string, T.BufferAttribute>) {
+export function instanced(shape: Record<string, T.BufferAttribute>) {
   const geometry = new T.InstancedBufferGeometry(), { index, ...rest } = shape;
   geometry.setIndex(index);
   for (const [name, attribute] of Object.entries(rest)) geometry.setAttribute(name, attribute);
@@ -277,7 +277,7 @@ export function foliage({ at, turn, soft, tone }: Leafage, wood: T.BufferGeometr
 }
 
 // ---- Color and light
-const leafShader = daylightShader + cloudShader + fairyLightShader + gustShader + seasonShader + yearShader + /* glsl */`
+export const leafShader = daylightShader + cloudShader + fairyLightShader + gustShader + seasonShader + yearShader + /* glsl */`
 #include <fog_pars_vertex>
 uniform float time;
 uniform FairyLight companion;
@@ -327,9 +327,10 @@ vec3 leafLight(vec3 pigment, vec3 p, vec3 facing, vec3 volume, float sunSeen, fl
   vec3 sky=daylight.ambient*(.16+1.16*skySeen)*(.70+.34*n.y);
   vec3 bounce=daylight.direct*vec3(.075,.058,.032)*(.5-.5*n.y)*(.4+.6*skySeen);
   vec3 h=normalize(eye+key);
-  float sheen=pow(max(0.,dot(facing,h)),26.)*waxy*(.55+.9*gust);
+  float sheen=pow(max(0.,dot(facing,h)),26.)*waxy*(.55+.9*gust)*(1.+2.6*daylight.wet);
+  pigment*=1.-.20*daylight.wet;
   vec3 lit=pigment*(sky*1.18+bounce+daylight.direct*sun*direct)+glow*daylight.direct*sun
-    +vec3(.95,1.,.86)*(daylight.direct*sun*sheen*.13+daylight.ambient*skySeen*pow(1.-abs(dot(facing,eye)),4.)*.05);
+    +vec3(.95,1.,.86)*(daylight.direct*sun*sheen*.13+daylight.ambient*skySeen*pow(1.-abs(dot(facing,eye)),4.)*(.05+.16*daylight.wet));
   lit+=pigment*(fairyIrradiance(companion.position-p,own)+(companion.amber.y>-900. ? amberIrradiance(companion.amber-p,own) : vec3(0.)));
   return lit;
 }
@@ -503,7 +504,7 @@ void main() {
 const clock = { value: 0 };
 const common = () => ({ ...T.UniformsUtils.clone(T.UniformsLib.fog), daylight: dayNight.uniform, ...cloudUniforms, companion: fairyLight,
   snowCover: winter.cover, seasonTurn: winter.turn, ...yearUniforms, time: clock });
-const paint = (vertexShader: string, uniforms: Record<string, T.IUniform>) =>
+export const leafPaint = (vertexShader: string, uniforms: Record<string, T.IUniform>) =>
   new T.ShaderMaterial({ vertexShader, fragmentShader: leafFragment, fog: true, side: T.DoubleSide, uniforms: { ...common(), ...uniforms } });
 
 // The leaves of one standing oak. The shapes are shared by all of its kind, and
@@ -521,7 +522,7 @@ export class Canopy {
   private readonly spot = new T.Vector3();
   private readonly size = new T.Vector3();
   constructor(flex: T.IUniform, released: T.IUniform, viewer: T.Vector3) {
-    this.mesh = new T.Mesh(new T.InstancedBufferGeometry(), paint(sprigVertex, {
+    this.mesh = new T.Mesh(new T.InstancedBufferGeometry(), leafPaint(sprigVertex, {
       treeFlex: flex, releasedLeaves: released, cutPlane: { value: whole.clone() }, treeViewer: { value: viewer }, sprigs: { value: 1 }, keep: { value: 1 } }));
     this.mesh.name = "Oak leaves";
     this.mesh.matrixAutoUpdate = false;
@@ -602,7 +603,7 @@ export class Litter {
     geometry.setAttribute("from", new T.InstancedBufferAttribute(from, 4));
     geometry.instanceCount = many;
     geometry.boundingSphere = new T.Sphere(new T.Vector3(0, 2, 0), 8);
-    this.mesh = new T.Mesh(geometry, paint(leafShader + /* glsl */`
+    this.mesh = new T.Mesh(geometry, leafPaint(leafShader + /* glsl */`
       attribute vec3 leaf;
       attribute vec4 from;
       uniform float standing;
@@ -666,7 +667,7 @@ export class Litter {
 export function blownLeaves(moving: T.InstancedBufferGeometry) {
   const geometry = instanced(oneLeaf());
   for (const name of ["center", "radii", "pigment", "rotation"]) geometry.setAttribute(name, moving.getAttribute(name));
-  const mesh = new T.Mesh(geometry, paint(leafShader + /* glsl */`
+  const mesh = new T.Mesh(geometry, leafPaint(leafShader + /* glsl */`
     attribute vec3 leaf, center, radii, pigment;
     attribute vec4 rotation;
     void main() {

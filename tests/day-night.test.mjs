@@ -402,6 +402,21 @@ test("gravel deposits have dirt gaps between their walkable stone pockets",async
   }
 });
 
+test("a boot that stands on a stone leaves its mark, and one in the air does not",async()=>{
+  const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
+  const {Object3D,Vector4,MeshBasicMaterial}=await import("three");
+  const terrain=new MeshBasicMaterial(),trail=new Footprints((x,z,out)=>Object.assign(out,{dirt:1,rock:0,grass:0,damp:0}),new Vector4(),terrain),boot=new Object3D(),told=[];
+  trail.trod=(sole,x,z,yaw,right)=>told.push([sole,x,z,yaw,right]);
+  try{
+    boot.position.set(1,.33,0);boot.rotation.y=.4;
+    trail.plant(boot,true,1,1);
+    assert.equal(told.length,0,"it hangs in the air");
+    trail.plant(boot,true,1,1,.28);
+    assert.equal(told.length,1);assert.equal(told[0][0],boot);assert.equal(told[0][4],true);
+    assert.ok(Math.abs(told[0][3]-.4)<1e-6);
+  }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();}
+});
+
 test("left and right bootprints register at the planted soles, carry the ground mix, and fade on the game clock",async()=>{
   const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
   const {Object3D,Matrix4,Vector3,Vector4,MeshBasicMaterial}=await import("three");

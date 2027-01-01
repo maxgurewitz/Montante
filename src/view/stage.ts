@@ -29,6 +29,8 @@ type PondModule = Awaited<typeof pondAssets>;
 const wildAssets = import("../wild/wilds");
 type WildModule = Awaited<typeof wildAssets>;
 
+type Weather = import("../weather/weather").Weather;
+
 export interface Country {
   seed: number;
   // There are ponds, and the first oak stands where the seed puts it, not where
@@ -67,6 +69,8 @@ export class Stage {
   lawn?: Lawn;
   // The small things of the land and its animals, on trial in a fixture.
   wilds?: Wilds;
+  // The weather, on trial in a fixture.
+  weather?: Weather;
   readonly snow: Snow;
   readonly season = new SeasonTurn();
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
@@ -288,7 +292,10 @@ export class Stage {
     if (snowLies(p.x, p.z)) this.snow.spatter(p, travel, lethal, pigment);
   }
   // A dog sets down a foot.
-  paw(x: number, z: number, yaw: number, load: number) { if (snowLies(x, z)) this.snow.paw(x, z, yaw, load); }
+  paw(x: number, z: number, yaw: number, load: number, foot: object) {
+    if (snowLies(x, z)) this.snow.paw(x, z, yaw, load);
+    this.wilds?.tread(foot, x, z, yaw, 2, load, this.ground.sampleSurface(x, z, this.footprints.mix));
+  }
   // Something heavy comes down.
   // `run` is how far it pushes the snow along (dx, dz).
   dent(at: T.Vector3, radius: number, load: number, dx = 0, dz = 0, run = 0) {

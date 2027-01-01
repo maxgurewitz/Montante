@@ -10,6 +10,7 @@ import { seasonShader, winter, yearUniforms } from "../season";
 import type { FigureShadows } from "../shadows";
 import { type Gore, goreShader } from "./gore";
 import { stoneRoomShader } from "./room";
+import { treadLook, treadNear, treadShader, type Treads } from "./treads";
 import { barkScan } from "../treeSurface";
 import { groundY } from "../world";
 
@@ -61,8 +62,8 @@ vec4 shadowOf(vec3 p){
 const castFragment = "void main(){gl_FragColor=vec4(1.,gl_FragCoord.z,0.,1.);}";
 
 export interface Ground { hatch: T.Vector4; canvasClearing: T.Vector3; partnerCanvas: T.Vector4 }
-export const sharedUniforms = (shadows: FigureShadows, ground: Ground, gore: Gore) => ({
-  ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...yearUniforms, ...gore.uniforms, snowCover: winter.cover, seasonTurn: winter.turn, fairy: fairyLight,
+export const sharedUniforms = (shadows: FigureShadows, ground: Ground, gore: Gore, treads: Treads) => ({
+  ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...yearUniforms, ...gore.uniforms, ...treads.uniforms, snowCover: winter.cover, seasonTurn: winter.turn, fairy: fairyLight,
   liftOpening: { value: ground.hatch }, canvasClearing: { value: ground.canvasClearing }, partnerCanvas: { value: ground.partnerCanvas },
   time: { value: 0 }, surface: { value: pondTop }, rockTile: { value: rock.target.texture }, barkScan,
 });
@@ -216,7 +217,7 @@ void main(){
   float diffuse=(petal ? .72 : .44+.26*abs(dot(tangent,daylight.direction))+.12*side*dot(way,vec2(.6,-.8)))+(.10*gust.y+.42*back)*s;
   float sun=sunAt(p);
   vec3 irradiance=low*(daylight.ambient*(petal ? 1.2 : 1.)+daylight.direct*sun*diffuse+lampsAt(p,vec3(0.,1.,0.)));
-  light=tone*irradiance;
+  light=rained(tone*irradiance,tangent,eye,sun,low*s,fract(lone*31.7+own));
   // Smooth leaves shine where they face the light.
   if(leaf && !tuft)light+=.014*(1.-cold)*low*daylight.direct*sun*pow(max(0.,1.-abs(dot(tangent,normalize(eye+daylight.direction)))),12.);
   // Some leaves of a plant catch more of it than others, and what has pooled
@@ -455,6 +456,8 @@ const solidsVertex = lightShader + roomShader + stoneRoomShader + castShader + /
 varying vec3 at, facing, local, year3;
 varying vec4 paint;  // from the model: a color or a place on the bark, and the sort
 varying vec4 nature; // height, a random number, how narrow, moss
+varying float trodden;
+${treadShader}${treadNear}
 #endif
 attribute vec4 tone, spot, kind;
 void main(){
@@ -494,6 +497,7 @@ void main(){
   facing=normalize(n);
   at=p; local=sort<.5 ? p-vec3(root.x,SOIL,root.y) : position; paint=tone;
   nature=vec4(kind.x,kind.y,kind.z,kind.w);
+  trodden=sort<1.5 ? treadsNear(p.xz) : 0.;
   year3=vec3(yearLook,cold);
   vec4 mvPosition=viewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mvPosition;
@@ -506,6 +510,8 @@ ${lightShader}
 uniform sampler2D rockTile, barkScan;
 varying vec3 at, facing, local, year3;
 varying vec4 paint, nature;
+varying float trodden;
+${treadShader}${treadLook}
 void main(){
   vec3 n=normalize(facing), eye=normalize(cameraPosition-at), color;
   float high=at.y-SOIL, open=mix(.42,1.,smoothstep(0.,.11,high)), wet=0., rough=0.;
@@ -572,6 +578,21 @@ void main(){
     color=mix(nut,mix(vec3(.045,.030,.017),vec3(.185,.135,.080),scales),paint.x);
     wet=.18*(1.-paint.x);
   }
+  if(trodden>0.){
+    // Only what faces up was under the sole. Soil stays on the rough of the
+    // stone, and water turns it dark and shining. Moss is pressed flat.
+    vec2 tread=treadsAt(at.xz,rough)*smoothstep(.45,.75,normalize(facing).y)*(1.-year3.z);
+    color*=1.-.30*max(tread.x,tread.y);
+    color=mix(color,vec3(.058,.034,.020)*(.50+.9*rough),.86*tread.y*(1.-.5*daylight.wet));
+    color*=1.-.42*tread.x;
+    // A film of water lies smooth over the grain.
+    n=normalize(mix(n,normalize(facing),.75*tread.x));
+    wet=max(wet,.34*tread.x);
+  }
+  if(daylight.wet>0.){
+    color*=1.-.36*daylight.wet*(.4+.6*max(0.,n.y));
+    wet=max(wet,daylight.wet*(.30+.55*max(0.,n.y))*(1.-year3.z));
+  }
   float sun=sunAt(at), facingSun=dot(n,daylight.direction);
   vec3 light=daylight.ambient*open*(.62+.42*n.y)+daylight.direct*sun*mix(open,1.,.5)*(paint.w>1.5 && paint.w<2.5 ? clamp((facingSun+.35)/1.35,0.,1.) : max(0.,facingSun))+open*lampsAt(at,n);
   color*=light;
@@ -582,8 +603,13 @@ void main(){
   }
   if(year3.z>0. && paint.w<1.5){
     // Snow lies on whatever faces up.
-    float snow=smoothstep(.52,.66,n.y*.72+.34*rough+.05*nature.y-1.2*(1.-year3.z)-(nature.w<0. && paint.w<.5 ? .10 : 0.));
-    color=mix(color,snowLight(daylight.ambient*(.78+.22*n.y)*vec3(.96,1.,1.05)+daylight.direct*sun*clamp((facingSun+.16)/1.16,0.,1.)),snow);
+    // A boot packs it down, dense and blue, and here and there through to what is below.
+    vec4 tread=snowTread(at.xz);
+    float snow=smoothstep(.52,.66,n.y*.72+.34*rough+.05*nature.y-1.2*(1.-year3.z)-(nature.w<0. && paint.w<.5 ? .10 : 0.)-tread.x*(.07+.34*(1.-rough))+.10*tread.y);
+    vec3 lies=normalize(n-2.5*vec3(tread.z,0.,tread.w));
+    float sunny=clamp((dot(lies,daylight.direction)+.16)/1.16,0.,1.)*(1.-.42*tread.x);
+    vec3 glow=daylight.ambient*(.78+.22*lies.y)*(1.-.34*tread.x)*vec3(.96,1.,1.05)+daylight.direct*sun*sunny;
+    color=mix(color,snowLight(glow*mix(vec3(1.),vec3(.65,.71,.77),.85*tread.x)),snow);
   }
   // Blood lies in blots on top, gathers in the pits, and runs down the sides.
   vec4 blood=bloodAt(at.xz);

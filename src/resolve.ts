@@ -52,7 +52,8 @@ export class SplatResolve {
         }`,
       fragmentShader: `
         uniform sampler2D colorMap, depthMap;
-        uniform sampler2D shaftMap;
+        uniform sampler2D shaftMap, veilMap;
+        uniform bool veilOn;
         uniform vec3 shaftColor;
         uniform bool shaftsOn;
         // Bilateral upsampling keeps bright air behind a silhouette from
@@ -73,6 +74,20 @@ export class SplatResolve {
         float eyeDepth(vec2 uv) {
           float n = clipRange.x, f = clipRange.y;
           return (n*f) / max(.00001, f - texture2D(depthMap, uv).r * (f-n));
+        }
+        // The same for fog, whose own light is in rgb and what it lets through in
+        // alpha. Each of its pixels was worked out at the depth in its middle.
+        vec4 veil(vec2 uv,float depth) {
+          vec2 size=vec2(textureSize(veilMap,0)), base=floor(uv*size-.5), f=uv*size-.5-base;
+          vec4 sum=vec4(0.);
+          float all=0.;
+          for(int i=0;i<4;i++){
+            vec2 corner=vec2(i%2,i/2), at=(base+corner+.5)/size, w=mix(1.-f,f,corner);
+            float delta=abs(eyeDepth(at)-depth), weight=(w.x*w.y+.01)/(1.+14.*delta*delta);
+            sum+=texture2D(veilMap,at)*weight;
+            all+=weight;
+          }
+          return sum/max(1e-5,all);
         }
         ${pulseRefraction}
         ${killGrade}
@@ -102,6 +117,7 @@ export class SplatResolve {
           }
           color /= coverage;
           color *= 1.-occlusion*.060;
+          if(veilOn){vec4 over=veil(uv,centerZ);color=color*over.a+over.rgb;}
           if(shaftsOn)color+=shaftColor*scattering(uv,centerZ);
           gl_FragColor = vec4(gradeScene(color),1.);
           #include <tonemapping_fragment>

@@ -208,6 +208,52 @@ export class StudyTools {
     };
   }
   private showMusic() {}
+  // One button for each kind of weather starts and stops it. It brings its own
+  // season, and the hour at which its light is best.
+  private async openWeather() {
+    const { stage } = this;
+    if (!devFixtures || this.weatherReady) return;
+    this.weatherReady = true;
+    const [{ Weather }, { kinds, kindNames }] = await Promise.all([import("./weather/weather"), import("./weather/course")]);
+    const weather = stage.weather ??= new Weather(stage), moment = input("weather-moment"), hold = button("weather-hold");
+    const begin = (name: (typeof kindNames)[number]) => {
+      const { season, hour } = kinds[name];
+      if (this.picked !== season) { this.season.value = season; this.applySeason(); }
+      this.time.value = String(Math.round(hour * 60));
+      this.applyTime();
+      weather.start(name);
+    };
+    const buttons = kindNames.map(name => {
+      const node = document.createElement("button");
+      node.type = "button";
+      node.textContent = kinds[name].label;
+      node.onclick = () => { node.blur(); if (weather.kind === name) weather.stop(); else begin(name); };
+      return { name, node };
+    });
+    el("weather-kinds").replaceChildren(...buttons.map(({ node }) => node));
+    hold.onclick = () => { hold.blur(); weather.held = !weather.held && weather.running; };
+    moment.oninput = () => weather.hold(moment.valueAsNumber);
+    moment.onpointerup = () => moment.blur();
+    this.showWeather = () => {
+      if (!this.scene.weather) return;
+      const { kind, age, held, seconds } = weather;
+      for (const { name, node } of buttons) {
+        const on = String(name === kind);
+        if (node.getAttribute("aria-pressed") !== on) node.setAttribute("aria-pressed", on);
+      }
+      const label = held ? "Go on" : "Hold", told = kind ? `${Math.floor(age)} s` : "Clear";
+      if (hold.textContent !== label) hold.textContent = label;
+      hold.disabled = moment.disabled = !kind;
+      if (kind) moment.max = String(seconds);
+      if (document.activeElement !== moment) moment.value = String(age);
+      if (el("weather-seconds").textContent !== told) el("weather-seconds").textContent = told;
+    };
+    // The address can ask for one, and for a moment of it that is held.
+    const asked = kindNames.find(name => name === query.get("weather")), at = Number(query.get("moment") ?? NaN);
+    if (asked && this.scene.weather) { begin(asked); if (at >= 0) weather.hold(at); }
+  }
+  private weatherReady = false;
+  showWeather() {}
   private get id(): string { return this.scene.id; }
   private get pistol() { return this.id === "wheellock"; }
   // The comparison switch belongs to fixtures. Everywhere else the guard, the
@@ -244,6 +290,8 @@ export class StudyTools {
     if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.scene = fixtureOf(fixture);
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
+    this.stage.weather?.clear();
+    if (this.scene.weather) void this.openWeather();
     const { scene } = this;
     const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : scene.horns ? hornsHour : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
@@ -266,7 +314,11 @@ export class StudyTools {
     hornShine.value = !horns || this.newHorns.checked ? 1 : 0;
     this.cameraman.close = horns && this.closer.checked ? hornsYaw : undefined;
   }
-  private applySeason() { this.stage.setSeason(this.picked!); }
+  private applySeason() {
+    // Each kind of weather belongs to one season.
+    this.stage.weather?.clear();
+    this.stage.setSeason(this.picked!);
+  }
   // The year goes round in its order, out from where the fighter stands.
   private next() {
     const { stage, season, show: { mine: { at } } } = this;
@@ -310,6 +362,9 @@ export class StudyTools {
     game.toggleAttribute("data-winter", this.studied && playing);
     game.toggleAttribute("data-music", !!this.scene.music);
     el("season-music").hidden = !this.scene.music;
+    el("weather-tools").hidden = !this.scene.weather;
+    // There is room for one of the two.
+    this.turnSeason.hidden = this.moment.closest("label")!.hidden = !!this.scene.weather;
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
