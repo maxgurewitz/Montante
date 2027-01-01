@@ -2,14 +2,13 @@ import { url } from "virtual:body-shade";
 import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearShade } from "../bodyShade";
 import { dayNight } from "../dayNight";
 import type { Figure } from "../figures";
+import { gather } from "../modelPack";
 import type { Show } from "./show";
 import type { Stage } from "./stage";
 
 async function download(): Promise<ShadeBake> {
   try {
-    const { ok, status, body } = await fetch(url);
-    if (!ok) throw Error(`The shade of the bodies answered ${status}.`);
-    return unpackShade(new Uint8Array(await new Response(body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
+    return unpackShade(await gather([url], () => {}));
   } catch (error) {
     // Whoever stands in the way of the sun still darkens them without it.
     console.warn(error);

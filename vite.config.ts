@@ -8,6 +8,7 @@ import { armbandWords, fairyScript } from "./src/fairyScript";
 import { grizzlyScript } from "./src/grizzlyScript";
 import { bakeVoice } from "./tools/bake_fairy_voice.mjs";
 import { strayClips } from "./tools/encyclopedia/source.mjs";
+import { cutUp } from "./tools/file_sizes.mjs";
 import { modelPath, shadePath } from "./tools/model_path.mjs";
 
 const speeches = new Map<string, readonly [name: string, script: ReadonlyMap<string, string>]>([
@@ -80,9 +81,10 @@ export default defineConfig({
     load(source) {
       if (source !== "\0virtual:models") return;
       const path = modelFile();
-      return path ? `import url from ${JSON.stringify(normalizePath(path) + "?url")};
-        export { url };
-        export const size = ${statSync(path).size};` : "export const url = undefined, size = 0;";
+      if (!path) return "export const urls = [], size = 0;";
+      const parts = cutUp(path);
+      return parts.map((part, i) => `import part${i} from ${JSON.stringify(normalizePath(part) + "?url")};`).join("\n") + `
+        export const urls = [${parts.map((_, i) => "part" + i)}], size = ${statSync(path).size};`;
     },
   }, {
     name: "encyclopedia-clips",
