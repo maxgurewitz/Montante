@@ -558,7 +558,9 @@ async function prepare() {
   }
   stage.resize();
   reset(false);
-  await prepareShaders(stage, show);
+  await study.loadShades();
+  study.shadeCast();
+  await prepareShaders(stage, show, study.shadeFigure);
   laidOut = true;
   menus.hear();
   if (document.hidden) desk.tell({ k: "hidden", on: true });

@@ -2,6 +2,7 @@ import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame, measureSwitches } from "./frameCost";
 import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearShade } from "./bodyShade";
+import type { Figure } from "./figures";
 import { dayNight, waveHour } from "./dayNight";
 import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
@@ -23,6 +24,7 @@ const el = (id: string) => document.getElementById(id)!, game = el("game");
 const button = (id: string) => el(id) as HTMLButtonElement, input = (id: string) => el(id) as HTMLInputElement;
 export const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 export const query = new URLSearchParams(location.search);
+const openedForShades = !!fixtureOf(query.get("fixture") as FixtureId).shades;
 const foeNames: Record<Foe, string> = {
   bull: "Minotaur", crocodile: "Crocodile", goat: "Ram", wolf: "Wolf", hyena: "Hyena", monkey: "Macaque", jackal: "Jackal archer",
   "turkey-vulture": "Turkey vulture", chimera: "The Hollow Chimera", centipede: "The Contankerous Centipede",
@@ -325,7 +327,7 @@ export class StudyTools {
     this.cameraman.range = devFixtures && this.pistol;
     this.lookOn();
     this.shadeBodies();
-    if (scene.shades) void this.openShades();
+    if (scene.shades) this.openShades();
   }
   private lookOn() {
     const from = this.scene.shades ? this.shadeView.value : "";
@@ -334,7 +336,6 @@ export class StudyTools {
 
   // ---- Shadows on bodies
   private shade?: ShadeBake;
-  private shadeComing?: Promise<void>;
   private shadeBodies(on = !!this.scene.shades) {
     const look = bodyShade.value;
     look.live = Number(on && this.liveShade.checked);
@@ -350,23 +351,30 @@ export class StudyTools {
       return measureSwitches(this.stage, { "both kinds of shadow": off("live", "baked"), "shadows from others": off("live"), "own shade": off("baked") });
     } finally { this.shadeBodies(); }
   }
-  private async openShades() {
-    if (!devFixtures) return;
-    this.shadeBodies();
-    await (this.shadeComing ??= (async () => {
-      castOnBodies({ ...this.stage.shadows.refine(this.stage.renderer), sun: dayNight.uniform.value.direction });
+  // A body needs other shaders to take shadows, and more of them for each wound.
+  // All of those are built with the rest while the page loads, so that no blow
+  // has to wait. That takes a page which was opened for this.
+  async loadShades() {
+    if (!devFixtures || !openedForShades) return;
+    castOnBodies({ ...this.stage.shadows.refine(this.stage.renderer), sun: dayNight.uniform.value.direction });
+    try {
       const { url } = await import("virtual:body-shade");
       if (!url) throw Error("The shade of the bodies has not been baked.");
       const { body } = await fetch(url);
       this.shade = unpackShade(new Uint8Array(await new Response(body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
-    })().catch(error => { this.shadeComing = undefined; console.error(error); }));
+    } catch (error) { console.error(error); }
   }
-  // Whoever is there by now. Outside of the fixture nobody gets any.
+  readonly shadeFigure = (fig: Figure) => { if (devFixtures && this.shade) wearShade(fig, this.shade); };
+  private openShades() {
+    this.shadeBodies();
+    if (!openedForShades) location.search = "?fixture=body-shadows";
+  }
+  // Whoever is there by now. Only a page that was opened for it has any shade.
   shadeCast() {
-    if (!devFixtures || !this.shade || !this.scene.shades) return;
+    if (!devFixtures || !this.shade) return;
     bodyShade.value.diffusion = dayNight.uniform.value.diffusion;
-    for (const { figure } of this.show.views) wearShade(figure, this.shade);
-    for (const { fig } of this.show.field.figures) wearShade(fig, this.shade);
+    for (const { figure } of this.show.views) this.shadeFigure(figure);
+    for (const { fig } of this.show.field.figures) this.shadeFigure(fig);
   }
   private chooseSkin() { folkSkins.splats = devFixtures && !!this.scene.wits && this.skin.value === "splats"; }
   private lookAtHorns() {
