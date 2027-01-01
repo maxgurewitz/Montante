@@ -1,6 +1,6 @@
 import { Group, Mesh, Plane, Scene, Triangle, Vector3 } from "three";
 import { AirWake } from "../airWake";
-import { cast, isFolk } from "../bestiary";
+import { bestiary, isFolk } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
 import { Cyclops } from "../cyclops";
@@ -48,7 +48,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   const { worn } = newCoats;
   wearNewCoats(false);
   // One of the fixtures shows some of them in two skins.
-  const { splats } = folkSkins, looks = [...cast.map(form => ({ form, splats: false })), ...folkSkins.offered ? cast.filter(isFolk).map(form => ({ form, splats: true })) : []];
+  const { splats } = folkSkins, looks = [...bestiary.map((_, form) => ({ form, splats: false })), ...folkSkins.offered ? [...bestiary.keys()].filter(isFolk).map(form => ({ form, splats: true })) : []];
   for (const [i, look] of looks.entries()) {
     const { form } = look;
     folkSkins.splats = look.splats;

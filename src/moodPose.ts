@@ -1,7 +1,6 @@
 import { MathUtils, Quaternion, Vector3 } from "three";
 import type { BeastMoment, BeastRig } from "./beastPose";
-import { crocForm, heirOf, monkeyForm, ramForm } from "./bestiary";
-import { wolfFolk } from "./beastfolk";
+import { apeFolk, bullForm, crocForm, ramFolk, wolfFolk } from "./bestiary";
 import { hangUpright, solveLimb } from "./limbs";
 import type { ActKind } from "./rules/schema";
 
@@ -22,7 +21,6 @@ export interface Mood {
   // How angry it has become, from 0 to 1, however it shows that.
   heat: number;
 }
-const ape = heirOf(monkeyForm), ram = heirOf(ramForm);
 // Comes on, stays, and goes again.
 const spell = (t: number, on: number, off: number) => smooth(t, 0, on) * (1 - smooth(t, off, 1));
 // How far a feint goes into the pounce, before it thinks better of it.
@@ -41,20 +39,20 @@ interface Posture { lean: number; sink: number; nod: number; cock: number; jaw: 
 const posture: Posture = { lean: 0, sink: 0, nod: 0, cock: 0, jaw: 0 };
 // The laugh shakes all of it: this many heaves in a second.
 const laugh = (age: number) => sin(2 * PI * 4.3 * age);
-function postureOf({ act, t, age, stalk, fear, way, heat }: Mood, time: number, look: number): Posture {
+function postureOf({ act, t, age, stalk, fear, way, heat }: Mood, time: number, form: number): Posture {
   const p = posture;
   // Low, with the shoulders above the skull.
   p.lean = -.20 * stalk - .10 * fear; p.sink = .13 * stalk + .07 * fear; p.nod = -.05 * stalk;
   // Unsure of itself, it cocks its head from side to side.
   p.cock = .30 * fear * Math.tanh(3 * sin(2.3 * time)); p.jaw = .05 * stalk;
   // It lies flat among the stalks, with its eyes just above its snout.
-  if (look === crocForm) { p.lean = -.30 * stalk; p.sink = .34 * stalk; p.nod = .22 * stalk; p.jaw = .03 * stalk; return p; }
+  if (form === crocForm) { p.lean = -.30 * stalk; p.sink = .34 * stalk; p.nod = .22 * stalk; p.jaw = .03 * stalk; return p; }
   if (heat > 0) {
     const breath = sin(time * (4 + 3 * heat));
     // The Minotaur heaves, the ram mutters to itself, and the macaque shakes with rage.
-    if (look === 0) { p.lean -= (.10 + .05 * breath) * heat; p.sink += .05 * heat; p.jaw += (.16 + .08 * breath) * heat; }
-    else if (look === ram) { p.lean -= .08 * heat; p.nod -= .10 * heat; p.jaw += .12 * heat * max(0, sin(13 * time) * sin(3.1 * time)); }
-    else if (look === ape) { p.jaw += .30 * heat; p.cock += .07 * heat * sin(31 * time); }
+    if (form === bullForm) { p.lean -= (.10 + .05 * breath) * heat; p.sink += .05 * heat; p.jaw += (.16 + .08 * breath) * heat; }
+    else if (form === ramFolk) { p.lean -= .08 * heat; p.nod -= .10 * heat; p.jaw += .12 * heat * max(0, sin(13 * time) * sin(3.1 * time)); }
+    else if (form === apeFolk) { p.jaw += .30 * heat; p.cock += .07 * heat * sin(31 * time); }
   }
   if (!act) return p;
   const down = horns(act, t);
@@ -132,14 +130,14 @@ export function moodGaze(mood: Mood | undefined) {
 
 const held = new Quaternion(), frame = new Quaternion(), turn = new Quaternion(), up = new Vector3(0, 1, 0);
 export function moodTrunk(rig: BeastRig, m: BeastMoment, mood: Mood) {
-  const { hip, spine, head, jaw } = rig, { lean, sink, nod, cock, jaw: open } = postureOf(mood, m.time + m.rhythm, rig.look);
+  const { hip, spine, head, jaw } = rig, { lean, sink, nod, cock, jaw: open } = postureOf(mood, m.time + m.rhythm, rig.form);
   held.copy(hip.quaternion).multiply(spine.quaternion).multiply(head.quaternion);
   // The head turns first and farthest, and takes the ribs along a little.
   const far = clamp(mood.look, -1.15, 1.15);
   spine.rotation.x += lean;
   spine.rotation.y += .26 * far;
   hip.position.y -= sink;
-  hip.position.z += (mood.act && rig.look === ram ? .30 - .28 * horns(mood.act, mood.t) : .30) * max(0, -lean) - .12 * max(0, lean);
+  hip.position.z += (mood.act && rig.form === ramFolk ? .30 - .28 * horns(mood.act, mood.t) : .30) * max(0, -lean) - .12 * max(0, lean);
   held.premultiply(turn.setFromAxisAngle(up, .92 * far));
   head.quaternion.copy(frame.copy(hip.quaternion).multiply(spine.quaternion).invert().multiply(held));
   head.rotateX(nod);
@@ -194,9 +192,9 @@ export function moodArms(rig: BeastRig, m: BeastMoment, mood: Mood, phase: numbe
 }
 // The tail says it as plainly as the face. Above nought it hangs lower.
 const carried = { pitch: 0, yaw: 0 };
-export function moodTail({ look }: BeastRig, { time, rhythm }: BeastMoment, { act, t, age, stalk, fear }: Mood, along: number) {
-  if (look === crocForm || look === 0) { carried.pitch = carried.yaw = 0; return carried; }
-  let pitch = look === wolfFolk ? -.30 * stalk : .55 * fear, yaw = .16 * stalk * along * sin(2.4 * time + rhythm);
+export function moodTail({ form }: BeastRig, { time, rhythm }: BeastMoment, { act, t, age, stalk, fear }: Mood, along: number) {
+  if (form === crocForm || form === bullForm) { carried.pitch = carried.yaw = 0; return carried; }
+  let pitch = form === wolfFolk ? -.30 * stalk : .55 * fear, yaw = .16 * stalk * along * sin(2.4 * time + rhythm);
   if (act === "howl" || act === "glare") pitch -= .55 * spell(t, .3, .8);
   else if (act === "cackle") { pitch -= .95 * spell(t, .2, .8); yaw += .30 * along * laugh(age) * spell(t, .2, .8); }
   else if (act === "taunt" || act === "clap") { pitch -= .80 * spell(t, .2, .8); yaw += .34 * along * sin(11 * age) * spell(t, .2, .8); }

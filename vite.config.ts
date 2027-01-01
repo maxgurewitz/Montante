@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { defineConfig, normalizePath } from "vite";
 import { cyclopsScript } from "./src/cyclopsScript";
-import { fairyScript } from "./src/fairyScript";
+import { armbandWords, fairyScript } from "./src/fairyScript";
 import { grizzlyScript } from "./src/grizzlyScript";
 import { bakeVoice } from "./tools/bake_fairy_voice.mjs";
 import { modelPath, shadePath } from "./tools/model_path.mjs";
@@ -70,6 +70,8 @@ export default defineConfig({
     load(source) {
       const speech = source.startsWith("\0") ? speeches.get(source.slice(1)) : undefined;
       if (!speech) return;
+      // Nobody says these in a build (see src/armbands.ts).
+      if (!building) armbandWords();
       const [name, script] = speech, { path, cues } = bakeVoice(import.meta.dirname, script, name);
       return `import url from ${JSON.stringify(normalizePath(path) + "?url")};
         export { url };

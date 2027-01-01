@@ -276,7 +276,9 @@ export class Show implements Screen {
     },
     shooed: who => { if (this.isMine(who)) this.guide.shooed(); },
     shoved: who => { this.view(who).shoved(); },
+    // Only the armbands bring it on, and no build has them.
     rage: (who, tier, velocity) => {
+      if (!import.meta.env.DEV) return;
       this.stage.sound.rage(tier, this.from(who));
       this.view(who).steam.burst(tier, this.stage.clock, velocity);
     },

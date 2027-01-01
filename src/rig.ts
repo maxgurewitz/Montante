@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from "three";
 import { folkBuild, hingeOf, tailLink } from "./beastfolk";
-import { bestiary, crocForm, isFolk, jackalForm, kin, monkeyForm, vultureForm } from "./bestiary";
+import { apeFolk, bestiary, crocForm, isFolk, jackalForm, vultureForm } from "./bestiary";
 import { partGeometry, type PartShape, type V } from "./bodyParts";
 import { beastBind, jawSocket, vultureHinge, vultureLip } from "./creatureSculpt";
 import { crocBelly, crocChest, crocCrown, crocHinge, crocNeck, crocPelvis, crocShoulder, crocTailLink, crocTailRoot, crocThroat } from "./crocodile";
@@ -45,7 +45,7 @@ export function skeletonOf(form: number) {
 export const human = -1;
 
 function build(form: number) {
-  const beast = form >= 0, reptile = form === 1, jackal = form === jackalForm, bird = form === vultureForm;
+  const beast = form >= 0, jackal = form === jackalForm, bird = form === vultureForm;
   const shapes: Shape[] = [];
   const size = beast ? bestiary[form].size : 1;
   const joint = (name: string, parent: number, at = new Vector3(), rest: Partial<JointShape> = {}) =>
@@ -91,10 +91,10 @@ function build(form: number) {
     ? [0, bind!.neck / beastDimensions("spine", form)[1], bind!.nose / beastDimensions("spine", form)[2]]
     : [0, body.chinY - body.spineY, body.chinZ - body.spineZ];
   const neckTip: V = jackal ? jackalChin : bird ? [0, .425, -.17] : [0, .34, -.12];
-  const neck = reptile || bird || jackal ? add("neck", 0, spine, chinSocket, neckTip) : undefined;
+  const neck = bird || jackal ? add("neck", 0, spine, chinSocket, neckTip) : undefined;
   const head = add("head", 0, neck ?? spine, neck === undefined ? chinSocket : neckTip, [0, beast ? .3 : body.skullY - body.chinY, -.02]);
   if (beast) {
-    add("jaw", 0, head, folk ? hingeOf(form) : jackal ? jackalHinge : bird ? vultureHinge : jawSocket, [0, -.03, reptile ? -.46 : -.32]);
+    add("jaw", 0, head, folk ? hingeOf(form) : jackal ? jackalHinge : bird ? vultureHinge : jawSocket, [0, -.03, -.32]);
     if (bird) joint("acid-mouth", head, v(vultureLip));
     let parent = hip;
     for (let i = 0; i < bestiary[form].tailSegments; i++)
@@ -104,12 +104,12 @@ function build(form: number) {
   const hands: number[] = [];
   let rightForearm = 0, rightFoot = 0;
   for (const side of [-1, 1]) {
-    const upperLength = folk ? folk.arm : beast ? (reptile ? .5 : .38) : body.upperArm;
+    const upperLength = folk ? folk.arm : beast ? .38 : body.upperArm;
     const shoulder: V = beast
       ? [side * bind!.shoulder / beastDimensions("spine", form)[0], bind!.chest / beastDimensions("spine", form)[1], 0]
       : [side * body.shoulderHalfWidth, body.shoulderY - body.spineY, body.shoulderZ - body.spineZ];
     const elbow: V = folk ? [side * .04, -upperLength, 0] : [beast && !bird ? side * .06 : 0, -upperLength, 0];
-    const grip: V = folk ? [0, -folk.fore, -.029] : bird ? vultureWrist : beast ? [0, reptile ? -.53 : -.43, -.029] : [0, -body.gripBelowElbow, body.gripForward];
+    const grip: V = folk ? [0, -folk.fore, -.029] : bird ? vultureWrist : beast ? [0, -.43, -.029] : [0, -body.gripBelowElbow, body.gripForward];
     const forearm = rightForearm = add("forearm", side, add("arm", side, spine, shoulder, elbow), elbow, grip);
     if (bird) {
       const palm = add("hand", side, forearm, grip, vultureKnuckles);
@@ -148,7 +148,7 @@ function build(form: number) {
     }
     joint("stamping-foot", rightFoot);
   }
-  if (kin[form] === monkeyForm) joint("hand-stone", rightForearm, shapes[rightForearm].tip!.clone(), { size: new Vector3().setScalar(1 / size) });
+  if (form === apeFolk) joint("hand-stone", rightForearm, shapes[rightForearm].tip!.clone(), { size: new Vector3().setScalar(1 / size) });
   if (!beast) {
     add("hair", 0, head, [0, 0, 0], [0, -.13, .05]);
     add("cape", 0, spine, [0, 1.556 - body.spineY, .07 - body.spineZ], [0, -.91, .27]);
@@ -170,11 +170,8 @@ export class Rig {
   readonly thighs: readonly Joint[];
   readonly shins: readonly Joint[];
   readonly feet: readonly Joint[];
-  // How it moves, which for the animals drawn anew is the way of the old ones.
-  readonly form: number;
-  constructor(readonly look: number, table?: JointTable, first?: number, at?: Vector3) {
-    this.form = kin[look] ?? look;
-    this.bones = new Bones(skeletonOf(look), table, first, at);
+  constructor(readonly form: number, table?: JointTable, first?: number, at?: Vector3) {
+    this.bones = new Bones(skeletonOf(form), table, first, at);
     this.root = this.bones.root;
     this.hip = this.one("hip"); this.spine = this.one("spine"); this.head = this.one("head");
     this.arms = this.pair("arm"); this.forearms = this.pair("forearm");

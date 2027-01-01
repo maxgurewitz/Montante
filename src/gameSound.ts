@@ -2,7 +2,7 @@ import houndURL from "./hound-voice.mp3?url";
 import houndClips from "./hound-voice.json";
 import houndStepsURL from "./hound-steps.mp3?url";
 import houndSteps from "./hound-steps.json";
-import { bestiary, crocForm, enemyWindupScale, greatbow, kin, monkeyForm } from "./bestiary";
+import { bestiary, crocForm, enemyWindupScale, greatbow, apeFolk } from "./bestiary";
 import { howlSound, howlTakes } from "./creatureCalls";
 import type { ActKind } from "./rules/schema";
 import type { GroundMix } from "./groundSurface";
@@ -68,8 +68,7 @@ const cinderBlasts = ["cinderBlast0", "cinderBlast1"] as const;
 const acidJets = ["acidJet0", "acidJet1"] as const;
 const acidSplashes = ["acidSplash0", "acidSplash1", "acidSplash2"] as const;
 const centipedeCries = ["centipedeSqueal0","centipedeSqueal1","centipedeSqueal2","centipedeSqueal3"] as const;
-// Those drawn anew have the voices of the animals they take after.
-const beastNames=kin.map(form=>bestiary[form].species);
+const beastNames=bestiary.map(({species})=>species);
 const headNames=["lionHead","ramHead","serpentHead"] as const;
 type Voice = typeof beastNames[number] | typeof headNames[number];
 const vultureLevels = { Stalk: .56, Attack: .69, Hurt: .59, Death: .67 };
@@ -912,7 +911,7 @@ export class GameSound {
   jackalCall(actor:Point, head:Object3D, call:Exclude<JackalCall,"Strain">) {
     this.mouthCall(actor,head,"jackal",call,jackalLevels[call]);
   }
-  // Before and as the large crocodile throws its whole weight at someone. It
+  // Before and as the crocodile throws its whole weight at someone. It
   // growls with the lion's throat, far lower, and its own cry goes on top.
   crocRoar(actor:Point, head:Object3D, call:"Warning"|"Attack") {
     const warns = call === "Warning";
@@ -1208,7 +1207,7 @@ export class GameSound {
   }
   stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}
   stoneThrow(at: Point) {
-    this.beast(monkeyForm,true,at);
+    this.beast(apeFolk,true,at);
     this.play("combat", "swing",at,.31,1.7);
   }
   stoneImpact(at: Point, wood: boolean) {

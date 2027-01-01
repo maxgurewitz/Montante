@@ -1,6 +1,6 @@
 import { MeshBasicMaterial, Scene, Vector3 } from "three";
 import { recordModels } from "./baked";
-import { cast } from "./bestiary";
+import { bestiary } from "./bestiary";
 import { BrokenGround } from "./brokenGround";
 import { Centipede } from "./centipede";
 import { Chimera } from "./chimera";
@@ -8,7 +8,7 @@ import { CorpseStore } from "./corpseStore";
 import { Cyclops } from "./cyclops";
 import { featherCloak } from "./featherCloak";
 import { Figure } from "./figures";
-import { bakedArmband, bakedGlove, bakedPoint } from "./giftModels";
+import { bakedGlove, bakedPoint } from "./giftModels";
 import { Grizzly } from "./grizzly";
 import { HoundModel } from "./houndModel";
 import { treeSeeds } from "./lightingBake";
@@ -26,16 +26,13 @@ export function buildModels(record: (name: string, model: unknown) => void) {
     for (const crest of ["sun", "moon"] as const) {
       new RidingCape(new Figure(false, 0)).embroider(crest);
     }
-    for (const form of cast) new Figure(true, form);
+    for (const form of bestiary.keys()) new Figure(true, form);
     new Cyclops(new CorpseStore(new Scene()).skeletons); new Chimera(); new Centipede(); new Grizzly(); new HoundModel();
     new BrokenGround(new MeshBasicMaterial(), () => false);
     for (const _ of buildRigs());
     for (const seed of treeSeeds) growTree(seed, new Vector3());
     new LiftKeeper();
-    for (const side of [-1, 1]) {
-      moccasin(side);
-      bakedGlove(side); bakedArmband(side); bakedArmband(side, true);
-    }
+    for (const side of [-1, 1]) { moccasin(side); bakedGlove(side); }
     bakedPoint(); wheellockModel(); beltHook(); featherCloak(false); featherCloak(true);
   } finally { recordModels(undefined); }
 }

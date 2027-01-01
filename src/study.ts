@@ -153,7 +153,7 @@ export class StudyTools {
     el("fight-many").hidden = !!this.scene.horns || isBoss(foe.value as Foe);
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
     el("fight-tempers").hidden = !this.scene.wits;
-    // The five animals drawn anew can be seen in either, and only here.
+    // These five can be seen in either skin, and only here.
     el("fight-skins").hidden = !this.scene.wits || !["", "crocodile", "goat", "wolf", "hyena", "monkey"].includes(foe.value);
     foe.options[0].textContent = this.scene.horns ? "One of each" : this.scene.wits ? "All six with a temper" : "A mix of enemies";
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["skin", this.scene.wits ? this.skin.value : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);

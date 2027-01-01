@@ -1,5 +1,5 @@
+import { hyenaFolk, wolfFolk } from "../bestiary";
 import { MathUtils } from "three";
-import { hyenaFolk, wolfFolk } from "../beastfolk";
 import { cutEnd } from "../motion";
 import { cycled, faked, pawing } from "../moodPose";
 import { type Entity } from "./ecs";

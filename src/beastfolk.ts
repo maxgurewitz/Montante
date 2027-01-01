@@ -1,5 +1,5 @@
 import { Color, Matrix4, Quaternion, Vector3 } from "three";
-import { bestiary, crocForm, isFolk } from "./bestiary";
+import { apeFolk, bestiary, crocForm, hyenaFolk, ramFolk, wolfFolk } from "./bestiary";
 import { abs, bump, Clay, clamp01, cloudy, cos, edgeOf, egg, exp, max, min, PI, rod, sin, skinClay, step, strand, type V3, within } from "./carve";
 import { sculptCrocodile } from "./crocodile";
 import type { EnemyPart } from "./enemySurface";
@@ -7,12 +7,10 @@ import { layStudy } from "./folkStudy";
 import { growAlong, growHorn } from "./hornSurface";
 import type { Splat } from "./splats";
 
-// The animals drawn anew: a hyena, a wolf, a ram and a macaque that are nearly
-// people. Bare, aged human skin over a body that shows what it lives on, with
+// The beastfolk: a hyena, a wolf, a ram and a macaque that are nearly people, and
+// a crocodile. Bare, aged human skin over a body that shows what it lives on, with
 // hands, and with a face that looks back. Each part is modelled around its own
 // joint, like those of the others. Their hair grows in beastHair.ts.
-const formOf = (species: string) => bestiary.findIndex(entry => entry.species === species);
-export const ramFolk = formOf("folk-goat"), wolfFolk = formOf("folk-wolf"), hyenaFolk = formOf("folk-hyena"), apeFolk = formOf("folk-monkey");
 
 type Tint = (p: Vector3, n: Vector3, shade: number, out: Color) => void;
 interface Body {
@@ -793,4 +791,4 @@ function carved(part: EnemyPart, form: number, index: number, side: number): Spl
     default: return [];
   }
 }
-export { isFolk, mix };
+export { mix };

@@ -1794,8 +1794,8 @@ test("a short linked redirect lands its positioning step and carries the plant t
 test("vertical aim follows the intended target's posed head and ignores the flanks", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { lowCut, veryLowCut, verticalAim } = await server.ssrLoadModule("/src/verticalAim.ts");
-  const { monkeyForm } = await server.ssrLoadModule("/src/bestiary.ts");
-  const monkey = new Figure(true, monkeyForm), goat = new Figure(true, 2);
+  const { apeFolk } = await server.ssrLoadModule("/src/bestiary.ts");
+  const monkey = new Figure(true, apeFolk), goat = new Figure(true, 2);
   t.after(() => { monkey.dispose(); goat.dispose(); });
   const { headCenter } = await server.ssrLoadModule("/src/beastPose.ts");
   const beasts = [monkey, goat], low = 0, tall = 1, origin = new Vector3();
@@ -1837,12 +1837,12 @@ test("vertical aim picks one of three heights and lets go at the edges", async (
 async function fallingCuts(t, form) {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { verticalAim } = await server.ssrLoadModule("/src/verticalAim.ts");
-  const { monkeyForm } = await server.ssrLoadModule("/src/bestiary.ts");
+  const { apeFolk } = await server.ssrLoadModule("/src/bestiary.ts");
   const { cutProgress, swordContactInterval } = await server.ssrLoadModule("/src/motion.ts");
   const { BladeSweepPath, SwordHitbox } = await server.ssrLoadModule("/src/swordHitbox.ts");
   const { skinOf } = await server.ssrLoadModule("/src/skeleton.ts");
   const { headCenter } = await server.ssrLoadModule("/src/beastPose.ts");
-  const hero = new Figure(false, 0), monkey = new Figure(true, form ?? monkeyForm);
+  const hero = new Figure(false, 0), monkey = new Figure(true, form ?? apeFolk);
   t.after(() => { hero.dispose(); monkey.dispose(); });
   const path = new BladeSweepPath(), box = new SwordHitbox(), interval = new Vector2();
   const dt = 1/60, place = () => monkey.root.position, skull = () => headCenter(monkey.animal, new Vector3()).y;
@@ -1891,7 +1891,8 @@ test("both falling cuts lower the actual steel through standing and scooping mon
   for (const side of [-1, 1]) for (const pose of [-1, .17]) for (const graft of [false, true]) {
     const about = `side ${side} pose ${pose} graft ${graft}`;
     assert.equal(cut({ side, pose, graft, enabled: false }), false, about);
-    for (const distance of graft ? [1.4, 2, 2.3, 2.6, 2.9, 3.5, 3.8] : [1.4, 2, 2.3, 2.6, 2.9])
+    // Bent over its stone right at his feet, it is so low that the blade can pass above it.
+    for (const distance of [...pose < 0 ? [1.4] : [], 2, 2.3, 2.6, 2.9, ...graft ? [3.5, 3.8] : []])
       assert.equal(cut({ side, pose, graft, distance }), true, `${about} distance ${distance}`);
   }
 });

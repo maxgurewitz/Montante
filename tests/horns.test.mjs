@@ -42,7 +42,7 @@ test("horns, teeth and claws say which way they grow and where their tip is", ()
     }
   };
   const figure = species => new Figure(true, bestiary.findIndex(kind => kind.species === species)).root;
-  for (const [species, kinds] of [["folk-goat", [1, 2]], ["folk-wolf", [2, 3]], ["folk-hyena", [2, 3]], ["folk-crocodile", [2, 3]], ["bull", [1, 2]], ["jackal", [2]]]) has(figure(species), species, kinds);
+  for (const [species, kinds] of [["goat", [1, 2]], ["wolf", [2, 3]], ["hyena", [2, 3]], ["crocodile", [2, 3]], ["bull", [1, 2]], ["jackal", [2]]]) has(figure(species), species, kinds);
   has(new Chimera().root, "chimera", [1, 2]);
 });
 
@@ -52,7 +52,7 @@ test("in the study everybody stands still in the sun until they are let loose", 
   r.layRun({ seed: 5, players: 1, fixture: "horns", study: { still: true } });
   const step = n => { for (let i = 0; i < n; i++) { game.enter(); r.Health.left[r.fighterAt(0)] = 100; r.advance([{ ...r.idle(), acts: [] }]); } };
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
-  const pack = () => r.living.enemies.list().map(e => bestiary[r.Enemy.form[e]].species.replace("folk-", "")), places = () => r.living.enemies.list().map(e => r.Position.at(e).toArray());
+  const pack = () => r.living.enemies.list().map(e => bestiary[r.Enemy.form[e]].species), places = () => r.living.enemies.list().map(e => r.Position.at(e).toArray());
   assert.deepEqual(pack(), [...horned]);
   const before = places();
   step(120);

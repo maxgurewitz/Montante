@@ -96,8 +96,9 @@ export const rewardWords = {
   "gale-gloves": reward("Gale gloves", "Hold attack and circle the fighter once with your mouse to spin your sword. Keep holding to keep spinning.", "Circle the attack stick once to spin your sword. Keep holding it to keep spinning."),
   "wheellock": reward("Wheellock pistol", "Hold the left mouse button and keep your aim steady until the ring fills. Then aim freely and release to fire.", "Hold the attack stick steady in a direction until the ring fills. Then steer to aim and let go to fire."),
   "cinder-bombs": reward("Cinder bombs", "Strike during a backward leap to scatter bombs in front of you."),
-  "berserker-armbands": reward("Berserker armbands", "These quicken your swings. As your wounds mount, bursts of rage make you faster still. Stay unhurt a while and the rage fades."),
   "grafted-point": reward("Grafted point", "It lengthens your sword so you can strike from farther away."),
   // She introduces the dog, and not the leather.
   "dog-collar": { name: "Dog collar", effect: mostaza, touchEffect: mostaza, description: mostaza, touchDescription: mostaza },
 };
+// Only said where there are armbands at all (see armbands.ts).
+export const armbandWords = () => reward("Berserker armbands", "These quicken your swings. As your wounds mount, bursts of rage make you faster still. Stay unhurt a while and the rage fades.");

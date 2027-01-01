@@ -12,7 +12,7 @@ import { groundY } from "./world";
 export const giftIds = ["feathered-moccasins", "feather-cloak", "sanguine-amethyst", "gale-gloves", "wheellock", "cinder-bombs",
   "berserker-armbands", "grafted-point", "dog-collar"] as const;
 export type GiftId = typeof giftIds[number];
-// Still being worked on. They stay with whoever has them.
+// Put aside for now. They stay with whoever has them (see armbands.ts).
 export const pausedGifts: ReadonlySet<GiftId> = new Set(["berserker-armbands"]);
 // These bring controls of their own. The keeper holds them back until a boss has fallen.
 export const complexGifts: ReadonlySet<GiftId> = new Set(["gale-gloves", "wheellock", "cinder-bombs"]);

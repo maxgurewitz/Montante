@@ -1,6 +1,6 @@
 import { bossOrder } from "../bestiary";
-import { rewardWords } from "../fairyScript";
-import { pausedGifts } from "../keeperVisit";
+import { armbandWords, rewardWords } from "../fairyScript";
+import { type GiftId, pausedGifts } from "../keeperVisit";
 import { bossKinds } from "../rules/schema";
 
 export type EntryKind = "item" | "move" | "enemy";
@@ -22,10 +22,9 @@ export interface Entry {
 }
 
 export const enemyWords = 50;
-const worn = (id: keyof typeof rewardWords, about: string, how?: Words): Entry => {
-  const { name, effect, touchEffect } = rewardWords[id];
-  return { id, kind: "item", name, about, how: how ?? { desktop: effect, touch: touchEffect } };
-};
+const item = (id: GiftId, { name, effect, touchEffect }: typeof rewardWords[keyof typeof rewardWords], about: string, how?: Words): Entry =>
+  ({ id, kind: "item", name, about, how: how ?? { desktop: effect, touch: touchEffect } });
+const worn = (id: keyof typeof rewardWords, about: string, how?: Words) => item(id, rewardWords[id], about, how);
 export const entries: readonly Entry[] = [
   worn("feathered-moccasins", "Stitched from the wings of birds that were too fast to catch. The keeper won’t say how he caught them."),
   worn("feather-cloak", "Black feathers, sewn so close that the wind can’t find a way through. It takes you along instead.",
@@ -37,7 +36,7 @@ export const entries: readonly Entry[] = [
   worn("cinder-bombs", "Four clay pots on one cord, still warm from the kiln. They seek out the nearest crowd.",
     { desktop: "Stand still and press Space to leap backward. Left-click before you land to scatter the bombs in front of you.",
       touch: "Stand still and tap Leap to go backward. Flick the right stick before you land to scatter the bombs in front of you." }),
-  worn("berserker-armbands", "The gold is worn smooth on the inside. Whoever had them last did not take them off to sleep."),
+  ...import.meta.env.DEV ? [item("berserker-armbands", armbandWords(), "The gold is worn smooth on the inside. Whoever had them last did not take them off to sleep.")] : [],
   worn("grafted-point", "A second smith’s work, sleeved over the first. The two never met, and the steel can’t tell."),
   worn("dog-collar", "It belongs to Mostaza, a black dachshund who has never lost a fight and sees no reason to start. Nothing can hurt him.",
     "He needs no orders. He leaps at whoever comes too close to you, then rests for a few seconds."),

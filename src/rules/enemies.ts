@@ -1,6 +1,5 @@
 import { Frustum, MathUtils, Matrix4, Sphere, type Triangle, Vector2, Vector3 } from "three";
-import { bestiary, crocForm, heirOf, hitsBySize, jackalForm, monkeyForm, ramForm, waveSpawnSlot } from "../bestiary";
-import { apeFolk, hyenaFolk, ramFolk, wolfFolk } from "../beastfolk";
+import { apeFolk, bestiary, bullForm, crocForm, hitsBySize, hyenaFolk, jackalForm, ramFolk, waveSpawnSlot, wolfFolk } from "../bestiary";
 import type { BeastRig } from "../beastPose";
 import type { Blow } from "../sever";
 import { enemyDamageScale, enemyPaceBonus } from "../waves";
@@ -197,7 +196,7 @@ export function spawnPistolRanks() {
     end.set(from.x - 10 * Math.sin(candidate), from.y, from.z - 10 * Math.cos(candidate));
     if (wood.projectileContact(from, end, .55) > 1) { yaw = candidate; break; }
   }
-  for (const [i, form] of [monkeyForm, ramForm, 0].map(heirOf).entries()) {
+  for (const [i, form] of [apeFolk, ramFolk, bullForm].entries()) {
     const distance = 5 + i * 2.2;
     addEnemy(form, at.x - distance * Math.sin(yaw), at.z - distance * Math.cos(yaw));
   }

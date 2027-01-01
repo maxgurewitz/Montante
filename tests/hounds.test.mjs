@@ -117,7 +117,7 @@ test("a bite can kill, and the kill is its fighter's", () => {
 });
 
 test("it goes for vultures first, then jackals, then monkeys, and only then for whoever is closest", async () => {
-  const { vultureForm, jackalForm, monkeyForm } = await r.load("/src/bestiary.ts"), order = [vultureForm, jackalForm, monkeyForm, 0];
+  const { vultureForm, jackalForm, apeFolk } = await r.load("/src/bestiary.ts"), order = [vultureForm, jackalForm, apeFolk, 0];
   // The more pressing they are, the farther off they stand, and the later they come.
   for (let from = 0; from < order.length; from++) {
     lay({ fixture: "monkey", study: { alone: true } });
@@ -137,13 +137,13 @@ test("it goes for vultures first, then jackals, then monkeys, and only then for 
 });
 
 test("with nobody left who strikes from afar, it goes for whoever is hurt before whoever is closer", async () => {
-  const { monkeyForm } = await r.load("/src/bestiary.ts");
+  const { apeFolk } = await r.load("/src/bestiary.ts");
   for (const archer of [false, true]) {
     lay({ fixture: "monkey", study: { alone: true } });
     const f = r.fighterAt(0);
     tick(3);
     const { x, z } = r.Position.at(f), near = r.addEnemy(0, x + 1, z - 2.5), hurt = r.addEnemy(0, x + 1, z - 6);
-    const far = archer && r.addEnemy(monkeyForm, x + 1, z - 8);
+    const far = archer && r.addEnemy(apeFolk, x + 1, z - 8);
     tick(.05);
     assert.equal(r.Hound.prey[f], archer ? far : near);
     r.Health.left[hurt] = r.Health.most[hurt] - 1;
