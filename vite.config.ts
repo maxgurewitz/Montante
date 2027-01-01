@@ -65,7 +65,9 @@ export default defineConfig(({ mode }) => ({
       // The page itself asks for no more than its icons. Code goes by __PUBLIC__.
       if (type === "public" && !(hostType === "html" && shared(file))) throw Error(`${hostId} asks for ${file}, which is not shared yet.`);
       if (!shared(file)) return { relative: true };
-      const path = posix.relative(posix.dirname(posix.join(toGame, hostId)), file);
+      // Vite names a stylesheet by where it came from, not by where it goes.
+      const host = hostType === "css" ? "assets/" + posix.basename(hostId) : hostId;
+      const path = posix.relative(posix.dirname(posix.join(toGame, host)), file);
       return hostType === "js" ? { runtime: `new URL(${JSON.stringify(path)},import.meta.url).href` } : path;
     },
   } : undefined,
@@ -86,6 +88,12 @@ export default defineConfig(({ mode }) => ({
           if (!readFileSync(game + "/" + file).equals(Buffer.from(part.source))) throw Error(`${file} is not the same as the game's.`);
           delete bundle[file];
         }
+        // A picture that a stylesheet can't find is only missed by whoever looks.
+        if (game) for (const [file, part] of Object.entries(bundle)) if (part.type === "asset" && file.endsWith(".css"))
+          for (const [, url] of String(part.source).matchAll(/url\((?!["']?(?:data|https?):|["']?#)["']?([^"')]+)/g)) {
+            const path = posix.join(toGame, posix.dirname(file), url);
+            if (!bundle[posix.relative(toGame, path)] && !existsSync(game + "/" + path)) throw Error(`${file} asks for ${url}, which isn't there.`);
+          }
       },
     },
   }, {
