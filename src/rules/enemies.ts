@@ -247,8 +247,7 @@ function wound(e: Entity, i: number) {
   away.multiplyScalar(lateral).addScaledVector(outward.normalize(), .28 + .72 * (1 - lateral)).normalize();
   if (past) away.multiplyScalar(.35).add(past).normalize();
   stagger(e, away, force / Math.pow(bestiary[Enemy.form[e]].mass, .78), lateral, Math.max(0, -reaction.y));
-  // The pommel makes room.
-  if (past || source === "pommel") carryPast(e);
+  if (past) carryPast(e);
 }
 
 function stagger(e: Entity, direction: Vector2, response: number, lateral: number, drop: number) {

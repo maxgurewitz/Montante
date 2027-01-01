@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Vector3 } from "three";
 import { answerPlayer } from "./answers.support.mjs";
 import { openRules } from "./rules.support.mjs";
 
@@ -9,10 +10,13 @@ test.after(() => r.close());
 const play = await answerPlayer(r);
 const { bestiary } = await r.load("/src/bestiary.ts");
 const { upClose } = await r.load("/src/rules/situation.ts");
+const { skullOf } = await r.load("/src/rules/bodies.ts");
+const { greatsword } = await r.load("/src/greatsword.ts");
+const { rigOf } = await r.load("/src/rules/fighter.ts");
 const formOf = species => bestiary.findIndex(entry => entry.species === species);
 
-// Somebody stands this many degrees to the side, this far away, and is struck.
-function strikeAt(degrees, far, { fixture = "pommel", species = "goat", health, side = 1, settle = 90, more = [], study = {} } = {}) {
+// Somebody's head is this many degrees to the side, this far away, and is struck at.
+function strikeAt(degrees, far, { fixture = "pommel", species = "hyena", health, side = 1, settle = 90, more = [], study = {} } = {}) {
   const game = new r.Game().enter(), heard = [];
   r.setInputs([r.idle()]);
   r.layRun({ seed: 3, players: 1, fixture, study: { alone: true, ...study } });
@@ -31,6 +35,13 @@ function strikeAt(degrees, far, { fixture = "pommel", species = "goat", health, 
   const put = ([degrees, far]) => {
     const way = r.Facing.yaw[f] + degrees * Math.PI / 180;
     const e = r.addEnemy(formOf(species), r.Position.x[f] - far * Math.sin(way), r.Position.z[f] - far * Math.cos(way), r.Position.at(f));
+    // It looks at him, and its head is in front of the rest of it.
+    for (let i = 0; i < 12; i++) {
+      tick();
+      const skull = skullOf(e), at = r.Position.at(e), f0 = r.Position.at(f);
+      at.x += f0.x - far * Math.sin(way) - skull.x;
+      at.z += f0.z - far * Math.cos(way) - skull.z;
+    }
     if (health) r.Health.left[e] = health;
     return { e, way };
   };
@@ -45,34 +56,39 @@ function strikeAt(degrees, far, { fixture = "pommel", species = "goat", health, 
 
 test("only somebody right in front of him, and right up against him, gets the pommel", () => {
   for (const side of [1, -1]) {
-    for (const [degrees, far] of [[0, 1], [0, 1.4], [30, 1.3], [-30, 1.3]])
+    for (const [degrees, far] of [[0, .6], [0, 1.1], [30, .9], [-30, .9]])
       assert.equal(strikeAt(degrees, far, { side, settle: 0 }).move, "pommel", `${degrees}° at ${far} m`);
-    for (const [degrees, far] of [[0, upClose + .1], [0, 2.2], [0, 3.8], [55, 1.3], [-55, 1.3], [90, 1.2], [180, 1.2]])
+    for (const [degrees, far] of [[0, upClose + .15], [0, 2.2], [0, 3.8], [55, .9], [-55, .9], [90, .9], [180, .9]])
       assert.notEqual(strikeAt(degrees, far, { side, settle: 0 }).move, "pommel", `${degrees}° at ${far} m`);
   }
   // Who else is there makes no difference.
-  assert.equal(strikeAt(0, 1.3, { settle: 0, more: [[80, 2], [-90, 2.4], [170, 3]] }).move, "pommel");
+  assert.equal(strikeAt(0, .9, { settle: 0, more: [[80, 2], [-90, 2.4], [170, 3]] }).move, "pommel");
+});
+
+test("a head that is too high for it gets the usual cuts", () => {
+  for (const species of ["bull", "goat", "jackal", "wolf", "crocodile"]) assert.notEqual(strikeAt(0, .9, { species, settle: 0 }).move, "pommel", species);
+  for (const species of ["hyena", "monkey"]) assert.equal(strikeAt(0, .9, { species, settle: 0 }).move, "pommel", species);
 });
 
 test("the rest of the game has no pommel yet", () => {
-  for (const fixture of ["answers", null]) assert.notEqual(strikeAt(0, 1.2, { fixture, settle: 0 }).move, "pommel");
+  for (const fixture of ["answers", null]) assert.notEqual(strikeAt(0, .9, { fixture, settle: 0 }).move, "pommel");
 });
 
 test("it does what a cut does, to one enemy, and doesn't cut", () => {
-  const cut = strikeAt(0, 1.3, { fixture: "answers", species: "bull" });
-  for (const side of [1, -1]) for (const species of ["bull", "goat", "wolf", "hyena", "monkey"]) {
-    const blow = strikeAt(0, 1.3, { side, species, more: [[35, 1.5]] });
+  const cut = strikeAt(0, .9, { fixture: "answers", species: "hyena", health: 9 });
+  for (const side of [1, -1]) for (const species of ["hyena", "monkey"]) {
+    const blow = strikeAt(0, .9, { side, species, health: 9, more: [[35, 1.3]] });
     assert.equal(blow.names.filter(name => name === "pommel").length, 1, species);
     assert.equal(blow.names.filter(name => name === "enemyHit" || name === "enemyKilled").length, 1, species);
     assert.ok(!blow.names.includes("cut"), species);
-    if (species === "bull") assert.equal(blow.lost, cut.lost);
+    if (species === "hyena") assert.equal(blow.lost, cut.lost);
   }
-  assert.ok(strikeAt(0, 1.3, { health: 1 }).names.includes("enemyKilled"));
+  assert.ok(strikeAt(0, .9, { health: 1 }).names.includes("enemyKilled"));
 });
 
 test("his hands stay on the hilt, and the blade stays out of him", () => {
   for (const lead of [0, 1]) {
-    const { passes, ticks } = play({ fixture: "pommel", form: formOf("goat"), lead, strikes: 1, still: true, distance: () => 1.25 });
+    const { passes, ticks } = play({ fixture: "pommel", form: formOf("hyena"), lead, strikes: 1, still: true, distance: () => 1.45 });
     assert.deepEqual(passes.map(pass => pass.attack), ["pommel"]);
     for (const tick of ticks.filter(tick => tick.swinging)) {
       const at = `guard ${lead} at ${tick.phase.toFixed(2)}`;
@@ -82,7 +98,22 @@ test("his hands stay on the hilt, and the blade stays out of him", () => {
     }
     // A short step, and no more.
     const gone = ticks.at(-1).at.distanceTo(ticks[0].at);
-    assert.ok(gone > .1 && gone < .6, `${gone} m`);
+    assert.ok(gone > .02 && gone < .6, `${gone} m`);
+  }
+});
+
+test("it comes down on the head from above, with the blade standing up behind it", () => {
+  for (const foe of ["hyena", "monkey"]) {
+    const ticks = demonstrate(5, { study: { foe } }).strikes[0].ticks, hit = ticks.findIndex(tick => tick.skull);
+    const top = Math.max(...ticks.slice(0, hit).map(tick => tick.end.y)), { skull, at, axis } = ticks[hit];
+    assert.ok(top > 1.95, `${foe}: only ${top} m up`);
+    assert.ok(top > ticks[hit].end.y + .1, `${foe}: not from above`);
+    // On the skull itself, from the front or from above.
+    assert.ok(at.distanceTo(skull) < .35, `${foe}: ${at.distanceTo(skull)} m from the skull`);
+    // The butt goes first, along the line of the sword.
+    const way = ticks[hit].end.clone().sub(ticks[hit - 1].end).normalize();
+    assert.ok(way.dot(axis) < -.8, `${foe}: ${way.dot(axis)}`);
+    assert.ok(axis.y > .45, `${foe}: the blade is ${axis.y} up`);
   }
 });
 
@@ -95,22 +126,31 @@ function demonstrate(seconds, { study = {}, click } = {}) {
   let was = false, fell = 0;
   for (let t = 0; t < seconds * 60; t++) {
     const acts = t === 0 ? [{ k: "begin" }] : click && t % 120 === 0 ? [{ k: "strike", heading: click }] : [];
-    r.listen(name => {
-      if (name === "pommel") strikes.at(-1).landed++;
+    const foe = [...r.living.enemies][0], skull = foe && skullOf(foe).clone();
+    let at;
+    r.listen((name, args) => {
+      if (name === "pommel") { strikes.at(-1).landed++; at = args[2].clone(); }
       if (name === "enemyKilled") fell++;
     });
     r.advance([{ ...r.idle(), acts }]);
     r.listen(undefined);
     game.enter();
     const on = r.Wheeling.has(f);
-    if (on && !was) strikes.push({ move: r.Wheeling.attack.of(f), side: r.Drill.side[r.arena], landed: 0 });
+    if (on && !was) strikes.push({ move: r.Wheeling.attack.of(f), side: r.Drill.side[r.arena], landed: 0, ticks: [] });
+    if (on) {
+      r.recallStance(f);
+      const { weapon, bladeTip, root } = rigOf(f);
+      root.updateMatrixWorld(true);
+      const end = weapon.localToWorld(new Vector3(0, greatsword.pommel, 0));
+      strikes.at(-1).ticks.push({ end, axis: bladeTip.getWorldPosition(new Vector3()).sub(end).normalize(), ...at && { at, skull } });
+    }
     was = on;
   }
   return { strikes, fell };
 }
 
 test("the demonstration lands every time, from one guard and then the other", () => {
-  for (const foe of [undefined, "bull", "wolf", "hyena", "monkey", "crocodile"]) {
+  for (const foe of [undefined, "hyena", "monkey"]) {
     const { strikes, fell } = demonstrate(20, { study: { foe } });
     assert.ok(strikes.length >= 6, `${foe}: ${strikes.length}`);
     strikes.slice(0, -1).forEach((strike, i) => {

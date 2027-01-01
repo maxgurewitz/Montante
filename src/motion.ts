@@ -21,8 +21,8 @@ export const slashArc = { start: .11, end: .85 } as const;
 const stepThroughArc = { start: .505, end: .755 } as const;
 // The point only counts once it is in front and on its way out.
 const thrustArc = { start: .39, end: .72 } as const;
-// The pommel has no edge. It only tells on the way out.
-const pommelArc = { start: .465, end: .68 } as const;
+// The pommel has no edge. It only tells on the way down.
+const pommelArc = { start: .445, end: .60 } as const;
 export const slashDriveStart = .425;
 // The hands put the final drive into the edge as it crosses the aim line at mid-cut.
 export function slashDrivePhase(phase: number) {

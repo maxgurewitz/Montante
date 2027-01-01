@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelPommel, wheelShove, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -473,15 +473,21 @@ function swordsmanPose(
     hip.position.z -= weight * (.10 * tip + .09 * lunge);
     hip.rotation.x -= weight * (.05 * lunge + .22 * tip);
     rig.spine.rotation.x -= weight * (.14 * lunge + .34 * tip);
-    // The weight goes in behind the pommel, hips first and then the shoulder. He
-    // stays upright for it, or the blow would land low.
+    // He stretches up under the sword, and then the weight comes down with the
+    // pommel. For somebody small he bends at the hips and the knees as well.
     const shove = weight * wheelShove(wheel, e);
-    hip.position.z -= .20 * shove;
-    hip.position.y += .05 * shove;
-    hip.rotation.x += .06 * shove;
-    rig.spine.rotation.x += .10 * shove;
-    rig.spine.rotation.y += d * .34 * shove;
-    rig.head.rotation.x += .04 * shove;
+    const stoop = weight * wheelStoop(wheel, e), tiptoe = weight * wheelTiptoe(wheel, e);
+    hip.position.z -= .08 * shove - .06 * stoop + .10 * tiptoe;
+    hip.position.y -= .03 * shove + .14 * stoop - .17 * tiptoe;
+    hip.rotation.x -= .03 * shove + .12 * stoop;
+    rig.spine.rotation.x -= .06 * shove + .24 * stoop - .08 * tiptoe;
+    const coil = weight * wheelCoil(wheel, e);
+    hip.position.y += .09 * coil;
+    hip.position.z += .05 * coil;
+    hip.rotation.x += .07 * coil;
+    rig.spine.rotation.x += .22 * coil;
+    rig.head.rotation.x -= .14 * coil;
+    rig.head.rotation.x += .06 * shove + .16 * stoop;
     // Done. He straightens up.
     const tall = wheelTall(wheel, e);
     hip.position.y += .13 * tall;
