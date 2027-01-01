@@ -10,6 +10,7 @@ import { fx } from "./effects";
 import { heading } from "./footing";
 import { strikeHero } from "./hits";
 import { flying, Knocked, living, Position, Runner, Shot, shots, Stuck, stuckArrows, Velocity } from "./schema";
+import { missed } from "./ways";
 import { wood } from "./wood";
 
 // Stones and arrows, from the hand or the string to whatever stops them.
@@ -40,9 +41,10 @@ function loose(kind: ShotKind, from: Vector3, damage: number): Entity {
   Velocity.add(e);
   return e;
 }
-export function throwRock(from: Vector3, target: Vector3, damage: number, turn: Quaternion) {
+export function throwRock(from: Vector3, target: Vector3, damage: number, turn: Quaternion, by: Entity) {
   const e = loose("rock", from, damage);
   if (!e) return;
+  Shot.by[e] = by;
   Shot.turn.at(e).copy(turn);
   launchVelocity(from, target, Velocity.at(e));
 }
@@ -87,6 +89,7 @@ function fly(e: Entity, dt: number) {
 
   const surface = t === treeHit ? "tree" : t === groundHit ? "ground" : "fighter";
   fx.shotLanded(e, kind, surface, p, v);
+  if (!arrow) missed(Shot.by[e], surface === "fighter");
   const yaw = heading(v.x, v.z);
   if (surface === "fighter") {
     const direction = along.set(v.x, v.z).normalize();

@@ -1,6 +1,6 @@
 import { Frustum, MathUtils, Matrix4, Sphere, type Triangle, Vector2, Vector3 } from "three";
-import { bestiary, heirOf, hitsBySize, jackalForm, monkeyForm, ramForm, waveSpawnSlot } from "../bestiary";
-import { hyenaFolk, wolfFolk } from "../beastfolk";
+import { bestiary, crocForm, heirOf, hitsBySize, jackalForm, monkeyForm, ramForm, waveSpawnSlot } from "../bestiary";
+import { apeFolk, hyenaFolk, ramFolk, wolfFolk } from "../beastfolk";
 import type { BeastRig } from "../beastPose";
 import type { Blow } from "../sever";
 import { enemyDamageScale, enemyPaceBonus } from "../waves";
@@ -26,6 +26,7 @@ import { arrival, stepTempers, witness } from "./temper";
 import type { ShotCues, ShotKind } from "./shots";
 import { now } from "./time";
 import { fixture } from "./waves";
+import { collide } from "./ways";
 import { wood } from "./wood";
 
 // The ordinary enemies: how they come, what they do in a tick, and how they
@@ -82,6 +83,7 @@ export function stepEnemies(dt: number) {
   }
   slideBack(dt);
   moveEnemies(dt);
+  collide(dt);
   poseEnemies();
   releaseAttacks(dt);
 }
@@ -103,11 +105,17 @@ const frusta = [new Frustum(), new Frustum()], projection = new Matrix4();
 const bounds = new Sphere();
 const sizeOf = (e: Entity) => bestiary[Enemy.form[e]].size;
 
-// One wolf for every two hyenas.
-const packForm = () => {
-  const forms = living.enemies.list().map(e => Enemy.form[e]), wolves = forms.filter(form => form === wolfFolk).length;
-  return wolves * 2 <= forms.length - wolves ? wolfFolk : hyenaFolk;
-};
+// A bit of everything, for the enemies that have a temper: how likely each is,
+// and how many there can be at once.
+const casts: readonly (readonly [form: number, share: number, most: number])[] =
+  [[0, 2, 1], [crocForm, 1.6, 1], [ramFolk, 3, 2], [apeFolk, 2.4, 2], [wolfFolk, 1.5, 3], [hyenaFolk, 2.4, 9]];
+function packForm(dice: () => number) {
+  const here = living.enemies.list().map(e => Enemy.form[e]), many = (form: number) => here.filter(other => other === form).length;
+  const shares = casts.map(([form, share, most]) => many(form) < most ? share / (1 + many(form)) : 0);
+  let left = dice() * shares.reduce((a, b) => a + b);
+  for (const [i, share] of shares.entries()) if ((left -= share) < 0) return casts[i][0];
+  return hyenaFolk;
+}
 export function spawnEnemy(): boolean {
   const scene = fixture(), dice = () => roll(arena), drill = Wave.number[arena] === scene.wave ? scene.drill : undefined;
   const foe = scene.picks ? Study.foe.of(arena) : undefined, only = foe && !isBoss(foe) ? formOf(foe) : drill;
@@ -115,7 +123,7 @@ export function spawnEnemy(): boolean {
   const keepBag = () => { forms.count[arena] = 0; for (const form of bag) push(forms, arena, { form }); };
   const slot = only === undefined && !scene.wits ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
     living.enemies.list().map(e => Enemy.form[e]), dice) : -1;
-  const form = only ?? (scene.wits ? packForm() : undefined) ?? bag[slot], { size } = bestiary[form];
+  const form = only ?? (scene.wits ? packForm(dice) : undefined) ?? bag[slot], { size } = bestiary[form];
   keepBag();
   bounds.radius = 3.6 * size;
   // Come for any fighter who can still fight, from outside every view.

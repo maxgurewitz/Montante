@@ -18,6 +18,7 @@ import { strike } from "./hits";
 import { lastArc, withinArmReach } from "./moves";
 import { Enemy, Facing, Gait, Health, living, Position, SlamWave, Sword, Whirling, Wounded } from "./schema";
 import { Stepping } from "./stride";
+import { openness } from "./ways";
 import { wood } from "./wood";
 import { cutChimera, jostleHeads } from "./chimeraWounds";
 import { whirlWeight } from "../whirlwind";
@@ -117,16 +118,16 @@ function findHits(f: Entity, from: Matrix4, to: Matrix4, dt: number, slamReach: 
     for (const [i, joint] of joints.entries()) {
       const hit = joint.skin && bladeContact(joint, start, finish, hitbox);
       if (!hit || !inReach(hit.point)) continue;
-      const blow = swordBlow(f, hit.point, dt), survives = Health.left[e] > damage;
+      const blow = swordBlow(f, hit.point, dt), hurt = damage * openness(e), survives = Health.left[e] > hurt;
       blow.edgeSide = Math.sign(blow.travel.dot(edgeAxis.setFromMatrixColumn(to, 0).normalize()));
       if (!Wounded.has(e)) fx.cut(f, blow, !survives, true);
       if (survives) {
         Sword.struck.add(f, e);
-        strike(e, f, damage, blow, { source, strike: number, joint: i, patch, depth: Sword.damage[f], carry: Sword.carry[f],
+        strike(e, f, hurt, blow, { source, strike: number, joint: i, patch, depth: Sword.damage[f], carry: Sword.carry[f],
           push: { x: at.x - Position.x[f], y: at.z - Position.z[f] } });
         break;
       }
-      woundDeeply(e, f, { blow, damage, skin: i, score: hit.depth * (joint.name === "spine" || joint.name === "hip" ? 1.6 : 1) });
+      woundDeeply(e, f, { blow, damage: hurt, skin: i, score: hit.depth * (joint.name === "spine" || joint.name === "hip" ? 1.6 : 1) });
     }
   }
 }

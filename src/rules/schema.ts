@@ -320,7 +320,9 @@ export const Enemy = component("Enemy", group({
 }), enemies);
 
 // What an enemy is like between its attacks. See temper.ts.
-export const actKinds = ["howl", "glare", "feint", "cackle", "shy", "bolt", "sniff", "cringe"] as const;
+export const actKinds = ["howl", "glare", "feint", "cackle", "shy", "bolt", "sniff", "cringe",
+  // The macaque, the ram, the Minotaur and the crocodile, in ways.ts.
+  "taunt", "clap", "fake", "tantrum", "scamper", "paw", "charge", "skid", "daze", "duel", "shove", "bellow", "lurk"] as const;
 export type ActKind = typeof actKinds[number];
 export const Temper = component("Temper", group({
   // How far its head is turned to its prey, how low it stalks and how it cowers.
@@ -338,9 +340,21 @@ export const Temper = component("Temper", group({
   // It has just hit somebody, has just feinted, has run from a death and means
   // to go back there, or knows that it is the last.
   gloats: flag(), feinted: flag(), fled: flag(), stands: flag(),
+  // Where it means to go: to the dead, or to lie in wait.
   grave: group({ x: num(), z: num() }),
+  // How often in a row a macaque has missed, how much longer it raves, and behind
+  // whom it hides.
+  misses: tiny(), raves: num(), cover: entity(),
+  // How much a ram resents you, how badly the Minotaur is wounded, and how much
+  // of either shows.
+  grudge: tiny(), rage: tiny(), heat: num(),
+  // The line of a charge, whom it deals with, how long until it does so again,
+  // and whether a crocodile springs up from hiding.
+  aim: num(), rival: entity(), wayIn: num(), springs: flag(),
 }), enemies);
-export const Acting = component("Acting", group({ act: name(...actKinds), age: num(), length: num(1), way: sign(), walked: num() }), enemies);
+export const Acting = component("Acting", group({ act: name(...actKinds), age: num(), length: num(1), way: sign(), walked: num(),
+  // Who has been run over already.
+  met: members(enemies.size) }), enemies);
 
 // An enemy that attacks has this, and one of the six below it.
 export const Attacking = component("Attacking", group({
@@ -563,6 +577,8 @@ export const GrizzlyDying = component("GrizzlyDying", group({ ...cutFields, stri
 // ---- Things in the air
 export const Shot = component("Shot", group({
   kind: name("rock", "greatarrow"), damage: num(), turn: quat(), distance: num(),
+  // Who threw it.
+  by: entity(),
 }), shots);
 // An arrow that has come down. It hurts nobody, and nothing waits for it.
 export const Stuck = component("Stuck", group({ left: num(), inSoil: flag() }), shots);

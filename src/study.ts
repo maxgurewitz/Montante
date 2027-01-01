@@ -135,7 +135,7 @@ export class StudyTools {
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
     el("fight-handling").hidden = !this.scene.handling;
     el("fight-tempers").hidden = !this.scene.wits;
-    foe.options[0].textContent = this.scene.horns ? "One of each" : this.scene.wits ? "Wolves and hyenas" : "A mix of enemies";
+    foe.options[0].textContent = this.scene.horns ? "One of each" : this.scene.wits ? "All six with a temper" : "A mix of enemies";
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }

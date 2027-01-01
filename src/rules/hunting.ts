@@ -13,8 +13,9 @@ import { heading, turnTo } from "./footing";
 import { nearest } from "./hunt";
 import { cameraOf, viewOf } from "./input";
 import { Acting, arena, Attacking, Beast, Archer, enemies, Enemy, Facing, Health, living, Melee, partnerOf, Position, Reeling, Runner, seatOf,
-  Velocity, Wave, Whirling, type AttackKind } from "./schema";
-import { actOf, eagerness, facesAway, feints, hasTemper, hasWits, openingOf, planMove, prowlTurn, slippedAway } from "./temper";
+  Velocity, Wave, Whirling, type AttackKind, Temper } from "./schema";
+import { eagerness, facesAway, feints, hasTemper, hasWits, openingOf, planMove, prowlTurn, slippedAway } from "./temper";
+import { chargesFrom, commits, isApe, isBull, isRam, overture, ploughs, raves, spirit, yawFor } from "./ways";
 import { wood } from "./wood";
 
 // How the ordinary enemies pick someone, close in and move.
@@ -98,18 +99,21 @@ export function sizeUp(dt: number) {
     const prey = Hunt.prey[e], form = kindOf(e), distance = Hunt.distance[e];
     if (!isStanding(prey)) continue;
     const bird = form === vultureForm, jackal = form === jackalForm, monkey = form === monkeyForm;
-    const choice = bird ? "spit" : jackal ? jackalAttack(distance, Enemy.lastMove.of(e)) : monkey ? monkeyAttack(distance) : undefined;
-    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? monkeyThrow.throwRange : Enemy.closes[e] ? wolfClawsFrom
-      : Enemy.form[e] === crocForm && Enemy.ordinaryBeforeHeavy[e] > 0 ? crocBitesFrom : attackOf(fighterOf(e)).range;
+    const choice = bird ? "spit" : jackal ? jackalAttack(distance, Enemy.lastMove.of(e)) : monkey ? raves(e) ? "melee" : monkeyAttack(distance) : undefined;
+    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? raves(e) ? monkeyThrow.meleeRange : monkeyThrow.throwRange : wits && isRam(e) ? chargesFrom : Enemy.closes[e] ? wolfClawsFrom
+      : Enemy.form[e] === crocForm && Enemy.ordinaryBeforeHeavy[e] > 0 && !Temper.springs[e] ? crocBitesFrom : attackOf(fighterOf(e)).range;
     // Approach from off screen before throwing, especially on narrow phone
     // displays. The camera only matters once the fighter is near enough.
-    const close = !facesAway(e) && distance < (wits && hasTemper(e) ? 6.4 : range + 1.4) &&
+    const held = wits ? yawFor(e) : undefined, close = held !== undefined || !facesAway(e) && distance < (wits && hasTemper(e) ? 6.4 : range + 1.4) &&
       (!(bird || jackal || monkey) || inView(seatOf(prey), Position.at(e), jackal ? 2.7 : bird ? 1.8 : .9));
     // The smaller hunters give an active sword cut room, then punish its recovery.
     const swing = swingOf(prey), evading = (form === 3 || form === 4) && distance < 3.15 &&
       (Whirling.has(prey) || (swing >= 0 && swing < cutEnd));
     const toward = heading(Hunt.dx[e], Hunt.dz[e]), byHand = choice === "melee" || choice === "backhand" || choice === "stomp";
-    if (close) turn(e, toward + (wits ? prowlTurn(e) : 0), dt * 8);
+    // The Minotaur is in no hurry to turn round, either.
+    const quick = wits && isBull(e) ? 4.5 : 8;
+    if (held !== undefined) turn(e, held, dt * quick);
+    else if (close) turn(e, toward + (wits ? prowlTurn(e) : 0), dt * quick);
     if (wits && distance < range + (hasTemper(e) ? 2.6 : .8) && Enemy.timer[e] > .1 && Enemy.timer[e] < 1.1 && openingOf(e, prey)) Enemy.timer[e] = .1;
     Hunt.choice.set(e, choice);
     Hunt.range[e] = range;
@@ -130,12 +134,13 @@ export function grantAttackSlots() {
     for (const e of attacking) if (Enemy.prey[e] === prey) free--;
     // Whoever has the best of it goes first.
     const wits = hasWits(), order = wits ? [...hunting].sort((a, b) => eagerness(b, prey) - eagerness(a, prey) || a - b) : hunting;
-    if (wits) for (const e of hunting) if (Enemy.prey[e] === prey && actOf(e) === "feint") free--;
+    if (wits) for (const e of hunting) if (Enemy.prey[e] === prey && commits(e)) free--;
     for (const e of order) {
       if (Hunt.prey[e] !== prey) continue;
       if (Hunt.ready[e] && free > 0) {
-        if (wits && feints(e, prey)) { free--; continue; }
-        beginAttack(e, Hunt.choice.of(e) ?? "melee", Hunt.distance[e], prey);
+        const choice = Hunt.choice.of(e) ?? "melee";
+        if (wits && (feints(e, prey) || overture(e, choice, Hunt.distance[e], prey))) { free--; continue; }
+        beginAttack(e, choice, Hunt.distance[e], prey);
         free--;
       }
     }
@@ -186,10 +191,10 @@ export function steer(dt: number) {
       vx = lerp(vx, x / length, blend);
       vz = lerp(vz, z / length, blend);
     }
-    const plan = wits && !evading && !Hunt.choice.of(e) ? planMove(e, prey, range) : undefined;
+    const plan = wits && !evading && (!Hunt.choice.of(e) || isApe(e)) ? planMove(e, prey, range) : undefined;
     if (plan) { vx = plan.x; vz = plan.z; }
     let crowded = 0;
-    for (const other of living.enemies) {
+    if (!wits || !ploughs(e)) for (const other of living.enemies) {
       if (other === e) continue;
       const ax = at.x - Position.x[other], az = at.z - Position.z[other], gap = Math.max(.025, Math.hypot(ax, az));
       const spacing = (plan ? 1.25 : .65) * (sizeOf(e) + sizeOf(other));
@@ -198,7 +203,7 @@ export function steer(dt: number) {
       vx += ax / gap * (spacing - gap) * 2;
       vz += az / gap * (spacing - gap) * 2;
     }
-    const pace = Enemy.pursuit[e] = damp(Enemy.pursuit[e], Enemy.pace[e] * (plan ? Math.max(plan.pace, Math.min(1.3, 4 * crowded)) : 1), plan?.quick ?? 4, dt);
+    const pace = Enemy.pursuit[e] = damp(Enemy.pursuit[e], Enemy.pace[e] * (plan ? Math.max(plan.pace, Math.min(1.3, 4 * crowded)) : wits ? spirit(e) : 1), plan?.quick ?? 4, dt);
     velocity.set(vx, 0, vz).multiplyScalar(pace / Math.max(1, Math.hypot(vx, vz)));
   }
 }

@@ -903,7 +903,7 @@ export class GameSound {
   // What the wolf and the hyena have to say between their attacks. The hyena
   // laughs in its own voice, and the howl is made in creatureCalls.ts.
   temper(actor:Point, head:Object3D, act:ActKind) {
-    const say=(species:"wolf"|"hyena",call:"Stalk"|"Attack",level:number,rate:number,after=0)=>{
+    const say=(species:Voice,call:"Stalk"|"Attack",level:number,rate:number,after=0)=>{
       if (this.context && this.active && !this.muted) this.play("threat",this.calls.pick(actor,species,call),actor,level,rate,0,{follow:head,creature:true,after});
     };
     if (act==="howl") this.howl(actor,head);
@@ -914,6 +914,18 @@ export class GameSound {
     else if (act==="shy") say("hyena","Attack",.46,1.32);
     else if (act==="bolt") say("hyena","Attack",.60,1.44);
     else if (act==="cringe") say("hyena","Stalk",.40,1.42,.15);
+    // The macaque jeers, and screams when it has had enough.
+    else if (act==="taunt") { say("monkey","Stalk",.62,1.22,.15); say("monkey","Attack",.66,1.18,1.12); }
+    else if (act==="clap") { say("monkey","Stalk",.60,1.34,.05); say("monkey","Stalk",.52,1.46,.55); }
+    else if (act==="tantrum") { say("monkey","Attack",.82,1.12,.05); say("monkey","Attack",.78,1.26,.62); }
+    else if (act==="scamper") say("monkey","Attack",.54,1.42);
+    // The ram mutters before it goes, and groans when it has met a tree.
+    else if (act==="paw") { say("goat","Stalk",.64,.78); say("goat","Stalk",.52,.84,.5); this.bullHoof(actor,.3); }
+    else if (act==="charge") say("goat","Attack",.82,.86);
+    else if (act==="daze") say("goat","Stalk",.56,.66,.25);
+    else if (act==="duel") say("goat","Attack",.58,.94);
+    else if (act==="bellow") this.bullCall(actor,head,"Charge");
+    else if (act==="shove") this.bullCall(actor,head,"Attack");
   }
   private howls:AudioBuffer[]=[];
   private howl(actor:Point, head:Object3D) {

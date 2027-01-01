@@ -20,6 +20,7 @@ import { roll } from "./luck";
 import { arena, Attacking, attacks, Backhand, Bow, Enemy, Facing, Leaping, living, Melee, Position, Runner, Spit, Stomp, Study, Temper, Throw,
   Velocity, type AttackKind } from "./schema";
 import { shootArrow, throwRock } from "./shots";
+import { missed, restOf } from "./ways";
 
 // What an attacking enemy does. Which attack it is follows from the component
 // it carries, and each kind has one system before the body moves and one after.
@@ -53,12 +54,13 @@ function advance(e: Entity, cycle: number) {
 function isHeavyTurn(e: Entity) {
   const form = kindOf(e);
   if (form > 1) return false;
+  if (Temper.springs[e]) Enemy.ordinaryBeforeHeavy[e] = 0;
   if (Enemy.ordinaryBeforeHeavy[e] > 0) { Enemy.ordinaryBeforeHeavy[e]--; return false; }
   Enemy.ordinaryBeforeHeavy[e] = (form === 0 ? 1 : 2) + Math.floor(roll(e) * 2);
   return true;
 }
 // The large crocodile falls on whoever is near. From farther off it springs at them as often.
-const heavyKind = (e: Entity, distance: number) => Enemy.form[e] === crocForm ? distance > crocCoilsFrom && roll(e) < .55 ? "coil" : "slam"
+const heavyKind = (e: Entity, distance: number) => Enemy.form[e] === crocForm ? distance > crocCoilsFrom && (Temper.springs[e] || roll(e) < .55) ? "coil" : "slam"
   : kindOf(e) === 0 ? "horn" : "jaws";
 // The wolf makes up its mind after every attack: pounce from where it is, or
 // run all the way in and use its claws.
@@ -87,6 +89,7 @@ export function beginAttack(e: Entity, choice: AttackKind, distance: number, pre
     attacks[choice].add(e);
     Enemy.lastMove.set(e, choice);
   }
+  Temper.springs[e] = 0;
   fx.enemyWarns(e, choice, heavy);
 }
 export function dropAttack(e: Entity) {
@@ -95,8 +98,9 @@ export function dropAttack(e: Entity) {
 }
 function finish(e: Entity, rest: number) {
   Temper.gloats[e] = Attacking.hit[e];
+  if (Melee.has(e)) missed(e, Attacking.hit[e] === 1);
   dropAttack(e);
-  Enemy.timer[e] = rest;
+  Enemy.timer[e] = restOf(e, rest);
 }
 
 // ---- Before the body moves
@@ -214,7 +218,7 @@ export function releaseAttacks(dt: number) {
     if (passed(e, monkeyThrow.release)) {
       const stone = bodyOf(e).handStone!;
       stone.getWorldPosition(origin);
-      throwRock(origin, Throw.aim.at(e), Enemy.damage[e], stone.getWorldQuaternion(turned));
+      throwRock(origin, Throw.aim.at(e), Enemy.damage[e], stone.getWorldQuaternion(turned), e);
       fx.enemyLooses(e, "rock", origin);
     }
     if (Attacking.cycle[e] >= 1) finish(e, 1.3 + roll(e) * .85);
