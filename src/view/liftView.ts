@@ -97,23 +97,24 @@ export class LiftView {
       game.dataset.reward = stage;
     }
   }
-  // Snow lies on the roof, and the keeper sweeps a place for the cloth.
-  private readonly caps = new Map<BossRewards, { cap: T.Mesh; swept: number }>();
+  // Snow lies on the roof, and the cloth presses it flat where it is spread.
+  private readonly caps = new Map<BossRewards, { cap: T.Mesh; pressed: boolean }>();
   private snowOver(lift: BossRewards) {
     const cap = this.stage.snow.cap(liftRadius);
     cap.position.y = liftRoof;
     lift.cabin.add(cap);
-    this.caps.set(lift, { cap, swept: 0 });
+    this.caps.set(lift, { cap, pressed: false });
   }
   private snowUnder(lift: BossRewards) {
     const held = this.caps.get(lift)!;
     held.cap.visible = winter.cover.value > 0;
-    const open = lift.canvasCoverage;
-    if (open < held.swept) held.swept = open;
-    if (open < held.swept + .02) return;
-    held.swept = open;
-    const { elements: m } = lift.root.matrixWorld, { x, z } = this.mark.set(-clothWidth * (1 - open) / 2, 0, clothCenterZ).applyMatrix4(lift.root.matrixWorld);
-    this.stage.snow.sweepClear(x, z, Math.atan2(m[8], m[10]), clothWidth * open + .3, clothLength + .3);
+    // While it lies there the snow keeps below it by itself. The print is for later.
+    const spread = lift.canvasCoverage > .99;
+    if (spread === held.pressed) return;
+    held.pressed = spread;
+    if (!spread) return;
+    const { elements: m } = lift.root.matrixWorld, { x, z } = this.mark.set(0, 0, clothCenterZ).applyMatrix4(lift.root.matrixWorld);
+    this.stage.snow.pressFlat(x, z, Math.atan2(m[8], m[10]), clothWidth + .1, clothLength + .1);
   }
   private raise() {
     const { own, stage: { clothClearing, liftOpening } } = this;

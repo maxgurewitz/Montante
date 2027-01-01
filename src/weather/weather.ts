@@ -3,6 +3,7 @@ import { dayNight } from "../dayNight";
 import type { Stage } from "../view/stage";
 import type { WeatherName } from "../forecast";
 import { channels, clear, flashAt, kinds, skyAt, thunderOf, type KindName } from "./course";
+import { Dust, soilOf } from "./dust";
 import { Fall } from "./fall";
 import { FlyingLeaves } from "./leaves";
 import { WeatherSound } from "./sound";
@@ -21,7 +22,9 @@ export class Weather {
   private readonly sky = clear();
   private readonly goal = clear();
   private readonly fall: Fall;
-  private readonly leaves = new FlyingLeaves();
+  private readonly dust: Dust;
+  private readonly leaves: FlyingLeaves;
+  private readonly ahead = new T.Vector3();
   private readonly veil: Veil;
   private readonly sound: WeatherSound;
   // The clock of the lightning, which runs on while the rest is held.
@@ -32,7 +35,9 @@ export class Weather {
   constructor(private readonly stage: Stage) {
     const { scene, shadows, renderer, atmosphere, sound } = stage;
     this.fall = new Fall(shadows);
-    scene.add(this.fall.root, this.leaves.mesh);
+    this.dust = new Dust(shadows, stage.ground.cover.texture, soilOf(stage.ground, (x, z) => (stage.ponds?.layout.depth(x, z) ?? -99) > -1));
+    this.leaves = new FlyingLeaves(this.dust.whirl);
+    scene.add(this.fall.root, this.dust.root, this.leaves.mesh);
     this.veil = atmosphere.veil = new Veil(renderer, (x, z) => stage.ponds?.layout.depth(x, z) ?? -99, atmosphere.composite);
     this.sound = new WeatherSound(sound);
   }
@@ -100,6 +105,7 @@ export class Weather {
     }
     this.light(flash);
     this.fall.update(dt, sky, at, height);
+    this.dust.update(dt, sky, at, camera.getWorldDirection(this.ahead), height);
     this.leaves.update(dt, sky.leaves, sky.gale, at);
     this.veil.update(dt, sky, camera, at, walkers);
     this.sound.update(sky);

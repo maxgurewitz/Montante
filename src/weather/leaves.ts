@@ -1,6 +1,7 @@
 import * as T from "three";
 import { instanced, leafPaint, leafShader, oneLeaf } from "../crown";
 import { groundY } from "../world";
+import { whirlShader } from "./dust";
 
 // Leaves that a strong wind carries across the land. They bowl along the
 // ground, are caught up and come down again, several together in one gust.
@@ -8,12 +9,12 @@ const many = 460;
 export class FlyingLeaves {
   readonly mesh;
   private readonly uniforms = { focus: { value: new T.Vector2() }, travel: { value: 0 }, amount: { value: 0 } };
-  constructor() {
+  constructor(whirl: { value: T.Vector4 }) {
     const geometry = instanced(oneLeaf()), seeds = new Float32Array(4 * many);
     let state = 77101;
     for (let i = 0; i < seeds.length; i++) seeds[i] = (state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296;
     geometry.setAttribute("from", new T.InstancedBufferAttribute(seeds, 4));
-    this.mesh = new T.Mesh(geometry, leafPaint(leafShader + /* glsl */`
+    this.mesh = new T.Mesh(geometry, leafPaint(leafShader + whirlShader + /* glsl */`
       attribute vec3 leaf;
       attribute vec4 from;
       uniform vec2 focus;
@@ -39,6 +40,13 @@ export class FlyingLeaves {
         vec2 q=mod(p-focus+.5*room,room)-.5*room;
         float edge=1.-smoothstep(.82,1.,max(abs(q.x),abs(q.y))/(.5*room));
         vec3 world=vec3(q.x+focus.x,${(groundY + .05).toFixed(3)}+lift,q.y+focus.y);
+        // Some are drawn into a whirl, while there is one.
+        bool caught=whirl.z>.05 && other>.90;
+        if(caught){
+          float high;
+          world=whirling(vec4(own,third,hash(own*53.),hash(own*71.)),high);
+          edge=smoothstep(.05,.3,whirl.z)*(1.-smoothstep(.8,1.,high))*smoothstep(0.,.06,high);
+        }
         float size=.155*(.72+.6*third)*edge*here, yaw=own*50.+1.1*sin(.5*beat)+.6*beat*(other-.5);
         float rock=beat*(1.7+1.6*other), pitch=.9*sin(beat*1.3+own*9.);
         vec3 a=normalize(vec3(cos(rock),sin(rock),0.)), b=normalize(vec3(0.,sin(pitch),cos(pitch)));
@@ -55,7 +63,7 @@ export class FlyingLeaves {
         vec4 mvPosition=viewMatrix*vec4(world,1.);
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
-      }`, this.uniforms));
+      }`, { ...this.uniforms, whirl }));
     this.mesh.name = "Leaves on the wind";
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;

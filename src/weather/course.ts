@@ -5,7 +5,7 @@ import type { SeasonName } from "../season";
 // How each kind of weather comes up, lasts and passes. All of it follows from
 // the seconds since it began, so it can be held or moved to any moment, and
 // two players who start it together see the same.
-export const channels = ["rain", "gale", "gloom", "green", "haze", "wet", "mist", "steam", "powder", "snow", "glitter", "leaves", "bow"] as const;
+export const channels = ["rain", "gale", "gloom", "green", "haze", "wet", "mist", "steam", "powder", "snow", "glitter", "leaves", "dust", "whirl", "bow"] as const;
 export type Channel = typeof channels[number];
 // What the land is given at one moment. Everything is from 0 to 1, but for the
 // gale, which is below zero while the air stands still.
@@ -39,6 +39,8 @@ export const kinds = {
     gale: [[0, 0], [4, -.5], [8, -.95], [10.6, -.95], [12.4, 1], [18, .68], [30, .85], [48, .55], [62, .08], [76, 0]],
     rain: [[11, 0], [13, .25], [16, 1], [46, .92], [56, .16], [63, 0]],
     wet: [[12, 0], [20, .8], [26, 1], [60, 1], [84, .72]],
+    // The first gust still finds the ground dry.
+    dust: [[10.8, 0], [12, 1], [14.5, .7], [18, 0]],
     haze: [[12, 0], [18, .55], [46, .45], [60, 0]],
     steam: [[54, 0], [64, 1], [72, .8], [84, 0]],
   }, strikes: [[9.4, .9], [17.2, .45], [25.5, .75], [34.6, .15], [44, .6], [55, 1]] },
@@ -52,6 +54,9 @@ export const kinds = {
   wind: { label: "Windy spell", season: "autumn", hour: 16.3, seconds: 48, lines: {
     gale: [[0, 0], [5, .55], [9, 1], [15, .55], [21, .95], [29, .6], [34, .9], [41, .25], [48, 0]],
     leaves: [[2, 0], [8, 1], [36, .9], [46, 0]],
+    // Each gust sweeps dust from the bare soil. Twice a small whirl of it turns for a while.
+    dust: [[3, 0], [8, 1], [15, .6], [21, 1], [29, .6], [34, .95], [42, 0]],
+    whirl: [[10, 0], [11.5, 1], [17, .9], [19.5, 0], [26, 0], [27.5, 1], [35, .85], [38, 0]],
     gloom: [[0, 0], [8, .14], [36, .10], [46, 0]],
   } },
   squall: { label: "Snow squall", season: "winter", hour: 9.4, seconds: 72, lines: {

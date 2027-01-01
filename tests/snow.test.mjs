@@ -61,6 +61,16 @@ test("a mark on the seam is drawn on both sides, and one out of reach not at all
   map.dispose();
 });
 
+test("the keeper's cloth presses the snow flat and bares no soil", async () => {
+  const { Snow } = await server.ssrLoadModule("/src/snow.ts");
+  const stamped = [], snow = Object.assign(Object.create(Snow.prototype), { map: { stamp: (...mark) => stamped.push(mark) } });
+  snow.pressFlat(1, 2, .5, 2, 1);
+  const [[kind, , , , width, length, load]] = stamped;
+  assert.deepEqual([kind, width, length], ["cloth", 1, .5]);
+  // From .97 on a mark goes down to the soil. Boots press harder than cloth, and so still show in it.
+  assert.ok(load > .4 && load < .72);
+});
+
 test("a dog leaves the print of each foot where it came down, but none where no snow lies", async () => {
   const { Stage } = await server.ssrLoadModule("/src/view/stage.ts"), { winter } = await server.ssrLoadModule("/src/season.ts"), { Snow } = await server.ssrLoadModule("/src/snow.ts");
   const stamped = [], snow = Object.assign(Object.create(Snow.prototype), { map: { stamp: (...mark) => stamped.push(mark) } });
