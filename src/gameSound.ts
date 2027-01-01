@@ -53,6 +53,9 @@ const shears=[meadowClips.shear0,meadowClips.shear1,meadowClips.shear2];
 // How loud a step is in each kind of snow, and how much of the ground under it
 // can still be heard. Thin snow crunches over frozen soil, packed snow creaks
 // and a deep drift swallows both.
+// A step in snow is about a fifth louder than one on soil, to the ear. The
+// crunch is bright and long, so it takes less of it than one would think.
+export const snowSteps={thin:1,packed:.74,deep:.80,drag:.80,paw:.73,run:1.16};
 export function snowVoices(depth:number){
   const step=(a:number,b:number)=>{const t=Math.max(0,Math.min(1,(depth-a)/(b-a)));return t*t*(3-2*t);};
   const lies=step(0,.012), firm=step(.045,.085), deep=step(.10,.15);
@@ -561,7 +564,7 @@ export class GameSound {
       this.snowClip(group,blow ? "iceHit" : "iceStep",at,volume*(blow ? .95 : 1.15)*(1-.8*Math.min(1,depth/.05)),rate,pan);
     }
     // What falls into snow presses more of it than a boot does.
-    if(depth)this.crunch(group,at,depth,volume*(table===impacts ? 1.25 : 1),rate*(table===impacts ? .84 : 1),pan);
+    if(depth)this.crunch(group,at,depth,volume*(table===impacts ? 1.25 : 1),rate*(table===impacts ? .84 : 1),pan,table===impacts ? 0 : table===runClips ? snowSteps.run : 1);
   }
 
   // Nothing of the soil is heard through ice.
@@ -582,10 +585,10 @@ export class GameSound {
   // Water sets into ice here, or the ice breaks up.
   iceTurns(at:Point,freezes:boolean){this.snowClip("ambient","iceCrackle",at,.62,freezes ? 1.08 : .80);}
 
-  private crunch(group:SoundGroup, at:Point, depth:number, volume:number, rate:number, pan:number){
+  private crunch(group:SoundGroup, at:Point, depth:number, volume:number, rate:number, pan:number, step=0){
     const voices=snowVoices(depth);
     for(const kind of ["thin","packed","deep"] as const)
-      if(voices[kind]>.12)this.snowClip(group,kind,at,volume*voices[kind],rate,pan);
+      if(voices[kind]>.12)this.snowClip(group,kind,at,volume*voices[kind]*(step ? step*snowSteps[kind] : 1),rate,pan);
   }
   private snowClip(group:SoundGroup, kind:keyof typeof snowClips, at:Point, volume:number, rate:number, pan=0){
     if(!this.active || this.muted || !this.snowBank || this.context?.state!=="running")return;
@@ -639,7 +642,7 @@ export class GameSound {
       .90 + .18*effort + .10*over,this.lastFoot,foot ? .09 : -.09);
     // The other boot is dragged through after it.
     const deep=this.snowDepth ? snowVoices(this.snowDepth(at.x,at.z)).deep : 0;
-    if(deep>.12)this.snowClip("movement","drag",at,deep*(.10+.13*effort),.78+.20*effort,foot ? -.09 : .09);
+    if(deep>.12)this.snowClip("movement","drag",at,deep*snowSteps.drag*(samples===runClips ? snowSteps.run : 1)*(.10+.13*effort),.78+.20*effort,foot ? -.09 : .09);
   }
 
   private stopSlide() {
@@ -1176,7 +1179,7 @@ export class GameSound {
     // Never the same step twice running.
     const takes=houndSteps[ground], take=this.lastStep=(this.lastStep+1+Math.floor(Math.random()*(takes.length-1)))%takes.length;
     const [start,duration]=takes[take], weight=(front ? 1 : .86)*(.55+.45*Math.min(1,pace/7))*(.92+.16*Math.random());
-    this.mixer?.play("movement",this.stepBank,start,duration,at,1.16*houndVolume*weight,.97+.06*Math.random());
+    this.mixer?.play("movement",this.stepBank,start,duration,at,1.16*houndVolume*weight*(ground==="snow" ? snowSteps.paw : 1),.97+.06*Math.random());
   }
   // Its jaws clap shut on somebody, and it growls through its teeth.
   houndBite(at:Point,who=0) {
