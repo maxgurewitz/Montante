@@ -3,11 +3,12 @@ import houndClips from "./hound-voice.json";
 import houndStepsURL from "./hound-steps.mp3?url";
 import houndSteps from "./hound-steps.json";
 import { bestiary, crocForm, enemyWindupScale, greatbow, apeFolk } from "./bestiary";
-import { howlSound, howlTakes } from "./creatureCalls";
 import type { ActKind } from "./rules/schema";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
+import creatureClips from "./creature-voices.json";
+import creatureURL from "./creature-voices.mp3?url";
 import meadowURL from "./meadow-foley.mp3?url";
 import meadowClips from "./meadow-foley.json";
 import snowURL from "./snow-foley.mp3?url";
@@ -33,7 +34,9 @@ import { url as fairyBankURL, cues as fairyCues } from "virtual:fairy-speech";
 export type VolumeChannel = "game" | "effects" | "music";
 type PondFoley = typeof import("./ponds").pondFoley;
 type SoundScene = "silent" | "menu" | "game";
-type Clip = keyof typeof clips;
+type CreatureClip = keyof typeof creatureClips;
+type Clip = keyof typeof clips | CreatureClip;
+const isCreature = (clip:string):clip is CreatureClip => clip in creatureClips;
 const windLevel = .24, windFadeSeconds = 3;
 const keeperVolume: Record<RewardCue,number> = {
   winch:.62, latch:.65, bell:.76, door:.65, canvas:.54, canvasPlace:.83, canvasStow:.77,
@@ -47,7 +50,7 @@ const walkClips:GroundClips={dirt:walks,rock:["rockWalk0","rockWalk1","rockWalk2
 const runClips:GroundClips={dirt:runs,rock:["rockRun0","rockRun1","rockRun2","rockRun3"],grass:["grassRun0","grassRun1","grassRun2","grassRun3"]};
 const pushes:GroundClips={dirt:["dirtPush"],rock:["rockPush"],grass:["grassPush"]};
 const impacts:GroundClips={dirt:["dirtHit"],rock:["rockHit"],grass:["grassHit"]};
-const scrapes:Record<Surface,Clip>={dirt:"skid",rock:"skidRock",grass:"skidGrass"};
+const scrapes={dirt:"skid",rock:"skidRock",grass:"skidGrass"} satisfies Record<Surface,Clip>;
 const brushes=[meadowClips.brush0,meadowClips.brush1,meadowClips.brush2,meadowClips.brush3];
 const shears=[meadowClips.shear0,meadowClips.shear1,meadowClips.shear2];
 // How loud a step is in each kind of snow, and how much of the ground under it
@@ -63,6 +66,7 @@ export function snowVoices(depth:number){
 }
 const staveDraws = ["staveDraw0","staveDraw1","staveDraw2"] as const;
 const cuts = ["cut0", "cut1", "cut2"] as const;
+const howls = ["wolfHowl0", "wolfHowl1", "wolfHowl2"] as const;
 const bladePasses = ["bladePass0", "bladePass1", "bladePass2"] as const;
 const cinderBlasts = ["cinderBlast0", "cinderBlast1"] as const;
 const acidJets = ["acidJet0", "acidJet1"] as const;
@@ -127,6 +131,8 @@ export class GameSound {
   score?: import("./ford").FordScore;
   readonly volume: Record<VolumeChannel, number> = {game: 100, effects: 100, music: 60};
   private bank?: AudioBuffer;
+  private creatureBank?: AudioBuffer;
+  private loadingCreatures?: Promise<void>;
   private pondFoley?:PondFoley;
   private pondBank?:AudioBuffer;
   private loadingPond?:Promise<void>;
@@ -185,6 +191,7 @@ export class GameSound {
   private lastPounce = -1;
   private lastCut = -1;
   private lastSqueal = -1;
+  private lastHowl = -1;
   private centipedeWarning = 0;
   private elderCry?: AudioBufferSourceNode;
   private lastSwing = -1;
@@ -277,6 +284,10 @@ export class GameSound {
     if (!this.bank && !this.loading) {
       this.loading = this.decode(bankURL).then(bank => { this.bank = bank; })
         .catch(() => {}).finally(() => { this.loading = undefined; });
+    }
+    if (!this.creatureBank && !this.loadingCreatures) {
+      this.loadingCreatures = this.decode(creatureURL).then(bank => { this.creatureBank = bank; })
+        .catch(() => {}).finally(() => { this.loadingCreatures = undefined; });
     }
     if (!this.fairyBank && !this.loadingFairy) {
       this.loadingFairy = this.decode(fairyBankURL).then(bank => { this.fairyBank = bank; })
@@ -548,9 +559,10 @@ export class GameSound {
     rate = 1, panOffset = 0, placement?: SoundPlacement & {elapsed?: number}) {
     const ctx = this.context;
     if (!this.active || this.muted || !this.bank || !this.mixer || ctx?.state !== "running") return;
-    const wind = clip === "shockwaveWind";
-    const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
-    const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
+    const wind = clip === "shockwaveWind", creature = isCreature(clip);
+    const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : creature ? this.creatureBank : this.bank;
+    if (!buffer) return;
+    const [offset, duration] = wind ? [0,buffer.duration] : creature ? creatureClips[clip] : clips[clip];
     // Keep the pitch of long intakes steady. Release cues fade them out.
     const fixed = clip==="centipedeDeath" || clip==="centipedeChildDeath" ||
       clip==="lionEntrance" || clip.startsWith("lionPounce") ||
@@ -926,7 +938,7 @@ export class GameSound {
     if (!warns) this.vocal(actor,"crocodile","Attack",actor,head,.9,.62);
   }
   // What the wolf and the hyena have to say between their attacks. The hyena
-  // laughs in its own voice, and the howl is made in creatureCalls.ts.
+  // laughs in its own voice, and the wolf howls as one did in Alaska.
   temper(actor:Point, head:Object3D, act:ActKind) {
     const say=(species:Voice,call:"Stalk"|"Attack",level:number,rate:number,after=0)=>{
       if (this.context && this.active && !this.muted) this.play("threat",this.calls.pick(actor,species,call),actor,level,rate,0,{follow:head,creature:true,after});
@@ -940,10 +952,10 @@ export class GameSound {
     else if (act==="bolt") say("hyena","Attack",.60,1.44);
     else if (act==="cringe") say("hyena","Stalk",.40,1.42,.15);
     // The macaque jeers, and screams when it has had enough.
-    else if (act==="taunt") { say("monkey","Stalk",.62,1.22,.15); say("monkey","Attack",.66,1.18,1.12); }
+    else if (act==="taunt") { say("monkey","Stalk",.62,1.22,.15); this.scream(actor,head,.85,1.06,1.12); }
     else if (act==="clap") { say("monkey","Stalk",.60,1.34,.05); say("monkey","Stalk",.52,1.46,.55); }
-    else if (act==="tantrum") { say("monkey","Attack",.82,1.12,.05); say("monkey","Attack",.78,1.26,.62); }
-    else if (act==="scamper") say("monkey","Attack",.54,1.42);
+    else if (act==="tantrum") this.scream(actor,head,1,1.05,.05);
+    else if (act==="scamper") this.scream(actor,head,.72,1.16);
     // The ram mutters before it goes, and groans when it has met a tree.
     else if (act==="paw") { say("goat","Stalk",.64,.78); say("goat","Stalk",.52,.84,.5); this.bullHoof(actor,.3); }
     else if (act==="charge") say("goat","Attack",.82,.86);
@@ -953,20 +965,15 @@ export class GameSound {
     else if (act==="bellow") this.bullCall(actor,head,"Charge");
     else if (act==="shove") this.bullCall(actor,head,"Attack");
   }
-  private howls:AudioBuffer[]=[];
+  // A blow cuts these off, like any other cry.
   private howl(actor:Point, head:Object3D) {
+    this.lastHowl=(this.lastHowl+1+Math.floor(Math.random()*2))%howls.length;
     this.stopMouthCall(actor);
-    const ctx=this.context;
-    if (!ctx || !this.active || this.muted || ctx.state!=="running") return;
-    const take=Math.floor(Math.random()*howlTakes), buffer=this.howls[take]??=howlSound(ctx,take);
-    const source=this.mixer?.play("threat",buffer,0,buffer.duration,actor,.95,.97+.06*Math.random(),0,{follow:head,creature:true,after:.34});
-    if (!source) return;
-    const meter=ctx.createAnalyser();
-    meter.fftSize=this.callSamples.length;
-    source.connect(meter);
-    // A blow cuts it off, like any other cry.
-    this.mouthVoices.set(actor,{source,meter});
-    source.addEventListener("ended",()=>{ if(this.mouthVoices.get(actor)?.source===source)this.mouthVoices.delete(actor); },{once:true});
+    this.mouthed(actor,this.play("threat",howls[this.lastHowl],actor,1.25,1,0,{follow:head,creature:true,after:.34}));
+  }
+  private scream(actor:Point, head:Emitter, level:number, rate=1, after=0) {
+    this.stopMouthCall(actor);
+    this.mouthed(actor,this.play("threat",this.calls.pick(actor,"monkey","Attack"),actor,level,rate*this.register(actor),0,{follow:head,creature:true,after}));
   }
   private mouthCall(actor:Point, mouth:Object3D, species:Voice, call:MouthCall, level:number, elapsed=0, rate=1) {
     this.stopMouthCall(actor);
@@ -974,7 +981,10 @@ export class GameSound {
     // A dying creature loses its animated head. Leave its last cry at the fall.
     const dying = call === "Death";
     const source = this.vocal(actor,species,call,actor,dying ? actor : mouth,level,rate,elapsed);
-    if (!source || dying) return;
+    if (!dying) this.mouthed(actor,source);
+  }
+  private mouthed(actor:Point, source?:AudioBufferSourceNode) {
+    if (!source || !this.context) return;
     // Meter just this creature's dry voice, before attenuation or effects.
     const meter=this.context.createAnalyser();
     meter.fftSize=this.callSamples.length;
@@ -1234,12 +1244,19 @@ export class GameSound {
     this.play("combat", wood ? "barkBump" : "bodyBump", at, .23+.53*force, 1.08-.24*force);
   }
   private vocal(actor:object,name:Voice,family:Family,at:Point,follow:Emitter,level:number,rate=1,elapsed=0){
+    return this.play(family==="Stalk" ? "ambient" : "threat", this.calls.pick(actor,name,family),at,level,rate*this.register(actor),0,{follow,creature:true,elapsed});
+  }
+  // Each animal is a little higher or lower than the next.
+  private register(actor:object){
     let register=this.registers.get(actor);
     if(register===undefined){register=.93+Math.random()*.14;this.registers.set(actor,register);}
-    return this.play(family==="Stalk" ? "ambient" : "threat", this.calls.pick(actor,name,family),at,level,rate*register,0,{follow,creature:true,elapsed});
+    return register;
   }
   beast(form:number, attacking:boolean, at:Point, heavy=false) {
     if(!this.context || !this.active || this.muted)return;
+    // It cannot howl and bite at once.
+    if(attacking)this.stopMouthCall(at);
+    if(attacking && form===apeFolk){this.scream(at,at,heavy?1:.85,heavy?.88:1);return;}
     this.vocal(at,beastNames[form],attacking?"Attack":"Stalk",at,at,attacking?(heavy?.82:.65):.43,(heavy?.85:1)*(form===crocForm ? .80 : 1));
   }
   chimeraRoar(at:Point,head:Object3D) {

@@ -12,7 +12,7 @@ test("the cloak catches air once per glide, follows speed and fades out on relea
   const decoded=[], started=[], stopped=[];
   const control=()=>({setTargetAtTime(value){this.value=value;}});
   sound.scene="game";
-  sound.bank=sound.fairyBank=sound.fieldWind={};
+  sound.bank=sound.creatureBank=sound.fairyBank=sound.fieldWind={};
   sound.decode=async url=>{decoded.push(url);return {duration:4.5};};
   sound.context={state:"running",currentTime:1,
     createBufferSource:()=>({playbackRate:control(),connect(node){return node;},
@@ -536,7 +536,7 @@ test("tall grass has contact-only brushes, shears and a continuous skid layer ov
   const at={x:1,z:2},heard=[],decoded=[];
   const sound=new GameSound(at,()=>0,(_x,_z,mix)=>Object.assign(mix,{dirt:0,grass:1,rock:0}));
   sound.scene="game";
-  sound.bank=sound.fairyBank=sound.fieldWind={};
+  sound.bank=sound.creatureBank=sound.fairyBank=sound.fieldWind={};
   sound.decode=async url=>{decoded.push(url);return {};};
   sound.prepare();
   assert.equal(decoded.length,0);
@@ -580,4 +580,41 @@ test("tall grass has contact-only brushes, shears and a continuous skid layer ov
   sound.skid(1,1,at,.9);sound.brushGrass(at,1,1);sound.cutGrass(at,7);
   assert.ok(layer.source.stopped);
   assert.equal(heard.length,5);
+});
+
+test("the macaque screams and the wolf howls from recordings, one cry at a time, and a blow cuts them off",async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const {apeFolk,wolfFolk}=await server.ssrLoadModule("/src/bestiary.ts");
+  const cues=JSON.parse(await readFile(new URL("../src/creature-voices.json",import.meta.url)));
+  const head=new Object3D(), at=new Object3D().position, heard=[], stopped=[];
+  const sound=new GameSound(at,()=>0,()=>{});
+  sound.scene="game";
+  sound.context={state:"running",createAnalyser:()=>({})};
+  sound.bank={};
+  sound.mixer={
+    play(group,buffer,offset,duration,where,volume,rate,pan,placement){
+      const name=buffer===sound.creatureBank ? Object.keys(cues).find(key=>cues[key][0]===offset) : undefined;
+      const voice=Object.assign(new EventTarget(),{connect(){},name,group,placement,duration});
+      heard.push(voice);
+      return voice;
+    },
+    stop(voice){stopped.push(voice);},
+  };
+  // Nothing breaks while the recordings are still on their way.
+  sound.beast(apeFolk,true,at);
+  sound.temper(at,head,"howl");
+  assert.equal(heard.length,0);
+  sound.creatureBank={};
+  for(let i=0;i<6;i++)sound.beast(apeFolk,true,at);
+  assert.ok(heard.every((voice,i)=>/^monkeyAttack\d$/.test(voice.name) && voice.group==="threat" && voice.name!==heard[i-1]?.name));
+  assert.deepEqual(stopped,heard.slice(0,5));
+  sound.endEnemyWindup(at);
+  assert.equal(stopped.at(-1),heard.at(-1));
+  heard.length=stopped.length=0;
+  for(let i=0;i<6;i++)sound.temper(at,head,"howl");
+  assert.ok(heard.every((voice,i)=>/^wolfHowl\d$/.test(voice.name) && voice.placement.follow===head && voice.duration>2.5 && voice.name!==heard[i-1]?.name));
+  sound.beast(wolfFolk,true,at);
+  assert.equal(stopped.at(-1),heard.at(-2));
 });

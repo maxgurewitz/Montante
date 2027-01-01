@@ -410,26 +410,24 @@ stone_tone=np.fft.irfft(np.fft.rfft(rough)*(freq/(freq+850))**3/(1+(freq/5100)**
 stone_tone*=.14+.12*np.sin(2*np.pi*7*np.arange(n)/n)**2
 add("skidRock",drag(stone_tone,shale_grains,round(.016*RATE)))
 add("skidGrass",drag(np.zeros(n),grass_grains,round(.012*RATE)))
-# Short macaque coos open into harsher, two-register alarm barks. Rearticulate
-# each syllable and blend a recorded throat breath beneath the voiced harmonics.
-for attacking in (False, True):
-    for take_id in range(5):
-        notes = []
-        time = .018
-        for j in range(2 + take_id % 3):
-            length = (.16 if attacking else .22) + .024*((take_id+j)%3)
-            t = np.arange(round(length*RATE))/RATE
-            u = t/length
-            pitch = (365 if attacking else 285) + 24*take_id + 28*j
-            frequency = pitch*(.84+.45*np.sin(np.pi*u)-.23*u+.025*np.sin(34*u))
-            phase = 2*np.pi*np.cumsum(frequency)/RATE
-            envelope = np.sin(np.pi*u)**(1.45 if attacking else 2)
-            voiced = (np.sin(phase)+.46*np.sin(2*phase)+.21*np.sin(3*phase))*(.83+.17*np.sin(phase*.5))
-            notes.append((time, .8 if j == 0 else .61, voiced*envelope))
-            notes.append((time+.018,.15,take("throat",.07+.06*take_id,length,1.85,.02,.05)))
-            time += length + (.03 if attacking else .065)
-        family = "Attack" if attacking else "Stalk"
-        add("monkey"+family+str(take_id),layer(*notes))
+# Short macaque coos. Rearticulate each syllable and blend a recorded throat
+# breath beneath the voiced harmonics. Its screams are recordings, which
+# bake_creature_voices.py cuts.
+for take_id in range(5):
+    notes = []
+    time = .018
+    for j in range(2 + take_id % 3):
+        length = .22 + .024*((take_id+j)%3)
+        t = np.arange(round(length*RATE))/RATE
+        u = t/length
+        pitch = 285 + 24*take_id + 28*j
+        frequency = pitch*(.84+.45*np.sin(np.pi*u)-.23*u+.025*np.sin(34*u))
+        phase = 2*np.pi*np.cumsum(frequency)/RATE
+        voiced = (np.sin(phase)+.46*np.sin(2*phase)+.21*np.sin(3*phase))*(.83+.17*np.sin(phase*.5))
+        notes.append((time, .8 if j == 0 else .61, voiced*np.sin(np.pi*u)**2))
+        notes.append((time+.018,.15,take("throat",.07+.06*take_id,length,1.85,.02,.05)))
+        time += length + .065
+    add("monkeyStalk"+str(take_id),layer(*notes))
 
 # A breathy human onset opens into a broken jackal call. The rasp and
 # pitched cry share one pressure contour, so the vowel breaks with the growl.
