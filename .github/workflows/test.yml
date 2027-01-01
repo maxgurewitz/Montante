@@ -4,7 +4,7 @@ name: Test the game
 # fail, the game is already out, so an issue says which commit it was.
 on:
   push:
-    branches: [main, claude/wonderful-fermat-etizye]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
