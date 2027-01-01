@@ -936,6 +936,31 @@ test("turn radii grow with road speed while moccasins retain better grip at equa
   assert.ok(motion.turnSkid(13.125,turn,true).duration > motion.turnSkid(7.5,turn).duration*1.5);
 });
 
+test("moccasins hardly skid up to an ordinary sprint, and lose that again with the speed they add",()=>{
+  const from=(speed,winged)=>{ for(let a=1;a<=180;a++)if(motion.turnSkid(speed,a*Math.PI/180,winged))return a; return 181; };
+  const radius=(speed,winged)=>{
+    const v=new Vector2(0,speed), dt=1/600;
+    motion.steer(v,new Vector2(Math.sqrt(.75),.5),speed,dt,0,winged);
+    return speed*dt/Math.atan2(v.x,v.y);
+  };
+  for(const speed of [5,6,7,7.5]){
+    assert.ok(from(speed,true)>=150);
+    assert.ok(radius(speed,true)<radius(speed,false)*.56);
+  }
+  // No step anywhere on the way up: it gets easier to slip, and turns get wider.
+  for(let speed=7.5;speed<13;speed+=.1){
+    const angle=from(speed,true), next=from(speed+.1,true);
+    assert.ok(next<=angle && next>angle-6);
+    const wide=radius(speed+.1,true)/radius(speed,true);
+    assert.ok(wide>1 && wide<1.07);
+  }
+  // As it was before at the speeds beyond, and for everyone in ordinary boots.
+  const near=(a,b,by)=>assert.ok(Math.abs(a-b)<=by,a+" is not "+b);
+  for(const [speed,angle,wide] of [[11,73,14.35],[13.125,62,20.43]]){ near(from(speed,true),angle,1); near(radius(speed,true),wide,.02); }
+  for(const [speed,angle,wide] of [[5,122,1.23],[6,100,2.73],[7,75,6.38],[7.5,70,8.27]]){ near(from(speed,false),angle,1); near(radius(speed,false),wide,.01); }
+  const skid=motion.turnSkid(7.5,Math.PI);
+  near(skid.duration,.72,.001);near(skid.exitSpeed,.1875,.001);
+});
 test("skids keep their full moccasin sprint timing and regain traction sooner at lower road speeds", () => {
   const top = motion.wingedSprintSpeed;
   for (const [degrees, seconds] of [[150, 1.9665], [180, 2.205]]) {
@@ -946,11 +971,12 @@ test("skids keep their full moccasin sprint timing and regain traction sooner at
   const normal = motion.sprintSpeed;
   const peak = reversal(top, true);
   const medium = reversal(normal, true);
-  assert.equal(medium, reversal(normal, false));
-  assert.ok(Math.abs(medium / peak - (normal / top) ** 2) < .001);
+  // At an ordinary sprint the moccasins catch a reversal in half the time.
+  assert.ok(Math.abs(medium - reversal(normal, false) / 2) < 1e-9);
+  assert.ok(Math.abs(reversal(normal, false) / peak - (normal / top) ** 2) < .001);
   // A lighter plant catches even sooner than a full-load reversal on the same curve.
   for (const winged of [false, true]) {
-    assert.ok(reversal(normal * .7, winged) < medium * .2);
+    assert.ok(reversal(normal * .7, winged) < reversal(normal, winged) * .2);
   }
 });
 
