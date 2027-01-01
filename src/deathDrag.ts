@@ -97,6 +97,8 @@ export class DeathDrag {
   get started(){return this.elapsed>0;}
   get pulling(){return this.graspTime>=.51;}
   get departed(){return this.outFor>.22;}
+  // Which way they go, once they have made up their minds.
+  get heading(){return this.ankle===undefined ? undefined : this.direction;}
 
   private constructor(private readonly f:Entity,private readonly camera:Camera,readonly leader:Member,
     private readonly pack:Member[]){}

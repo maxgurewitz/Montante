@@ -131,6 +131,8 @@ export class Figure {
   pointCaster?: { root: THREE.Group; bones: { node: THREE.Mesh }[] };
   private readonly cuttingLength = { value: bladeLength };
   private readonly bladeStretch = { value: 1 };
+  private readonly graftRust = { value: 0 };
+  private rustyPoint?: THREE.ShaderMaterial;
 
   constructor(beast: boolean, variant: number) {
     this.beast = beast;
@@ -279,6 +281,7 @@ export class Figure {
     blade.material.uniforms.killPulse = killFlash.uniform;
     blade.material.uniforms.cuttingLength = this.cuttingLength;
     blade.material.uniforms.bladeStretch = this.bladeStretch;
+    blade.material.uniforms.graftRust = { value: 0 };
     blade.traverse(node => { if (node instanceof THREE.Mesh) node.frustumCulled = false; });
     const cape = one("cape").node, hip = one("hip").node;
     const cloth = this.cloth = new CapeCloth(cape, [
@@ -314,10 +317,32 @@ export class Figure {
       base.add(point);
       this.pointCaster = { root: weapon, bones: [{ node: point }] };
     }
-    if (this.pointCaster) this.pointCaster.bones[0].node.visible = enabled;
+    if (this.pointCaster) {
+      const point = this.pointCaster.bones[0].node;
+      point.visible = enabled;
+      // A new one shines like the rest of the blade.
+      point.material = base.material;
+      this.rustyPoint?.dispose();
+      this.rustyPoint = undefined;
+    }
     rig.stance.bladeLength[rig.e] = 1;
     fitSwordPoint(rig, enabled);
     this.fitBlade(rig);
+  }
+  // Left out overnight, the point rusts and crumbles off the old blade, from 0
+  // to 1. The blade itself has seen worse.
+  rustPoint(amount: number) {
+    const point = this.pointCaster?.bones[0].node;
+    if (!point || !this.pointCaster!.bones[0].node.visible) return;
+    if (!this.rustyPoint) {
+      const sound = point.material as THREE.ShaderMaterial;
+      // All that the two look like is shared, blood included, but for the rust.
+      this.rustyPoint = sound.clone();
+      this.rustyPoint.uniforms = { ...sound.uniforms, graftRust: this.graftRust };
+      point.material = this.rustyPoint;
+    }
+    this.graftRust.value = amount;
+    if (amount >= 1) point.visible = false;
   }
   private fitBlade(rig: HeroRig) {
     this.cuttingLength.value = rig.restingBladeLength;
@@ -439,6 +464,7 @@ export class Figure {
     this.hair?.mantleDepth.dispose();
     this.hairMaterial?.dispose();
     for (const material of this.ownedMaterials) material.dispose();
+    this.rustyPoint?.dispose();
     for (const hair of this.grown ?? []) hair.dispose();
     this.wounds.dispose();
     this.pointCaster?.bones[0].node.geometry.dispose();

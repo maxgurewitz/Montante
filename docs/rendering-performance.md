@@ -22,15 +22,13 @@ Two things make this renderer unusual:
 
 ## Resolution that follows the frame rate
 
-`src/view/sharpness.ts` gives up pixels when frames come late. Not every browser tells how long the graphics card took, so late frames may just as well come from the processor or from a phone that saves its battery. Each change therefore has to prove itself:
+`src/view/sharpness.ts` gives up pixels when frames come late. Not every browser tells how long the graphics card took, so late frames may just as well come from the processor or from a phone that saves its battery. Each change therefore has to prove itself, and a blurred picture has to be at least 15% faster to be kept:
 
 ```ts
 every(2 seconds) {
   if (onTrial && slower) { undo(); wait *= 2; }
-  else if (slow && !pixelsAreNotToBlame) {
-    if (!atLowest) lower();
-    else if (noFasterThanBeforeGoingDown) restore();   // if it holds: pixelsAreNotToBlame, for some minutes
-  }
+  else if (slow && !pixelsAreNotToBlame && !atLowest) lower();
+  else if (wentDown && !clearlyFasterThanBefore) restore();   // if it holds: pixelsAreNotToBlame, for some minutes
   else if (fast || rested(wait)) raiseOnTrial();
 }
 ```
@@ -90,6 +88,7 @@ async function prepareShaders() {
   rehearse(shadowMask); rehearse(pondReflections); rehearse(bladeWakes);
   rehearse(scene);                                       // with the keeper's lift in it
   for (const enemy of previews) killUnseen(enemy);       // warms the code and the shadows too
+  stainFighterAndWash();                                 // blood that flies back is slow the first time
 }
 ```
 

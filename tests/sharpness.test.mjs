@@ -8,8 +8,9 @@ await server.close();
 
 // A made-up device. The processor and the pixels work side by side, no frame
 // comes before the screen or the browser wants one, and no two are quite alike.
-function device({ beat = 1 / 60, cpu = .004, gpu = .006 }) {
-  const load = { beat, cpu, gpu }, sharpness = new Sharpness(), log = [];
+// `fixed` is what the graphics card does before the pixels, at any sharpness.
+function device({ beat = 1 / 60, cpu = .004, gpu = .006, fixed = 0 }) {
+  const load = { beat, cpu, gpu, fixed }, sharpness = new Sharpness(), log = [];
   let time = 0, seed = 1;
   const noise = () => (seed = seed * 16807 % 2147483647) / 2147483647 * .06 - .03;
   return {
@@ -17,7 +18,7 @@ function device({ beat = 1 / 60, cpu = .004, gpu = .006 }) {
     play(seconds) {
       const from = time, start = log.length;
       while (time < from + seconds) {
-        const frame = Math.max(load.beat, load.cpu * (1 + noise()), load.gpu * sharpness.scale ** 2 * (1 + noise()));
+        const frame = Math.max(load.beat, load.cpu * (1 + noise()), (load.fixed + load.gpu * sharpness.scale ** 2) * (1 + noise()));
         time += frame;
         sharpness.frame(frame);
         log.push({ frame, scale: sharpness.scale });
@@ -68,6 +69,20 @@ test("frames that are late for another reason than the pixels keep the picture s
     assert.equal(game.sharpness.scale, 1, JSON.stringify(load));
     assert.ok(game.play(600).scale > .97, JSON.stringify(load));
   }
+});
+
+test("a few percent are not worth a blurred picture", () => {
+  for (const load of [{ fixed: .036, gpu: .003 }, { fixed: .034, gpu: .003 }, { fixed: .04, gpu: .006 }]) {
+    const { scale } = device(load).play(600);
+    assert.ok(scale > .97, `${JSON.stringify(load)} ${scale}`);
+  }
+});
+
+test("a good deal faster is worth it, though much of the work stays", () => {
+  const game = device({ fixed: .02, gpu: .025 });
+  game.play(30);
+  const { scale, fps } = game.play(300);
+  assert.ok(scale < .9 && fps > 29, `${scale} ${fps}`);
 });
 
 test("a phone at 30 frames a second gives up pixels in a heavy moment and gets them back", () => {
