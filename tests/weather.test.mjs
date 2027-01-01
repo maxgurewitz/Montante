@@ -83,3 +83,26 @@ test("cloth feels nothing on a clear day and the gale in a storm", () => {
   assert.ok(Math.min(...felt) >= .35 && Math.max(...felt) <= 1.3 + 1e-9 && Math.max(...felt) - Math.min(...felt) > .8);
   value.gale = 0;
 });
+
+test("weather comes about once a season, as often as it should, and never to a boss", async () => {
+  const { forecast, climate, weatherNames } = await server.ssrLoadModule("/src/forecast.ts"), { seasonOf } = await server.ssrLoadModule("/src/season.ts"), { waveHour } = await server.ssrLoadModule("/src/waves.ts");
+  const seen = Object.fromEntries(weatherNames.map(name => [name, 0])), seasons = { spring: 0, summer: 0, autumn: 0, winter: 0 };
+  for (let seed = 1; seed <= 2500; seed++) {
+    assert.equal(forecast(seed, 1), undefined, "a run opens on a clear land");
+    for (let wave = 1; wave <= 40; wave++) {
+      const season = seasonOf(seed, wave), sky = forecast(seed, wave);
+      if (wave % 5 === 1) seasons[season]++;
+      if (!sky) continue;
+      assert.ok(wave % 5, "a boss has the sky to itself");
+      assert.equal(climate[sky.kind].season, season);
+      assert.deepEqual(forecast(seed, wave), sky, "the seed always says the same");
+      assert.equal(forecast(seed, wave + 1), undefined, "a clear wave follows");
+      assert.ok(sky.after >= 10 && sky.after <= 20);
+      if (sky.kind === "fog") assert.ok(waveHour(wave) % 24 > 5 && waveHour(wave) % 24 < 11, "fog belongs to the morning");
+      if (sky.kind === "shower") assert.ok(waveHour(wave) % 24 > 5 && waveHour(wave) % 24 < 16, "a sun shower needs the sun");
+      seen[sky.kind]++;
+    }
+  }
+  const wanted = { shower: .7, storm: .5, fog: .4, wind: .6, squall: .4 };
+  for (const [kind, share] of Object.entries(wanted)) assert.ok(Math.abs(seen[kind] / seasons[climate[kind].season] - share) < .025, `${kind} ${seen[kind] / seasons[climate[kind].season]}`);
+});

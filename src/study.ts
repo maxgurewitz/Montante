@@ -236,6 +236,7 @@ export class StudyTools {
       if (this.picked !== season) { this.season.value = season; this.applySeason(); }
       this.time.value = String(Math.round(hour * 60));
       this.applyTime();
+      weather.led = false;
       weather.start(name);
     };
     const buttons = kindNames.map(name => {

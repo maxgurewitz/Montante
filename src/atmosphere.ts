@@ -136,7 +136,7 @@ export class Atmosphere {
   private lastHour=-1;
   private lastMood=0;
   // Fog and blown snow, which lie over the picture and under the shafts.
-  veil?:{render(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,depth:T.DepthTexture,size:T.Vector2):void};
+  veil?:{rehearse(renderer:T.WebGLRenderer):void;render(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,depth:T.DepthTexture,size:T.Vector2):void};
   private light=atmosphereAt(dayNight.hour);
   private minutes?:Float32Array;
   readonly composite={
@@ -223,6 +223,7 @@ export class Atmosphere {
   rehearse(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,depth:T.DepthTexture){
     const {shaftsOn}=this.composite, on=shaftsOn.value, previous=renderer.getRenderTarget();
     shaftsOn.value=true;
+    this.veil?.rehearse(renderer);
     try{ this.render(renderer,camera,depth,new T.Vector2(1,1)); }
     finally{ shaftsOn.value=on; renderer.setRenderTarget(previous); }
   }

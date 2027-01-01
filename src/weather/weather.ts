@@ -1,6 +1,7 @@
 import * as T from "three";
 import { dayNight } from "../dayNight";
 import type { Stage } from "../view/stage";
+import type { WeatherName } from "../forecast";
 import { channels, clear, flashAt, kinds, skyAt, thunderOf, type KindName } from "./course";
 import { Fall } from "./fall";
 import { FlyingLeaves } from "./leaves";
@@ -10,7 +11,6 @@ import { Veil, type Walker } from "./veil";
 // The weather of the seasons. It changes what is seen and heard, and never the
 // rules. What it does to the land travels in the daylight, which every material
 // reads already, so that a clear day costs next to nothing.
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 // While a storm is held, its lightning goes round and round between these.
 const thick = { from: 16, to: 52 } as const;
 
@@ -26,6 +26,9 @@ export class Weather {
   private readonly sound: WeatherSound;
   // The clock of the lightning, which runs on while the rest is held.
   private bolts = 0;
+  private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
+  // How far the thunder has been told. None is lost when the clock is set right.
+  private told = 0;
   constructor(private readonly stage: Stage) {
     const { scene, shadows, renderer, atmosphere, sound } = stage;
     this.fall = new Fall(shadows);
@@ -38,16 +41,32 @@ export class Weather {
   start(kind: KindName, at = 0) {
     this.sound.load();
     this.kind = kind;
-    this.age = this.bolts = at;
+    this.age = this.bolts = this.told = at;
     this.held = false;
   }
   // It passes within a few seconds. The land dries more slowly.
   stop() { this.kind = undefined; this.held = false; }
   // Keep it at this moment, as if it had come that far by itself.
   hold(at: number) {
-    this.age = this.bolts = at;
+    this.age = this.bolts = this.told = at;
     this.held = true;
     if (this.kind) Object.assign(this.sky, skyAt(this.kind, at, this.goal));
+  }
+  // A run says what there is, and how many seconds ago it began. Less than none
+  // means that it is still on its way.
+  led = false;
+  follow(kind: WeatherName | undefined, age: number) {
+    this.led = true;
+    if (kind) this.sound.load();
+    if (!kind || age < 0 || age > kinds[kind].seconds - .3) { if (this.kind) this.stop(); return; }
+    if (this.kind !== kind) {
+      this.start(kind, age);
+      // Whoever comes into the middle of it finds it there.
+      if (age > 1) Object.assign(this.sky, skyAt(kind, age, this.goal));
+    }
+    const late = age - this.age;
+    if (Math.abs(late) > .3) this.age = this.bolts = this.told = age;
+    else { this.age += .1 * late; this.bolts = this.age; }
   }
   // Away with it at once.
   clear() {
@@ -61,15 +80,15 @@ export class Weather {
     light.seconds = clock;
     let flash = 0;
     if (kind) {
-      const before = this.bolts;
       if (!this.held) this.age += dt;
       this.bolts += dt;
       if (this.held && this.bolts > thick.to && this.age >= thick.from && this.age <= thick.to) this.bolts = thick.from;
       const stormy = !this.held || this.age >= thick.from && this.age <= thick.to;
       if (stormy) {
-        flash = flashAt(kind, this.bolts, calm.matches);
-        for (const { at: second, far } of thunderOf(kind)) if (before < second && this.bolts >= second) this.sound.thunder(far);
+        flash = flashAt(kind, this.bolts, this.calm.matches);
+        for (const { at: second, far } of thunderOf(kind)) if (this.told < second && this.bolts >= second) this.sound.thunder(far);
       }
+      this.told = this.held ? this.bolts : Math.max(this.told, this.bolts);
       skyAt(kind, this.age, goal);
       if (this.age >= kinds[kind].seconds) this.stop();
     }

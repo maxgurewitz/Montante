@@ -1,4 +1,5 @@
 import { MathUtils } from "three";
+import type { WeatherName } from "../forecast";
 import type { SeasonName } from "../season";
 
 // How each kind of weather comes up, lasts and passes. All of it follows from
@@ -62,8 +63,8 @@ export const kinds = {
     powder: [[2, 0], [8, 1], [36, .9], [47, 0]],
     glitter: [[41, 0], [50, 1], [64, 1], [72, 0]],
   } },
-} as const satisfies Record<string, Kind>;
-export type KindName = keyof typeof kinds;
+} as const satisfies Record<WeatherName, Kind>;
+export type KindName = WeatherName;
 export const kindNames = Object.keys(kinds) as KindName[];
 const kindOf = (name: KindName): Kind => kinds[name];
 

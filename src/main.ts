@@ -528,7 +528,12 @@ function draw(dt: number) {
   // The picture.
   const moving = live() || mode === "dying";
   if (moving) killFlash.update(dt);
-  stage.weather?.update(moving ? dt : 0, clock, camera, mine.at, [mine.at, ...show.others.map(({ fig }) => fig.root.position), ...show.hounds.map(({ root }) => root.position), ...field.footing()], canvas.height);
+  // The night after a run is clear.
+  if (scene().campaign) {
+    const on = Run.stage.of(arena) === "playing" && !farewell && !dawn;
+    stage.weather?.follow(on ? Wave.weather.of(arena) : undefined, (Run.played[arena] - Wave.weatherFrom[arena]) * step);
+  }
+  stage.weather?.update(dt, clock, camera, mine.at, [mine.at, ...show.others.map(({ fig }) => fig.root.position), ...show.hounds.map(({ root }) => root.position), ...field.footing()], canvas.height);
   stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height);
   const { others } = show;
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper, show.hounds);
