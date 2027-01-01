@@ -62,6 +62,12 @@ export function nearPatch(patch: T.Triangle, reach: number) {
   };
 }
 
+// How far a box reaches from its middle, in one direction.
+function across(box: T.Box3, { x, y, z }: T.Vector3, size: T.Vector3) {
+  box.getSize(size);
+  return .5 * (Math.abs(x) * size.x + Math.abs(y) * size.y + Math.abs(z) * size.z);
+}
+
 // The held geometry remains shared. Only a cut part needs two materials
 // and a wound face. Both halves use the identical bone-local section.
 type Outline = Omit<T.BufferAttribute, "count"> & { count: number };
@@ -86,45 +92,55 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: 
   const p = new T.Vector3(),
     world = new T.Vector3();
   const rim: T.Vector3[] = [],
-    means = [new T.Vector3(), new T.Vector3()];
+    means = [new T.Vector3(), new T.Vector3()],
+    center = new T.Vector3();
   const counts = [0, 0];
+  const cells = skinCells(mesh.geometry);
   const near = finalContact ? [] : blow.sweep.map(patch => nearPatch(patch, .14));
   if (finalContact) {
     // On a grazing finisher the first contact may be tangent to the skin.
     // Keep the blade angle and put the cut just inside the struck surface.
     let low = Infinity, high = -Infinity;
-    for (let i = 0; i < centers.count; i++) {
+    const measure = (i: number) => {
       const d = p.fromBufferAttribute(centers, i).dot(plane.normal);
       low = Math.min(low, d);
       high = Math.max(high, d);
+    };
+    if (cells) for (const { bounds, indices } of cells) {
+      // Most cells lie between the ends that are known by now.
+      const middle = bounds.getCenter(p).dot(plane.normal), reach = across(bounds, plane.normal, world);
+      if (middle - reach < low || middle + reach > high) indices.forEach(measure);
     }
+    else for (let i = 0; i < centers.count; i++) measure(i);
     const inset = (high - low) * .12;
     plane.constant = -T.MathUtils.clamp(-plane.constant, low + inset, high - inset);
   }
-  let reached = 0;
-  const visit = (i: number) => {
+  let reached = 0, rimmed = 0;
+  // One sample may stand for several.
+  const visit = (i: number, many = 1) => {
     p.fromBufferAttribute(centers, i);
     const d = plane.distanceToPoint(p),
       side = d < 0 ? 0 : 1;
-    means[side].add(p);
-    counts[side]++;
+    means[side].addScaledVector(p, many);
+    counts[side] += many;
     if (Math.abs(d) > rimDepth) return;
     if (!finalContact) {
       world.copy(p).applyMatrix4(mesh.matrixWorld);
       if (near.some(reaches => reaches(world)))
-        reached++;
+        reached += many;
     }
-    rim.push(plane.projectPoint(p, new T.Vector3()));
+    const point = plane.projectPoint(p, new T.Vector3());
+    rim.push(point);
+    rimmed += many;
+    center.addScaledVector(point, many);
   };
-  const cells = skinCells(mesh.geometry);
   if (cells) {
     // Most of a part lies well to one side of the blade, where only the sums count.
-    for (const { bounds, indices, sum } of cells) {
+    // Beside it, a few samples are plenty for an outline of two dozen corners.
+    for (const { bounds, indices, few, many, sum } of cells) {
       bounds.getCenter(p);
-      bounds.getSize(world);
-      const d = plane.distanceToPoint(p), { x, y, z } = plane.normal;
-      const reach = .5 * (Math.abs(x) * world.x + Math.abs(y) * world.y + Math.abs(z) * world.z) + rimDepth + 1e-6;
-      if (Math.abs(d) <= reach) { for (const i of indices) visit(i); continue; }
+      const d = plane.distanceToPoint(p), reach = across(bounds, plane.normal, world) + rimDepth + 1e-6;
+      if (Math.abs(d) <= reach) { for (let k = 0; k < few.length; k++) visit(few[k], many[k]); continue; }
       const side = d < 0 ? 0 : 1;
       means[side].add(sum);
       counts[side] += indices.length;
@@ -133,13 +149,11 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: 
   if (
     Math.min(...counts) < Math.max(3, centers.count * 0.035) ||
     rim.length < 4 ||
-    (!finalContact && reached < rim.length * 0.55)
+    (!finalContact && reached < rimmed * 0.55)
   )
     return;
   means.forEach((m, i) => m.divideScalar(counts[i]));
-  const center = rim
-    .reduce((sum, p) => sum.add(p), new T.Vector3())
-    .divideScalar(rim.length);
+  center.divideScalar(rimmed);
   const u = new T.Vector3(
     Math.abs(plane.normal.x) < 0.85 ? 1 : 0,
     Math.abs(plane.normal.x) < 0.85 ? 0 : 1,
