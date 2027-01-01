@@ -27,7 +27,6 @@ import { advanceWhirl, dizzyDistance, whirlFinished, whirlPass, whirlWeight, whi
 import { beatCorrection, beginPivot, beginSteps, passTravel, timeFootfall, updatePivot } from "../slashSteps";
 import { advanceWheel, reconsiderWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelThrusting, wheelTurnSettled } from "../wheelingStroke";
 import { type FlowMove, wheelGoesOn, wheelResting } from "../wheelingStroke";
-import { drillHolds } from "./drill";
 import { stepInto } from "./into";
 import { easing, followKill } from "./flow";
 import { supportLoad } from "../pivotSteps";
@@ -114,7 +113,7 @@ export function tumble(dt: number) {
 export function runFighters(dt: number) {
   for (const f of living.upright) {
     const input = inputOf(seatOf(f)), at = Position.at(f), velocity = Runner.velocity.at(f), motion = Runner.motion.at(f);
-    if (GiftWalk.has(f) || waitingForLift(f) || Held.has(f) || drillHolds()) motion.set(0, 0);
+    if (GiftWalk.has(f) || waitingForLift(f) || Held.has(f)) motion.set(0, 0);
     else motion.set(input.x, input.z).clampLength(0, 1);
     if (Held.has(f)) velocity.set(0, 0);
     // Nobody stands on air. Without a leap, a hop or a fist to keep them up,

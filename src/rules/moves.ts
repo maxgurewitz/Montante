@@ -10,7 +10,6 @@ import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
 import { grizzlyHolds, struggle } from "./grizzly";
-import { drillStrike } from "./drill";
 import { fx } from "./effects";
 import { actsAlone, asked, breakFlow, setOut } from "./flow";
 import { finishWounds } from "./enemies";
@@ -36,11 +35,6 @@ export const jumpInvincibilitySeconds = .5;
 export function perform(f: Entity, act: Act) {
   if (act.k === "strike") asked(f);
   else if (act.k === "leap" || act.k === "whirl" || act.k === "press" || act.k === "take") breakFlow(f);
-  if (act.k === "strike") {
-    const drilled = drillStrike(f, act.heading);
-    if (!drilled) return;
-    act = { ...act, ...drilled };
-  }
   switch (act.k) {
     case "strike":
       if (grizzlyHolds(f)) { struggle(); return; }

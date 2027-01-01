@@ -201,8 +201,6 @@ The crossing, the overhead cut, the turn and the stab each have a tempo (`tempos
 
 The wide answers come in a form for a high target and one for a low target. `src/rules/situation.ts` asks every boss the same questions, so a new one needs no strikes of its own. The wide strikes come from the composed rule of the montante, taken apart. The stab and the overhead cut have motion studies of their own in `tools/studies`, with plots in `docs/motion-studies`. [Open the fixture](https://montante.maxgurewitz.com/qa/?fixture=answers), or [the Chimera's](https://montante.maxgurewitz.com/qa/?fixture=chimera).
 
-Choose **Kills that flow · cuts into attacks** to try what follows from a strike. Only this fixture has any of it. **Show** picks a single move, sets it up and plays it over and over, from either guard in turn. Without **Plays by itself** everyone waits for your strike, and any click will do. An attack then hangs in the air until you strike into it. **Free play** is an ordinary fight, with the enemies you pick. **Speed** slows the whole game down.
-
 A kill doesn't stop the sword. The swing runs on into a cut at the next enemy, if that gets there (`src/rules/flow.ts`):
 
 | He killed with | Next enemy | What he does |
@@ -219,7 +217,7 @@ A kill doesn't stop the sword. The swing runs on into a cut at the next enemy, i
 
 All but the last two are cuts like any other, with the same damage. One press is good for one more cut than it asks for. If you strike again meanwhile, that becomes the next of them, as long as somebody stands where you point. A leap or the pistol ends one that you didn't ask for. They gather speed late and let it go all at once: `whip` in `src/wheelingStroke.ts`. Kills within 3 seconds of each other make the next one a little larger, until a blow lands on him.
 
-A cut into somebody who is swinging at him goes deeper (`src/rules/into.ts`). It is the same strike, chosen as always, with the same damage and the same risk: strike too late, and the blow lands. He sinks and leans out of its line, time all but stops for a twelfth of a second as the steel catches, and then they go on past him while he goes down into the end of the cut. Bosses aren't moved by it. [Open the fixture](https://montante.maxgurewitz.com/qa/?fixture=flow).
+A cut into somebody who is swinging at him goes deeper (`src/rules/into.ts`). It is the same strike, chosen as always, with the same damage and the same risk: strike too late, and the blow lands. He sinks and leans out of its line, time all but stops for a twelfth of a second as the steel catches, and then they go on past him while he goes down into the end of the cut. Bosses aren't moved by it.
 
 Shadows fall on bodies in two ways. Whoever or whatever stands between a body and the sun darkens it, by the same map of shadows that the ground uses. And each body shades itself: eye sockets, the underside of a chin, the gaps between plates. `tools/bake_shade.mjs` looks at every dab from 256 directions before the page is built, and keeps how high its own part of the body stands around it on eight sides, in ten bytes. `src/bodyShade.ts` compares that with the sun. Parts that move on their own are baked on their own, so an arm doesn't shade the chest this way. The fighters and all ordinary enemies have both. Bosses, hair and bare bones have only the first, which is fine enough for something that large that a limb darkens the flank behind it. A skeleton also throws a shadow of its own, bone by bone (`castVertex` in `src/corpseDecay.ts`).
 

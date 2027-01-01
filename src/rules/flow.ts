@@ -10,7 +10,7 @@ import { heading, turnTo } from "./footing";
 import { waitingForLift } from "./gifts";
 import type { Wounder } from "./hits";
 import { canAct, startMove } from "./moves";
-import { arena, BombCast, Drill, Facing, Flow, Footwork, GiftWalk, Held, Leaping, living, Position, Redirecting, Runner, Study, Swinging, Sword,
+import { arena, BombCast, Facing, Flow, Footwork, GiftWalk, Held, Leaping, living, Position, Redirecting, Runner, Study, Swinging, Sword,
   Wave, Wheeling, Whirling } from "./schema";
 import { longestStep, pointReach, sureReach } from "./situation";
 import { now, step } from "./time";
@@ -59,7 +59,8 @@ function thickest(f: Entity, all: Next[]) {
 
 // Somebody fell to his sword.
 export function felled(by: Entity, source: Wounder) {
-  if (!Study.flow[arena] || !Flow.has(by) || source !== "sword" && source !== "slam") return;
+  // The gloves turn him as they always have.
+  if (!Flow.has(by) || Whirling.has(by) || source !== "sword" && source !== "slam") return;
   Flow.chain[by] = now - Flow.felledAt[by] < together ? Math.min(loosest, Flow.chain[by] + 1) : 1;
   Flow.felledAt[by] = now;
   Flow.owed[by] = 1;
@@ -84,7 +85,7 @@ function chooseCut(f: Entity, pressed: number | undefined): Chosen | undefined {
 }
 function chooseRest(f: Entity): Chosen | undefined {
   // Neither of these is for somebody on the run.
-  if (goes(f) || others(f, near).length || Drill.has(arena) && !isRest(Drill.move.of(arena))) return;
+  if (goes(f) || others(f, near).length) return;
   const [far] = others(f, Infinity);
   return far || Wave.queued[arena] ? { move: "shoulder", toward: far ? headingTo(f, far) : Facing.yaw[f], next: far?.id ?? 0 } : { move: "salute", toward: Facing.yaw[f], next: 0 };
 }
@@ -95,7 +96,7 @@ const idle = (f: Entity) => swingOf(f) < 0 && canAct(f) && isStanding(f) && !isO
 
 // Before his sword moves.
 export function followKill(f: Entity) {
-  if (!Study.flow[arena] && !Study.into[arena]) { Flow.remove(f); return; }
+  if (!Study.wheel[arena]) { Flow.remove(f); return; }
   Flow.ensure(f);
   const wheel = Wheeling.has(f);
   if (Flow.owed[f]) {

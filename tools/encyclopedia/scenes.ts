@@ -170,7 +170,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["bombs"], 2),
   },
   "berserker-armbands": {
-    seed: 5, lens: 1.5, gifts: ["berserker-armbands"], vitality: 40, foes: [["crocodile", 0, 3.6], ["wolf", 3.4, 3.4], ["wolf", -3.6, 3]],
+    seed: 3, lens: 1.5, gifts: ["berserker-armbands"], vitality: 40, foes: [["crocodile", 0, 3.6], ["wolf", 3.4, 3.4], ["wolf", -3.6, 3]],
     *play(sight) {
       yield* wait(.3, { aim: ahead(sight) });
       yield* fight(sight, { reach: 2.8 });
@@ -197,7 +197,7 @@ export const scenes: Record<string, Scene> = {
 
   // ---- Moves
   "aimed-cuts": {
-    seed: 7, lens: 1.7, foes: [["hyena", 0, 5], ["hyena", 6.5, 1]],
+    seed: 5, lens: 1.7, foes: [["hyena", 0, 5], ["hyena", 6.5, 1]],
     *play(sight) {
       yield* wait(.3, { aim: ahead(sight) });
       yield* cutDown(sight);
@@ -280,7 +280,7 @@ export const scenes: Record<string, Scene> = {
 
   // ---- Enemies
   minotaur: {
-    seed: 7, lens: 1.2, foes: [["bull", 0, 7.5]],
+    seed: 8, lens: 1.2, foes: [["bull", 0, 7.5]],
     *play(sight) { yield* fight(sight, { patient: true }); },
     missing: seen => needs(seen, ["attacked"], 1) ?? unhurt(seen),
   },
@@ -334,7 +334,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["missile"], 1) ?? unhurt(seen),
   },
   "turkey-vulture": {
-    seed: 5, lens: 1.3, foes: [["turkey-vulture", 0, 6]],
+    seed: 3, lens: 1.3, foes: [["turkey-vulture", 0, 6]],
     *play(sight) {
       while (!sight.acid) yield { aim: ahead(sight), unfilmed: !nearest(sight)?.attacking };
       while (sight.acid && nearest(sight)?.attacking) yield { move: aside(sight), aim: ahead(sight) };

@@ -1,15 +1,12 @@
 import { MathUtils, Vector2 } from "three";
-import { bestiary, jackalMelee, strikeBeat } from "../bestiary";
-import { advanceAttack } from "../heavyAttack";
+import { bestiary, strikeBeat } from "../bestiary";
 import { wheelResting } from "../wheelingStroke";
-import { nextMeleeCycle } from "./bodies";
 import { bossesSeen } from "./companionSenses";
 import type { Entity } from "./ecs";
 import { fx } from "./effects";
 import { isUnwinding } from "./fighter";
 import { heading, turnTo } from "./footing";
-import { arena, Attacking, Backhand, Enemy, Facing, Flow, living, Melee, Position, Reeling, Stomp, Study, Swinging, Sword, Wheeling } from "./schema";
-import { step } from "./time";
+import { Attacking, Backhand, Enemy, Facing, Flow, living, Melee, Position, Reeling, Stomp, Swinging, Sword, Wheeling } from "./schema";
 
 // A cut into somebody who is swinging at him. It is the same strike, chosen as
 // always, with the same moment of contact, the same damage and the same risk:
@@ -42,7 +39,7 @@ function findOne(f: Entity): Entity {
 // Before the sword moves.
 export function stepInto(f: Entity, dt: number) {
   if (!Flow.has(f)) return;
-  const cuts = Study.into[arena] === 1 && Wheeling.has(f) && Swinging.has(f) && !isUnwinding(f) && !wheelResting(Wheeling, f);
+  const cuts = Wheeling.has(f) && Swinging.has(f) && !isUnwinding(f) && !wheelResting(Wheeling, f);
   if (!cuts || Flow.pass[f] !== Sword.strike[f]) { Flow.into[f] = 0; Flow.pass[f] = Sword.strike[f]; }
   if (cuts && !Flow.into[f] && Wheeling.phase[f] < decidedBy) Flow.into[f] = findOne(f);
   // A boss has no row to lose. Its hide was opened by this pass.
@@ -60,7 +57,7 @@ export function stepInto(f: Entity, dt: number) {
 // takes them: on past him, along the side that he has left.
 const past = new Vector2();
 export function cutInto(by: Entity, e: Entity): Vector2 | undefined {
-  if (!Study.into[arena] || !Flow.has(by) || !Wheeling.has(by) || !swings(e)) return;
+  if (!Flow.has(by) || !Wheeling.has(by) || !swings(e)) return;
   const yaw = Facing.yaw[e], mine = Facing.yaw[by], side = Sword.side[by];
   past.set(-Math.sin(yaw) - .75 * side * Math.cos(mine), -Math.cos(yaw) + .75 * side * Math.sin(mine)).normalize();
   fx.cutInto(by, e, past);
@@ -68,26 +65,3 @@ export function cutInto(by: Entity, e: Entity): Vector2 | undefined {
 }
 // Whoever lives through it stumbles further than from another cut.
 export function carryPast(e: Entity) { if (Reeling.has(e)) Reeling.distance[e] *= 1.7; }
-
-// Until an ordinary blow lands. The drill waits for this.
-export function blowLandsIn(e: Entity) {
-  if (!Attacking.has(e)) return;
-  let cycle = Attacking.cycle[e];
-  const until = (next: () => number, contact: number) => {
-    for (let t = 0; t < 150; t++) { if (cycle >= contact) return t * step; cycle = next(); }
-  };
-  if (Melee.has(e)) {
-    const form = Enemy.form[e], { contactAt } = bestiary[form], was = Attacking.cycle[e];
-    const left = until(() => { Attacking.cycle[e] = cycle; return nextMeleeCycle(e, step); }, firstContact(form, contactAt));
-    Attacking.cycle[e] = was;
-    return left;
-  }
-  const move = Stomp.has(e) ? "stomp" : Backhand.has(e) ? "backhand" : undefined;
-  if (!move) return;
-  const { duration, release, contact } = jackalMelee[move];
-  return until(() => advanceAttack(cycle, step, duration, release), contact);
-}
-function firstContact(form: number, contactAt: number) {
-  for (let at = 0; at <= 1; at += .002) { const { beat, phase } = strikeBeat(form, at); if (beat > 0 || phase >= contactAt) return at; }
-  return 1;
-}

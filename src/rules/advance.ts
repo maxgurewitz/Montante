@@ -11,7 +11,6 @@ import { woundChimera } from "./chimeraWounds";
 import { companionInput } from "./companion";
 import { finishCuts, sweepBlades } from "./contact";
 import { buryCyclops, cyclopsWaking, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
-import { stepDrill } from "./drill";
 import { fx } from "./effects";
 import { gather, sayReady } from "./gathering";
 import { heldStill, stepEnemies, woundEnemies } from "./enemies";
@@ -72,7 +71,6 @@ function play(dt: number) {
   clearHits();
 
   // The fighters answer their players: Input -> Runner, Sword -> Position -> Joints.
-  stepDrill(dt);
   followInputs();
   turnBack(dt);
   settleSwords(dt);
