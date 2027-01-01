@@ -8,6 +8,7 @@ import { buildHeroPart, type HeroPart } from "./heroSurface";
 import { prepareSkinCells } from "./skinCells";
 import { bakedCloud, bakedPair } from "./splats";
 import { clayPart } from "./claySkin";
+import { folkSkins, inSplats } from "./folkSplats";
 
 export type V = [number, number, number];
 // One body part, the same for every creature of a kind.
@@ -52,7 +53,7 @@ export const partGeometry = (shape: PartShape) => make(shape).mesh.geometry;
 export function acquirePart(shape: PartShape) {
   const part = make(shape);
   part.users++;
-  return part.mesh.clone();
+  return (folkSkins.splats && isFolk(shape.form) ? inSplats(part.mesh) : part.mesh).clone();
 }
 export function releasePart(key: string) {
   const part = parts.get(key);

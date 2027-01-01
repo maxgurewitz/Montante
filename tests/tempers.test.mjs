@@ -118,11 +118,12 @@ function stage(...cast) {
 }
 const act = (e, kind, length = 2) => r.Acting.add(e, { act: kind, length, way: 1 });
 const run = (seconds, each = () => {}) => { for (let i = 0; i < 60 * seconds; i++) { r.advance([r.idle()]); each(); } };
-// Points a ram at a spot and lets it go.
-function charge(e, x, z) {
+// Points a ram at a spot and lets it go. Unless it may steer, it holds its line.
+function charge(e, x, z, steers = false) {
   const yaw = Math.atan2(-(x - r.Position.x[e]), -(z - r.Position.z[e]));
   r.Facing.yaw[e] = r.Temper.aim[e] = yaw;
-  act(e, "charge", 1.45);
+  act(e, "charge", 2.6);
+  r.Acting.walked[e] = steers ? 0 : 1;
 }
 
 test("a ram's charge hurts whoever stays in its way, and no one else", () => {
@@ -131,9 +132,25 @@ test("a ram's charge hurts whoever stays in its way, and no one else", () => {
   charge(ram, at.x, at.z); run(1.5);
   assert.ok(r.Health.left[f] < most);
   ({ f, at, list: [ram] } = stage([ramFolk, 6, 0]));
-  charge(ram, at.x, at.z + 1.6); run(1.5);
+  charge(ram, at.x, at.z + 1.6); run(2.4);
   assert.equal(r.Health.left[f], most);
   assert.ok(r.Temper.grudge[ram] > 0, "a miss makes it angry");
+});
+
+test("a ram bends its run towards you, until it is close", () => {
+  // It sets off for a spot beside you, and comes round.
+  let { f, at, list: [ram] } = stage([ramFolk, 9, 0]);
+  const most = r.Health.left[f];
+  charge(ram, at.x, at.z + 1.6, true); run(2);
+  assert.ok(r.Health.left[f] < most, "from far off it still finds you");
+  // From as near as this it can't any more, and runs on past you.
+  ({ f, at, list: [ram] } = stage([ramFolk, 3.4, 0]));
+  charge(ram, at.x, at.z + 1.6, true);
+  const aim = r.Temper.aim[ram];
+  let far = 0;
+  run(1.6, () => { if (r.Acting.has(ram) && r.Acting.act.of(ram) === "charge") { assert.equal(r.Temper.aim[ram], aim); far = at.x - r.Position.x[ram]; } });
+  assert.equal(r.Health.left[f], most);
+  assert.ok(far > 4, "it can't stop at once");
 });
 
 test("a ram that misses runs into its own kind, but never kills for you", () => {

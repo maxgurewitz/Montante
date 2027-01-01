@@ -81,7 +81,7 @@ export const hornLighting = /* glsl */`
     float facing=clamp(dot(n,viewDirection),0.,1.), edge=1.-facing;
     // Fibres run its whole length. They are told apart by which way they face, and
     // lie under the surface, so they slide against its outline as it turns.
-    #ifdef CLAY_SKIN
+    #if defined(CLAY_SKIN) || defined(FOLK_SPLAT)
     vec3 rounded=normalize(restNormal);
     #else
     vec3 rounded=vec3(0.,0.,1.);

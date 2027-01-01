@@ -17,6 +17,7 @@ import { enemyAtlas } from "./enemyAtlases";
 import { throwStoneModel } from "./enemyProjectiles";
 import { beastDimensions } from "./enemySurface";
 import { wearLoose } from "./claySkin";
+import { drawnShape } from "./folkSplats";
 import { folkUniforms, studyRow } from "./folkSurface";
 import { EnemyWounds } from "./enemyWounds";
 import { exposedBone } from "./exposedBone";
@@ -228,7 +229,8 @@ export class Figure {
       const joint = mat.clone();
       joint.uniforms = { ...mat.uniforms, garmentTurn: { value: node.quaternion } };
       joint.defines.PARENT_HINGE = 1;
-      surface.material = joint;
+      // Seen from far away it bends the same way.
+      surface.traverse(node => { if ((node as SplatMesh).material === mat) (node as SplatMesh).material = joint; });
       this.ownedMaterials.push(joint);
     }
     wearCoat(surface);
@@ -589,7 +591,7 @@ export class DeathFX {
           mat.uniforms.cutPlane.value.set(...split.plane.normal.toArray(), split.plane.constant).multiplyScalar(sign);
           mat.uniforms.killPulse.value = pulse.value;
           this.skins.push(mat);
-          const half = new THREE.Mesh(mesh.geometry, mat);
+          const half = new THREE.Mesh(drawnShape(mesh), mat);
           if (mat.defines.BEAST_SURFACE) wearCoat(half);
           const eyes = wearLoose(half);
           if (eyes) this.coats.push(eyes);

@@ -49,7 +49,7 @@ export function clayPart(name: string, splats: () => readonly Splat[]) {
 export function wearLoose(skin: Mesh) {
   const { loose } = skin.geometry.userData as { loose?: BufferGeometry };
   if (!loose) return;
-  const { vertexShader, fragmentShader, fog, uniforms, defines: { SOLID_SKIN, CLAY_SKIN, PARENT_HINGE, HORN_GRAIN, ...defines } } = skin.material as ShaderMaterial;
+  const { vertexShader, fragmentShader, fog, uniforms, defines: { SOLID_SKIN, CLAY_SKIN, FOLK_SPLAT, FLAT_DEPTH, PARENT_HINGE, HORN_GRAIN, ...defines } } = skin.material as ShaderMaterial;
   const material = new ShaderMaterial({ vertexShader, fragmentShader, fog, transparent: true, defines });
   material.uniforms = uniforms;
   const mesh = new Mesh(loose, material);

@@ -57,7 +57,7 @@ export const spirit = (e: Entity) => isBull(e) ? 1.06 + .2 * Temper.rage[e] : 1;
 export const restOf = (e: Entity, rest: number) => !hasWits() ? rest : isBull(e) ? rest * (1 - .33 * Temper.rage[e]) : isRam(e) ? rest * (1 - .2 * Temper.grudge[e]) : isApe(e) && Temper.raves[e] > 0 ? .3 * rest : rest;
 export const raves = (e: Entity) => hasWits() && isApe(e) && Temper.raves[e] > 0;
 // From here a ram begins its run, and not its blow.
-export const chargesFrom = 11, buttsFrom = 3.5, runsFrom = 6.5;
+export const chargesFrom = 11, buttsFrom = 3.5, runsFrom = 7;
 
 // Which way it turns, if that is neither where it goes nor its prey.
 export function yawFor(e: Entity): number | undefined {
@@ -200,7 +200,7 @@ function meets(e: Entity, prey: Entity, wait: number) {
   for (let i = 0; i < 3; i++) after = min(1.9, wait + hypot(x[prey] + after * observed.x[prey] - x[e], z[prey] + after * observed.y[prey] - z[e]) / runsAt(e));
   return toward(e, x[prey] + after * observed.x[prey], z[prey] + after * observed.y[prey]);
 }
-const commitsAt = 2.5, overrun = 5, bends = .6;
+const commitsAt = 3.8, overrun = 5, bends = .6;
 function lurk(e: Entity, prey: Entity, dt: number) {
   const { x, z } = Temper.grave, d = distanceTo(e, prey), leave = (after: number) => { Acting.remove(e); Temper.wayIn[e] = after; return true; };
   if (!isStanding(prey)) return leave(3);

@@ -5,6 +5,7 @@ import { dayNight, waveHour } from "./dayNight";
 import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
+import { folkSkins } from "./folkSplats";
 import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
@@ -50,6 +51,7 @@ export class StudyTools {
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly tempers = input("tempers-new");
+  private readonly skin = el("fight-skin") as HTMLSelectElement;
   private readonly newHorns = input("horns-new");
   private readonly closer = input("horns-close");
   private readonly still = input("horns-still");
@@ -121,6 +123,10 @@ export class StudyTools {
     const fight = () => { this.showFight(); change(() => { const settings = this.settings(); putRow(Study, arena, settings); pickFight(settings.foe, settings.foeCount); }); };
     for (const choice of [this.foe, this.count]) choice.onchange = () => { choice.blur(); fight(); };
     on(button("fight-again"), fight);
+    // Whoever comes from now on wears the other skin.
+    folkSkins.offered = devFixtures && !!fixtureOf(query.get("fixture") as FixtureId).wits;
+    this.skin.value = query.get("skin") === "splats" ? "splats" : "";
+    this.skin.onchange = () => { this.skin.blur(); this.chooseSkin(); fight(); };
     // The fight goes on with the other sword.
     this.point.checked = query.get("point") === "1";
     this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) graftPoint(me, this.point.checked); }); };
@@ -132,8 +138,10 @@ export class StudyTools {
     el("fight-many").hidden = !!this.scene.horns || isBoss(foe.value as Foe);
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
     el("fight-tempers").hidden = !this.scene.wits;
+    // The five animals drawn anew can be seen in either, and only here.
+    el("fight-skins").hidden = !this.scene.wits || !["", "crocodile", "goat", "wolf", "hyena", "monkey"].includes(foe.value);
     foe.options[0].textContent = this.scene.horns ? "One of each" : this.scene.wits ? "All six with a temper" : "A mix of enemies";
-    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["skin", this.scene.wits ? this.skin.value : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
@@ -249,8 +257,10 @@ export class StudyTools {
     this.stage.syncLighting();
     this.sun.value = String(dayNight.hour);
     this.lookAtHorns();
+    this.chooseSkin();
     this.cameraman.range = devFixtures && this.pistol;
   }
+  private chooseSkin() { folkSkins.splats = devFixtures && !!this.scene.wits && this.skin.value === "splats"; }
   private lookAtHorns() {
     const { horns } = this.scene;
     hornShine.value = !horns || this.newHorns.checked ? 1 : 0;
