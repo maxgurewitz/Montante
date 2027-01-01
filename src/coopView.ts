@@ -1,8 +1,9 @@
 import type { Livery } from "./livery";
+import { drawScanCode } from "./scanCode";
 import { look, type SheetLook, type Way } from "./ux/look";
 import type { Kept } from "./ux/kept";
 import type { Happening, Ux } from "./ux/machine";
-import { sheetWords, wayWords } from "./ux/words";
+import { inviteTo, sheetWords, wayWords } from "./ux/words";
 
 export const seatColors: Record<Livery, string> = { midnight: "#8fc4f2", bone: "#f0c16f" };
 const el = (id: string) => document.getElementById(id)!;
@@ -127,7 +128,10 @@ export class WaitingRoom {
     this.note.hidden = !note;
     this.join.hidden = !types;
     this.code.hidden = !code;
-    if (code) this.code.querySelector("output")!.value = code;
+    if (code && code !== shown?.code) {
+      this.code.querySelector("output")!.value = code;
+      drawScanCode(this.code.querySelector("svg")!, inviteTo(ux.can.online, code));
+    }
     this.server.hidden = !server;
     this.server.textContent = server ? "Server: " + server : "";
     this.lay(buttons);

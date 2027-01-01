@@ -32,6 +32,9 @@ function sentFrom({ place }: Ux) {
   return place.at === "clearing" && place.sheet.at === "room" && place.sheet.mate.is === "nobody" ? place.sheet.mate.sent : undefined;
 }
 
+// Where an invite leads: to this page, and there to the room with this code.
+export const inviteTo = (online: Online, code: string) => online.is === "yes" ? online.link + code : "";
+
 // What stands below the clearing: a question or some news.
 export function sheetWords(is: SheetId, ux: Ux, kept: Kept): { title: string; note?: string } {
   const who = whom(ux), aim = aimOf(ux), shared = sentFrom(ux) === "shared", { online } = ux.can;
@@ -46,7 +49,7 @@ export function sheetWords(is: SheetId, ux: Ux, kept: Kept): { title: string; no
     case "inviting": return { title: "Waiting for your friend", note: "The invite leads them here. Your place is kept while you send it." };
     case "sent": return { title: shared ? "Invite sent" : "Invite link copied",
       note: (shared ? "" : "Paste it to your friend. ") + "It goes on working, even if you leave this page." };
-    case "spelled": return { title: "Send your friend this link", note: online.is === "yes" && aim ? online.link + codeOf(aim) : "" };
+    case "spelled": return { title: "Send your friend this link", note: inviteTo(online, aim && codeOf(aim) || "") };
     case "friend-left": return { title: "Your friend has left", note: "You can invite them again, or somebody else." };
     case "finding": return { title: "Looking for a partner", note: "Nobody else is looking right now. The first to come along will walk in here." };
     case "partner-left": return { title: "Your partner has left", note: "The next one to come along will walk in here." };
