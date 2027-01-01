@@ -76,19 +76,57 @@ def downpour():
         .55 * wide(rng, take("4-161127-A-10.wav", 70), seconds, 3.1) * (1 + swell(seconds, (2, .16, .2), (3, .12, .7)))
 
 
+def rustle(rng, seconds, push):
+    """Dry leaves and grass. The balance and the flutter are those measured in recordings of wind in a small
+    wood and of a strong wind (TheSoundcatcher 136608, dobroide 51037), of which nothing is used here."""
+    n, sides = round(seconds * rate), []
+    f = np.fft.rfftfreq(n, 1 / rate)
+    bands = [(500, -4), (1000, -5), (2100, -9), (4200, -13), (7700, -17), (12500, -22)]
+    gust = np.repeat(push, 2, axis=1)
+    for side in range(2):
+        total = np.zeros(n)
+        for i, (middle, level) in enumerate(bands):
+            shape = np.exp(-.5 * (np.log2(np.maximum(f, 1) / middle) / .5) ** 2)
+            part = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * shape, n)
+            # Each twig moves by itself, and the small ones faster.
+            flutter = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * (f < 2.5 + 1.6 * i) * (f > 0), n)
+            late = np.roll(gust[:, side], round((.05 * i + .12 * side) * rate))
+            total += part / part.std() * 10 ** (level / 20) * np.exp(.30 * flutter / flutter.std()) * late ** (1.2 + .25 * i)
+        sides.append(total)
+    return np.column_stack(sides) / np.std(sides)
+
+
 def gale():
-    """Gusts over open land, and the winter wind that howls in between."""
+    """Gusts over open land, with the leaves and the grass that they shake."""
     rng, seconds = np.random.default_rng(1303), 22
-    rush, howl = take("wind.ogg", 75, place=blanket), np.concatenate([take(f"3-117504-{part}-16.wav", 110)[1000:-1000] for part in "AB"])
-    push = 1 + swell(seconds, (2, .30, .1), (5, .20, .45), (9, .10, .8))
-    return wide(rng, rush, seconds, 5.2, .35) * push + .50 * wide(rng, howl, seconds, 3.4, .5) * push ** 1.6
+    rush, far = take("wind.ogg", 90, 7000, blanket), np.concatenate([take(f"3-117504-{part}-16.wav", 130)[1000:-1000] for part in "AB"])
+    push = 1 + swell(seconds, (2, .32, .1), (5, .22, .45), (9, .12, .8))
+    return .8 * wide(rng, rush, seconds, 5.2, .35) * push + .45 * wide(rng, far, seconds, 3.4, .5) * push ** 1.6 + .75 * rustle(rng, seconds, push)
+
+
+def howl():
+    """The wind of a snow squall, which whistles up and down over a low rush."""
+    rng, seconds = np.random.default_rng(1305), 20
+    push = 1 + swell(seconds, (2, .24, .6), (3, .16, .2), (7, .08, .5))
+    far = np.concatenate([take(f"3-117504-{part}-16.wav", 110)[1000:-1000] for part in "AB"])
+    # Played slowly, the shrill whistles of the recording become a hollow howl.
+    shrill = take("1-29532-A-16.wav", 300, 9000)
+    slow = np.interp(np.arange(0, len(shrill) - 1, .40), np.arange(len(shrill)), shrill)
+    return .50 * wide(rng, slow, seconds, 5.6, .25) * push ** 1.5 + .85 * wide(rng, far, seconds, 3.4, .4) * push + \
+        .5 * wide(rng, take("wind.ogg", 90, 7000, blanket), seconds, 5.2, .35)
+
+
+# Two near ones, two from further off and two from beyond the hills.
+strokes = [("4-156993-A-19.wav", 34, .92), ("5-156999-E-19.wav", 34, .92), ("5-156999-A-19.wav", 32, .78),
+           ("3-144891-B-19.wav", 32, .78), ("3-144891-A-19.wav", 30, .60), ("4-161519-A-19.wav", 30, .60)]
 
 
 def thunder():
-    """Three claps of seven seconds, from near to far. One file holds them in turn."""
+    """Claps of seven seconds, from near to far. One file holds them in turn."""
     rng, claps = np.random.default_rng(1304), []
-    for name, low, level in [("4-156993-A-19.wav", 34, .92), ("5-156999-A-19.wav", 32, .78), ("3-144891-A-19.wav", 30, .60)]:
-        x = take(name, low)
+    for i, (name, low, level) in enumerate(strokes):
+        # Nothing bright is left of the thunder that comes a long way.
+        x = take(name, low, 15800 if i < 4 else 1400)
         # From just before the blow.
         slow = np.sqrt(np.convolve(x ** 2, np.ones(800) / 800, "same"))
         begin = max(0, int(np.argmax(slow > .25 * slow.max())) - round(.05 * rate))
@@ -131,5 +169,6 @@ def encode(audio, name, bitrate, loud, loops=True):
 if __name__ == "__main__":
     encode(rain(), "rain", "80k", -14.5)
     encode(downpour(), "downpour", "80k", -15)
-    encode(gale(), "gale", "64k", -17)
+    encode(gale(), "gale", "72k", -17)
+    encode(howl(), "howl", "72k", -17)
     encode(thunder(), "thunder", "64k", -15, loops=False)

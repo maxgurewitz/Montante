@@ -116,13 +116,13 @@ test("the rain and the thunder fall silent as soon as the game is stopped", asyn
   assert.equal(sound.sky, weather, "the game can reach it");
   weather.load();
   await new Promise(done => setTimeout(done));
-  weather.update({ rain: 1, gale: .5 });
+  weather.update({ rain: 1, gale: .5, snow: .5 });
   weather.thunder(0);
-  assert.equal(sources.length, 4);
-  for (const loop of sources.slice(0, 3)) assert.ok(loop.loopEnd <= 23 && loop.loopEnd > loop.loopStart);
+  assert.equal(sources.length, 5);
+  for (const loop of sources.slice(0, 4)) assert.ok(loop.loopEnd <= 23 && loop.loopEnd > loop.loopStart);
   sound.sky.hush();
   assert.ok(sources.every(({ ended }) => ended !== undefined && ended < 5.5));
   // Back in the game, the rain goes on.
-  weather.update({ rain: 1, gale: .5 });
-  assert.equal(sources.length, 7);
+  weather.update({ rain: 1, gale: .5, snow: .5 });
+  assert.equal(sources.length, 9);
 });
