@@ -47,3 +47,8 @@ test("every page that turns has a sweep and then a slap to be heard", () => {
   }
   for (const [, , lands] of cues.turn) assert.ok(lands < .6, "it can still be heard as the leaf comes down");
 });
+
+test("the list under the picture doesn't move with the length of the text beside it", () => {
+  const rule = css.match(/#encyclopedia \{\n[^]*?\n  \}/)[0];
+  for (const part of [".screen", "nav"]) assert.match(rule, new RegExp(`\\${part[0] === "." ? part : "b" + part} \\{ grid-area:1 / 1 / -1 / auto; align-self:start;`), part);
+});

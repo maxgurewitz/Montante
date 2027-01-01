@@ -161,9 +161,10 @@ export class Sheet {
     this.uniforms.heat.value = heat;
   }
 
-  // Takes the newest picture of the film. A sheet that turns away keeps its last.
-  show(source: HTMLImageElement | HTMLVideoElement | undefined, hands: HTMLCanvasElement | undefined) {
+  // Takes the newest picture of the film, and shows that much of it, from 0 to 1.
+  show(source: HTMLImageElement | HTMLVideoElement | undefined, hands: HTMLCanvasElement | undefined, seen: number) {
     const { uniforms } = this;
+    uniforms.filmed.value = source ? seen : 0;
     if (source !== this.filmed) {
       this.film?.dispose();
       this.film = source && still(source);
@@ -171,7 +172,6 @@ export class Sheet {
       if (source instanceof HTMLVideoElement) Object.assign(this.film!, { isVideoTexture: true, update() {} });
       this.filmed = source;
       uniforms.film.value = this.film ?? clear;
-      uniforms.filmed.value = source ? 1 : 0;
     }
     if (source instanceof HTMLVideoElement && source.currentTime !== this.moment) {
       this.moment = source.currentTime;
@@ -209,9 +209,9 @@ export class Sheet {
           diffuseColor.rgb=sheet;`)
         // The recordings show the game as it is, so neither paper nor candle touches them.
         .replace("#include <dithering_fragment>", /* glsl */`
-          if(filmed>.5&&inFilm.x>0.&&inFilm.y>0.&&inFilm.x<1.&&inFilm.y<1.){
+          if(filmed>0.&&inFilm.x>0.&&inFilm.y>0.&&inFilm.x<1.&&inFilm.y<1.){
             vec4 hand=texture2D(hands,inFilm);
-            gl_FragColor=vec4(texture2D(film,inFilm).rgb*(1.-hand.a)+hand.rgb,1.);
+            gl_FragColor=vec4(mix(gl_FragColor.rgb,texture2D(film,inFilm).rgb*(1.-hand.a)+hand.rgb,filmed),1.);
           }`)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor=gloss;")
         .replace("#include <normal_fragment_maps>", `vec3 dent=vec3(pressedIn.xy*2.-1.,0.); dent.z=sqrt(max(.05,1.-dot(dent.xy,dent.xy))); normal=normalize(tbn*dent);`);

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { hasControls, howTo, type Scheme, shown } from "../encyclopedia/entries";
 import { rustle } from "./foley";
 import { Press, Sheet } from "./paper";
 import { type Box, carveBlocks, type Forme, setType } from "./type";
@@ -6,7 +7,7 @@ import { type Box, carveBlocks, type Forme, setType } from "./type";
 // The encyclopedia as a real book, lit by a candle. The browser still lays the
 // pages out and hears every click and key; its own words only turn invisible.
 // The book stands so that the printed words lie right beneath them.
-const unit = 100, far = 15, turnTime = .8;
+const unit = 100, far = 15, turnTime = .8, riseTime = 620, fadeTime = 180;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const ease = (t: number) => t * t * (3 - 2 * t), clamp = (t: number) => Math.min(1, Math.max(0, t));
 
@@ -107,6 +108,8 @@ class Leaf {
   // From 0, where it lies on the right, to 1, where it lies on the left.
   lay(turned: number) {
     const { points, wide, tall, deep } = this, lift = Math.sin(Math.PI * turned);
+    // Until it has settled it stays clear of the page below, whose words would show through.
+    const above = turned > 0 && turned < 1 ? .025 : 0;
     for (let j = 0, n = 0; j <= down; j++) {
       let x = 0, z = 0, last = 0;
       for (let i = 0; i <= across; i++, n++) {
@@ -117,7 +120,7 @@ class Leaf {
         x += Math.cos(angle) * step;
         z += Math.sin(angle) * step;
         const flat = Math.abs(Math.cos(Math.PI * turned)) ** 2;
-        points.setXYZ(n, x, tall * (.5 - j / down), z + flat * swell(s * wide, wide, deep) + .012 * lift);
+        points.setXYZ(n, x, tall * (.5 - j / down), z + flat * swell(s * wide, wide, deep) + above);
       }
     }
     points.needsUpdate = true;
@@ -190,14 +193,18 @@ export class Folio {
   private forme?: Forme;
   private blocks?: Awaited<ReturnType<typeof carveBlocks>>;
   private bound = "";
+  private measured = "";
   private said = "";
   private place = 0;
   private turning?: { from: number; to: number; since: number };
   private risen = 0;
+  // Since when the recording can be seen. A page that moves has none.
+  private filmed = 0;
   private frame = 0;
   private drawn = 0;
   private due = false;
   private broken = false;
+  private readonly watch = new MutationObserver(() => this.stir());
   private heat = 0;
   private hot?: HTMLElement;
   private poster = new Image();
@@ -242,7 +249,7 @@ export class Folio {
     scene.add(book, candle, candle.target, new T.HemisphereLight(0xf3e3c8, 0x8a6a50, .8));
     dialog.prepend(canvas);
 
-    new MutationObserver(() => this.stir()).observe(dialog, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["open", "hidden", "aria-pressed", "aria-current", "data-missing"] });
+    this.watch.observe(dialog, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["open", "hidden", "aria-pressed", "aria-current", "data-missing"] });
     new ResizeObserver(() => { this.said = ""; this.stir(); }).observe(dialog);
     addEventListener("resize", () => { this.said = ""; this.stir(); });
     addEventListener("pointermove", e => this.aim.set(2 * e.clientX / innerWidth - 1, 1 - 2 * e.clientY / innerHeight));
@@ -285,6 +292,35 @@ export class Folio {
     this.canvas.style.display = "none";
     this.dialog.removeAttribute("data-folio");
     this.dialog.removeAttribute("data-press");
+    this.dialog.querySelector<HTMLElement>(".pages")!.style.minHeight = this.measured = "";
+  }
+
+  // A book doesn't grow with what is on a page. Every one is as tall as the
+  // longest needs: each entry is laid out once, before anybody sees it.
+  private allowRoom() {
+    const { dialog, watch } = this, key = [innerWidth, innerHeight].join();
+    if (key === this.measured) return;
+    this.measured = key;
+    const find = <E extends HTMLElement>(what: string) => dialog.querySelector<E>(what)!;
+    const pages = find(".pages"), name = find("h3"), how = find(".how"), about = find(".how + p"), schemes = find(".schemes");
+    const sections = [...dialog.querySelectorAll<HTMLElement>("nav section")], kinds = [...new Set(shown.map(({ kind }) => kind))];
+    const texts = [name, how, about], were = texts.map(({ textContent }) => textContent), hid = [schemes, ...sections].map(({ hidden }) => hidden);
+    let tallest = 0;
+    pages.style.minHeight = "";
+    for (const entry of shown) {
+      sections.forEach((section, i) => { section.hidden = kinds[i] !== entry.kind; });
+      name.textContent = entry.name;
+      about.textContent = entry.about;
+      schemes.hidden = !hasControls(entry);
+      for (const scheme of ["desktop", "touch"] satisfies Scheme[]) {
+        how.textContent = howTo(entry, scheme);
+        tallest = Math.max(tallest, pages.getBoundingClientRect().height);
+      }
+    }
+    texts.forEach((text, i) => { text.textContent = were[i]; });
+    [schemes, ...sections].forEach((part, i) => { part.hidden = hid[i]; });
+    pages.style.minHeight = Math.ceil(tallest) + "px";
+    watch.takeRecords();
   }
 
   private print() {
@@ -297,6 +333,7 @@ export class Folio {
     dialog.setAttribute("data-folio", "");
     this.canvas.style.display = "block";
     dialog.removeAttribute("data-press");
+    this.allowRoom();
     if (turns) sheets.reverse();
     const sharp = Math.min(2.4, Math.max(1.5, devicePixelRatio * 1.2));
     const forme = this.forme = setType(dialog, this.galley, this.blocks!, sharp, Math.min(2800, renderer.capabilities.maxTextureSize));
@@ -408,19 +445,21 @@ export class Folio {
 
   private readonly draw = () => {
     this.frame = requestAnimationFrame(this.draw);
-    const { dialog, book, candle, renderer, camera, scene, pages, leaf, sheets: [sheet], aim, lean } = this, now = performance.now(), still = calm.matches;
+    const { dialog, book, candle, renderer, camera, scene, pages, leaf, sheets: [sheet, other], aim, lean } = this, now = performance.now(), still = calm.matches;
     // A flame can do with half the pictures. What moves gets them all.
-    if (!this.turning && now - this.risen > 700 && lean.distanceTo(aim) < .02 && now - this.drawn < 28) return;
+    if (!this.turning && now - this.risen > riseTime + 80 && now - this.filmed > fadeTime + 40 && lean.distanceTo(aim) < .02 && now - this.drawn < 28) return;
     this.drawn = now;
     const { w, h, spread } = this.forme!, frame = dialog.getBoundingClientRect();
     // ---- The picture on the page
     const video = dialog.querySelector("video")!, hands = dialog.querySelector<HTMLCanvasElement>(".screen canvas")!;
     const missing = dialog.querySelector(".screen")!.hasAttribute("data-missing"), { poster } = this;
     const film = missing ? undefined : video.readyState >= 2 ? video : poster.complete && poster.naturalWidth ? poster : undefined;
-    sheet.show(film, film === video && hands.width ? hands : undefined);
+    if (!film || this.turning || now - this.risen < riseTime) this.filmed = now;
+    sheet.show(film, film === video && hands.width ? hands : undefined, clamp((now - this.filmed) / fadeTime));
+    other.show(undefined, undefined, 0);
     // ---- Where the book is
     const middle = frame.top + h / 2 - dialog.scrollTop, fold = frame.left + (spread ? w / 2 : 0);
-    const up = still ? 1 : 1 - (1 - clamp((now - this.risen) / 620)) ** 3, low = 1 - up;
+    const up = still ? 1 : 1 - (1 - clamp((now - this.risen) / riseTime)) ** 3, low = 1 - up;
     lean.lerp(still || dialog.querySelector(":focus-visible") ? new T.Vector2() : aim, .06);
     book.position.set((fold - innerWidth / 2) / unit, (innerHeight / 2 - middle) / unit - 3.2 * low, -2.5 * low);
     book.rotation.set(-.022 * lean.y - .75 * low, .022 * lean.x, 0);
