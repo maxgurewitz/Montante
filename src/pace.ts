@@ -10,11 +10,15 @@ const wait = (ms = 0) => new Promise<void>(done => setTimeout(done, ms));
 
 export class Pace {
   private since = performance.now();
+  // Once somebody plays, each piece of work first waits for its turn here, and
+  // all of them stay small.
+  turn?: () => Promise<void>;
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
   // Between two pieces of work. The page gets a turn if it has waited a while.
   async breathe() {
-    if (performance.now() - this.since > 16) await this.rest();
+    if (this.turn) await this.turn();
+    else if (performance.now() - this.since > 16) await this.rest();
   }
   private async rest(ms = 0) {
     await wait(ms);
@@ -33,10 +37,15 @@ export class Pace {
   async *share<T>(list: readonly T[], progress?: (done: number) => void) {
     let few = 4;
     for (let i = 0; i < list.length;) {
+      if (this.turn) {
+        few = 1;
+        await this.turn();
+      }
       const start = performance.now(), part = list.slice(i, i + few);
       yield part;
       await this.drawn();
-      progress?.((i += part.length) / list.length);
+      i += part.length;
+      progress?.(i / list.length);
       const took = performance.now() - start;
       few = took > 250 ? Math.max(1, few >> 1) : took < 80 ? Math.min(64, few * 2) : few;
     }

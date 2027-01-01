@@ -86,18 +86,17 @@ export default defineConfig({
     load(source) {
       if (source !== "\0virtual:models") return;
       const path = modelFile();
-      if (!path) return "export const packs = {}, sizes = {};";
-      const imports: string[] = [], packs: Record<string, string> = {}, sizes: Record<string, number> = {}, all = [...unbundle(readFileSync(path))];
+      if (!path) return "export const packs = {};";
+      const imports: string[] = [], packs: Record<string, string> = {}, all = [...unbundle(readFileSync(path))];
       for (const format of formats) {
         const mine = all.filter(([name]) => name.endsWith("-" + format));
-        sizes[format] = mine.reduce((sum, [, { length }]) => sum + length, 0);
-        packs[format] = mine.map(([name, bytes]) => `[${cutUp(bytes, named(path), "models-" + name).map(part => {
+        packs[format] = mine.map(([name, bytes]) => `${JSON.stringify(name.slice(0, -format.length - 1))}:{size:${bytes.length},parts:[${cutUp(bytes, named(path), "models-" + name).map(part => {
           imports.push(`import part${imports.length} from ${JSON.stringify(normalizePath(part) + "?url")};`);
           return "part" + (imports.length - 1);
-        })}]`).join();
+        })}]}`).join();
       }
       return `${imports.join("\n")}
-        export const packs = {${formats.map(format => `${format}:[${packs[format]}]`)}}, sizes = ${JSON.stringify(sizes)};`;
+        export const packs = {${formats.map(format => `${format}:{${packs[format]}}`)}};`;
     },
   }, {
     name: "encyclopedia-clips",

@@ -1,8 +1,6 @@
 import { Group, Mesh, Plane, Scene, Triangle, Vector3 } from "three";
 import { AirWake } from "../airWake";
-import { bestiary } from "../bestiary";
-import { Centipede } from "../centipede";
-import { Chimera } from "../chimera";
+import { bestiary, type BossKind } from "../bestiary";
 import { Cyclops } from "../cyclops";
 import { hideReady, hideTexture } from "../cyclopsSurface";
 import type { CorpseStore } from "../corpseStore";
@@ -13,7 +11,7 @@ import { loadingProgress, paintLoadingProgress } from "../loading";
 import type { Blow } from "../sever";
 import { FighterBlood } from "../spatter";
 import { BeastHair, hasHair, newCoats, wearNewCoats } from "../beastHair";
-import { buildRigs } from "../rules/rigs";
+import { buildBossRig, buildRigs } from "../rules/rigs";
 import { PoseHistory } from "../weightedRagdoll";
 import type { FieldView } from "./fieldView";
 import type { Show } from "./show";
@@ -21,9 +19,11 @@ import type { Stage } from "./stage";
 
 // Build every shader that a run can ask for while the title is loading, and
 // draw each of them once, so that no first cut, shot or fall has to wait.
-// `dress` changes the surfaces of whoever is made for this.
-export async function prepareShaders(stage: Stage, show: Show, dress: (body: Figure | NonNullable<FieldView["boss"]>) => void = () => {}) {
-  const { renderer, scene, camera, impacts, resolve, resolve: { pace }, atmosphere, shadows, trees, ponds } = stage, { mine, field, remains, lifts } = show;
+// `dress` changes the surfaces of whoever is made for this. Bosses that can wait
+// are left out, and get their turn with `prepareBosses`.
+type Dress = (body: Figure | NonNullable<FieldView["boss"]>) => void;
+export async function prepareShaders(stage: Stage, show: Show, dress: Dress, bosses: readonly BossKind[]) {
+  const { renderer, scene, camera, impacts, resolve, resolve: { pace }, atmosphere, shadows, trees, ponds } = stage, { mine, remains, lifts } = show;
   await paintLoadingProgress(60);
   const thaw = stage.rehearseWinter();
   mine.kit.rehearse();
@@ -39,12 +39,7 @@ export async function prepareShaders(stage: Stage, show: Show, dress: (body: Fig
   ];
   // Build one temporary rig per species while the battlefield shaders link.
   // Only shared surfaces survive loading. Poses, wounds and AI stay per spawn.
-  // A boss fixture already owns the staged one.
-  const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof Centipede ? boss : field.prepareElder();
-  const giant = field.prepareGiant(), bear = field.prepareBear();
-  for (const body of [lion, elder, giant, bear]) dress(body);
-  const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
-  const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...giant.bones.map(({ node }) => node), ...creatureSurfaces(bear.bones)], previews: Figure[] = [];
+  const skins: Mesh[] = [], surfaces: Mesh[] = [], previews: Figure[] = [];
   // Every animal of a kind wears the same hair. The first one grows it a little
   // at a time here, and not all at once as it is put together.
   const { worn } = newCoats;
@@ -63,7 +58,7 @@ export async function prepareShaders(stage: Stage, show: Show, dress: (body: Fig
   // The rules' own skeletons share the shapes that were just built.
   for (const _ of buildRigs()) await pace.breathe();
   // The Feather cloak hangs nowhere while he wears the other one.
-  const actors = [mine.figure.cloak!.surface, lion.root, elder.root, giant.root, bear.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
+  const actors = [mine.figure.cloak!.surface, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
   programs.push(resolve.prepare(scene, scene, camera), resolve.prepare(group, scene, camera),
     resolve.prepareFront([mine.figure.root, mine.figure.cloak!.surface, ...surfaces], camera),
     impacts.prepareCreatures(surfaces, skins.flatMap(skin => BeastHair.of(skin) ?? [])), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
@@ -78,17 +73,9 @@ export async function prepareShaders(stage: Stage, show: Show, dress: (body: Fig
   const inspect = () => inspectPrograms(stage);
   await inspect();
   resolve.rehearseFront(camera);
-  // Bring the buffers of every surface along, near and far.
-  const bodies = [...new Set(surfaces.map(({ geometry }) => geometry))].map(geometry => {
-    const { material } = surfaces.find(surface => surface.geometry === geometry)!;
-    return new Mesh(geometry, material);
-  });
-  await impacts.rehearse([...actors, ...bodies, ...remains.store.stockSkins(skins)], done => loadingProgress(72 + 8 * done));
+  await impacts.rehearse([...actors, ...eachShape(surfaces), ...remains.store.stockSkins(skins)], done => loadingProgress(72 + 8 * done));
   await shadows.rehearse(renderer, pace, done => loadingProgress(80 + 3 * done));
-  // His creases must be there when he is first seen. In a run that is a long
-  // time from now, so nobody waits for them.
-  const creases = hideReady.then(() => renderer.initTexture(hideTexture()!));
-  if (boss instanceof Cyclops) await Promise.race([creases, new Promise(done => setTimeout(done, 15000))]);
+  shadows.rehearseOthers(renderer);
   ponds?.rehearse(renderer, camera);
   resolve.rehearseWake(wake, camera);
   await pace.drawn();
@@ -100,18 +87,66 @@ export async function prepareShaders(stage: Stage, show: Show, dress: (body: Fig
   // The previews die as they would in a run, so that the first blow finds the
   // code and the shadows of a falling body as warm as everything else.
   // One at a time, so that they share the parts that have just been drawn.
-  await killAll(previews, stage, show, done => loadingProgress(95 + 4 * done));
+  const rest = bosses.length ? 2 : 4;
+  await killAll(previews, stage, show, done => loadingProgress(95 + rest * done));
   await bloody(mine.figure, pace);
-  shadows.update(renderer, mine.figure, show.others, lion);
+  shadows.update(renderer, mine.figure, show.others);
   thaw();
   await pace.drawn();
+  await prepareBosses(stage, show, dress, bosses, done => loadingProgress(97 + 2 * done));
+}
+// The same for the bosses, one after the other. The game may already be on the
+// screen, so nothing here touches whoever is on the field, and nothing stays
+// changed while this waits.
+export async function prepareBosses(stage: Stage, show: Show, dress: Dress, kinds: readonly BossKind[], progress: (done: number) => void = () => {}) {
+  for (const [i, kind] of kinds.entries()) {
+    await prepareBoss(stage, show, dress, kind);
+    progress((i + 1) / kinds.length);
+  }
+}
+async function prepareBoss(stage: Stage, { mine, field, others, remains }: Show, dress: Dress, kind: BossKind) {
+  const { renderer, scene, camera, impacts, shadows, resolve, resolve: { pace } } = stage;
+  await pace.breathe();
+  for (const _ of buildBossRig(kind)) await pace.breathe();
+  const body = field.build(kind), { bones, root } = body;
+  dress(body);
+  // The parts of the other two are their own skin.
+  const surfaces = kind === "chimera" || kind === "grizzly" ? creatureSurfaces(bones) : bones.map(({ node }) => node as Mesh);
+  // His creases must be there when he is first seen. Only a fixture can begin
+  // with him. In a run that is a long time from now, so nobody waits for them.
+  const creases = body instanceof Cyclops && hideReady.then(() => renderer.initTexture(hideTexture()!));
+  if (field.boss instanceof Cyclops) await Promise.race([creases, new Promise(done => setTimeout(done, 15000))]);
+  const group = new Group().add(root);
+  await pace.breathe();
+  const programs = [resolve.prepare(group, scene, camera), resolve.prepareFront(surfaces, camera), impacts.prepareCreatures(surfaces)];
+  await pace.breathe();
+  await Promise.all([...programs, shadows.prepareCreatures(renderer, surfaces)]);
+  group.remove(root);
+  await inspectPrograms(stage);
+  resolve.rehearseFront(camera);
+  // Only the Chimera comes apart like the animals do.
+  const halves = kind === "chimera" ? remains.store.stockSkins(bones.map(({ node }) => node.children[0] as Mesh)) : [];
+  await impacts.rehearse([root, ...eachShape(surfaces), ...halves], () => {});
+  await shadows.rehearse(renderer, pace, () => {});
+  await pace.breathe();
+  shadows.update(renderer, mine.figure, others, body);
+  field.keep(kind, body);
+}
+// One of each shape, so that its buffers come along, near and far.
+function eachShape(surfaces: readonly Mesh[]) {
+  const first = new Map<Mesh["geometry"], Mesh["material"]>();
+  for (const { geometry, material } of surfaces) if (!first.has(geometry)) first.set(geometry, material);
+  return [...first].map(([geometry, material]) => new Mesh(geometry, material));
 }
 // Three defers link diagnostics and uniform lookups until first use, even
 // after compileAsync resolves. Pay that driver cost before the hit frame.
+const inspected = new WeakSet<object>();
 async function inspectPrograms({ renderer, resolve: { pace } }: Stage) {
   // The first question waits for all that is still being linked.
   await pace.drawn();
   for (const program of [...renderer.info.programs ?? []]) {
+    if (inspected.has(program)) continue;
+    inspected.add(program);
     program.getUniforms();
     await pace.breathe();
   }

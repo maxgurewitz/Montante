@@ -43,11 +43,11 @@ import { Hud } from "./view/hud";
 import { Show } from "./view/show";
 import { Stage, type Country } from "./view/stage";
 import { openPacks } from "./baked";
-import { fetchModels } from "./modelPack";
+import { baking, fetchBosses, fetchModels } from "./modelPack";
 import { BodyShades } from "./view/bodyShades";
-import { prepareShaders, uploadLate } from "./view/warmup";
+import { prepareBosses, prepareShaders, uploadLate } from "./view/warmup";
 import { seasonOf } from "./season";
-import { nextBoss } from "./bestiary";
+import { bossOrder, nextBoss } from "./bestiary";
 import { isBossWave } from "./waves";
 import { type Landing, nextWorldSeed, returnSite } from "./worldSeed";
 
@@ -64,6 +64,16 @@ const seedOverride = query.get("seed");
 const requested: FixtureId | undefined = devFixtures && knownFixture(query.get("fixture") === "winter" ? "seasons" : query.get("fixture"))
   || (query.get("boss") === "chimera" ? "chimera" : query.get("play") === pair || query.get("join") ? pair : undefined);
 const waiting = seedOverride || requested ? undefined : runStore.best("solo");
+// Nobody meets a boss in the first minutes of a new run, so the bosses can wait
+// until the title is there. Not so if this run has come close to one, or a
+// friend's may have. Fixtures go straight to them.
+const near = [waiting, runStore.best("pair")].some(run => run && (!run.save || [0, 4].includes(run.save.wave % 5)));
+const bossesLater = baking && !devFixtures && !near && !query.get("join");
+async function openBosses() {
+  const models = await fetchBosses();
+  if (models) await openPacks(models);
+}
+if (!bossesLater) await openBosses().catch(console.warn);
 let saved: Checkpoint | undefined = waiting?.state ? undefined : waiting?.save;
 let seed = waiting?.seed ?? nextWorldSeed(seedOverride);
 let fixture: FixtureId | undefined = requested;
@@ -567,7 +577,7 @@ async function prepare() {
   reset(false);
   await shades.load(stage);
   shades.update(show);
-  await prepareShaders(stage, show, shades.wear);
+  await prepareShaders(stage, show, shades.wear, bossesLater ? [] : bossOrder);
   laidOut = true;
   menus.hear();
   if (document.hidden) desk.tell({ k: "hidden", on: true });
@@ -579,4 +589,19 @@ async function prepare() {
 }
 export const combatReady = prepare();
 // The loading screen has made way.
-export const shown = () => desk.tell({ k: "shown" });
+export function shown() {
+  desk.tell({ k: "shown" });
+  if (bossesLater) void followBosses().catch(console.warn);
+}
+// Get the bosses ready behind the title, or between two fights: a piece with
+// each frame, and nothing while anybody could be hit. Should one of them be
+// here sooner, it is built on the spot.
+async function followBosses() {
+  const { pace } = stage.resolve, calm = () => !document.hidden && !show.field.boss && !dawn && mode !== "dying" && (!live() || !show.field.figures.length);
+  await openBosses();
+  pace.turn = async () => {
+    do await new Promise(done => setTimeout(done, live() ? 30 : 10));
+    while (!calm());
+  };
+  try { await prepareBosses(stage, show, shades.wear, bossOrder); } finally { pace.turn = undefined; }
+}

@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { BloodReceiver, IchorEvent } from "../blood";
-import { apeFolk, bestiary, crocForm, greatbow, ramFolk, vultureForm, vultureSpit, wolfFolk } from "../bestiary";
+import { apeFolk, bestiary, crocForm, greatbow, ramFolk, vultureForm, vultureSpit, wolfFolk, type BossKind } from "../bestiary";
 import { forgetPose, poseBeast } from "../beastPose";
 import { Centipede } from "../centipede";
 import { Cyclops as Giant } from "../cyclops";
@@ -58,6 +58,7 @@ interface Beast {
   voiceIn: number;
   spitting: boolean; reeling: boolean;
 }
+export interface Bosses { chimera: Chimera; centipede: Centipede; cyclops: Giant; grizzly: Grizzly }
 interface Actor<Rig> { readonly rig: Rig; readonly serial: number; readonly track: PoseTrack; pulse?: KillPulse }
 
 // Everything that is out to get the fighters: how it looks and sounds, and
@@ -86,11 +87,9 @@ export class FieldView {
   private readonly earth = new LooseEarth(snowTop);
   private readonly end = new T.Vector3();
   private readonly wind = new ScreamWind();
-  // Built before they are needed, because each takes a moment.
-  private spareLion?: Chimera;
-  private spareElder?: Centipede;
-  private standIn?: Giant;
-  private spareBear?: Grizzly;
+  // Built before they are needed, because each takes a moment. One that is never
+  // on the field still holds on to every program that its kind needs.
+  private readonly spare: { -readonly [Kind in BossKind]?: Bosses[Kind] } = {};
   readonly lionWake = new ChimeraWake();
   private readonly cry = new T.Vector3();
   private readonly point = new T.Vector3();
@@ -109,12 +108,13 @@ export class FieldView {
   get bear() { return this.grizzly?.rig; }
   get cyclopsRig() { return this.giant?.rig; }
   get boss(): Chimera | Centipede | Giant | Grizzly | undefined { return this.elder?.rig ?? this.giant?.rig ?? this.lion?.rig ?? this.grizzly?.rig; }
-  prepareLion() { return this.spareLion ??= new Chimera(); }
-  // Another of each of these two, that is never on the field. It is drawn once
-  // while the game loads, and holds on to every program that they need.
-  prepareGiant() { return this.standIn ??= new Giant(this.remains.store.skeletons); }
-  prepareBear() { return this.spareBear ??= new Grizzly(); }
-  prepareElder() { return this.spareElder ??= new Centipede(); }
+  // Another boss of this kind. Whoever has drawn it once hands it back to `keep`.
+  build<Kind extends BossKind>(kind: Kind): Bosses[Kind] {
+    const how: { [K in BossKind]: () => Bosses[K] } = { chimera: () => new Chimera(), centipede: () => new Centipede(),
+      cyclops: () => new Giant(this.remains.store.skeletons), grizzly: () => new Grizzly() };
+    return how[kind]();
+  }
+  keep<Kind extends BossKind>(kind: Kind, body: Bosses[Kind]) { (this.spare as Partial<Record<BossKind, unknown>>)[kind] = body; }
 
   // ---- Taking poses from the rules
   turn() { for (const track of this.tracks()) track.turn(); }
@@ -153,16 +153,16 @@ export class FieldView {
   private chimera() {
     if (this.lion?.serial === serial(chimera)) return this.lion;
     this.dropLion();
-    const rig = this.prepareLion();
-    this.spareLion = undefined;
+    const rig = this.spare.chimera ?? this.build("chimera");
+    this.spare.chimera = undefined;
     this.stage.scene.add(rig.root);
     return this.lion = { rig, serial: serial(chimera), track: new PoseTrack(rig.nodes.length) };
   }
   private centipede() {
     if (this.elder?.serial === serial(centipede)) return this.elder;
     this.dropElder();
-    const rig = this.prepareElder();
-    this.spareElder = undefined;
+    const rig = this.spare.centipede ?? this.build("centipede");
+    this.spare.centipede = undefined;
     // It bursts in many places at once.
     this.remains.reserve(16);
     this.stage.scene.add(rig.root);
@@ -171,7 +171,7 @@ export class FieldView {
   private keening() {
     if (this.grizzly?.serial === serial(grizzly)) return this.grizzly;
     this.dropGrizzly();
-    const rig = new Grizzly();
+    const rig = this.build("grizzly");
     this.stage.sound.prepareGrizzly();
     this.stage.scene.add(rig.root);
     return this.grizzly = { rig, serial: serial(grizzly), track: new PoseTrack(rig.nodes.length) };
@@ -184,7 +184,7 @@ export class FieldView {
   private cyclops() {
     if (this.giant?.serial === serial(cyclops)) return this.giant;
     this.dropGiant();
-    const rig = new Giant(this.remains.store.skeletons);
+    const rig = this.build("cyclops");
     this.stage.scene.add(rig.root);
     return this.giant = { rig, serial: serial(cyclops), track: new PoseTrack(rig.nodes.length) };
   }
