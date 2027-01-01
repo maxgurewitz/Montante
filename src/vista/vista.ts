@@ -125,7 +125,7 @@ vec3 shafts(float az,float rise,float far){
 }
 // Banks of cloud hang before the summits, and mist lies on the low land when the
 // sun is low. Light, and how much is hidden.
-vec4 mist(float az,float rise){
+vec4 mist(float az,float rise,float reached){
   float high=eyeHigh+13000.*tan(rise), turn=az/tau;
   vec2 warp=textureLod(ripple,vec2(turn*3.+seconds*.00035,high/9000.),0.).rg-.5;
   vec2 q=vec2(turn*6.+seconds*.0007,high/3600.)+warp*.13;
@@ -135,18 +135,18 @@ vec4 mist(float az,float rise){
   float much=smoothstep(.49,.66,n)*exp(-a*a)*.92;
   much=max(much,smoothstep(.40,.62,n)*exp(-b*b)*mix(.25,.85,low));
   float lit=clamp(.55+6.*(n-over),.12,1.25);
-  return vec4(daylight.direct*lit*mix(.40,.66,dayPart())+daylight.ambient*.62+daylight.horizon*.16,much);
+  return vec4(daylight.direct*reached*lit*mix(.40,.66,dayPart())+daylight.ambient*.62+daylight.horizon*.16,much);
 }
 // The air takes the far blue first, and glows with the horizon.
 vec3 through(float far,float high){
   float thick=haze*(1.-exp(-high/1500.))/(max(high,40.)/1500.);
   return exp(-far*thick*vec3(.62,.84,1.18));
 }
-vec3 air(vec3 ray){
+vec3 air(vec3 ray,float lit){
   vec3 low=skyLight(normalize(vec3(ray.x,max(.030,ray.y*.5+.02),ray.z)));
   // It is not empty: it takes up the light, most of all towards the sun.
   float toward=max(0.,dot(ray,keyLight()));
-  return low+daylight.direct*(.05+.34*pow(toward,4.))*mix(.25,1.,dayPart())*vec3(1.05,.88,.66);
+  return low*mix(.72,1.,lit)+lit*daylight.direct*(.05+.34*pow(toward,4.))*mix(.25,1.,dayPart())*vec3(1.05,.88,.66);
 }
 // Vapor lies in the air in drifts, thicker here than there.
 float vapor(float az,float rise){return .68+.64*smoothstep(.30,.70,textureLod(ripple,vec2(az*.55+seconds*.0004,rise*2.1+.1*sin(az*3.)),2.).g);}
@@ -166,6 +166,11 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   vec2 p=ray.xz*far;
   float from=5.6+c.r*6.4, until=12.+c.g*6.4;
   float shone=smoothstep(from-.10,from+.14,hour)*(1.-smoothstep(until-.14,until+.10,hour));
+  // A mountain's shadow fills the air before it as well. Only where the sun
+  // comes over the ridge are there beams, and glowing mist. The moon has no such
+  // hours of its own.
+  vec2 wide=textureLod(when,uv,4.).rg*6.4+vec2(5.6,12.);
+  float reached=mix(1.,smoothstep(wide.x-.15,wide.x+.35,hour)*(1.-smoothstep(wide.y-.35,wide.y+.15,hour)),smoothstep(-.06,.02,daylight.solar.y));
   float sun=max(0.,dot(n,daylight.solar))*shone*dayPart(), az=atan(ray.x,-ray.z), rise=asin(ray.y);
   sun*=max(shadeAt(p)*(1.-.75*storm(az)),chosen(az,rise));
   float moon=max(0.,dot(n,daylight.direction))*(1.-dayPart());
@@ -183,11 +188,11 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   // Mist gathers in the low land when the sun is low.
   float pool=.55*daylight.twilight*exp(-high/260.)*smoothstep(2200.,9000.,far)*(.6+.8*textureLod(ripple,p/9000.+seconds*vec2(.0006,0.),1.).b);
   T*=1.-min(.8,pool);
-  lit=lit*T+air(ray)*(1.-T);
-  vec4 cloud=mist(az,rise);
+  lit=lit*T+air(ray,reached)*(1.-T);
+  vec4 cloud=mist(az,rise,mix(.22,1.,reached));
   lit=mix(lit,cloud.rgb,cloud.a*smoothstep(8200.,12500.,far));
   lit=mix(lit,gloom()*1.25,.72*rainAt(az,rise)*smoothstep(7000.,15000.,far));
-  return lit+shafts(az,rise,far);
+  return lit+shafts(az,rise,far)*reached;
 }
 vec3 seaAt(vec2 uv,vec3 ray){
   float s=max(-ray.y,.0135), far=round*(s-sqrt(max(0.,s*s-2.*eyeHigh/round)));
@@ -249,7 +254,7 @@ vec3 seaAt(vec2 uv,vec3 ray){
   vec3 T=pow(through(far,60.),vec3(vapor(atan(ray.x,-ray.z),asin(ray.y))));
   float turn=atan(ray.x,-ray.z);
   color*=1.-.55*storm(turn)*(1.-.8*road);
-  color=color*T+air(ray)*(1.-T);
+  color=color*T+air(ray,1.)*(1.-T);
   color=mix(color,gloom()*1.25,.6*rainAt(turn,asin(ray.y))*smoothstep(7000.,16000.,far));
   return color+shafts(atan(ray.x,-ray.z),asin(ray.y),far)*.8;
 }
@@ -313,13 +318,14 @@ vec3 heavens(vec3 ray,float az){
     lit*=1.-gale*(.80-.45*thin);
     // The farthest of them fade into the air.
     float T=exp(-haze*mix(78000.,24000.,smoothstep(0.,.42,up)));
-    lit=mix(air(ray),lit,T);
+    lit=mix(air(ray,1.),lit,T);
     color=mix(color,lit,smoothstep(.02,.95,a.r)*smoothstep(0.,.045,up)*(1.-.35*gale*smoothstep(.45,.9,up)));
   }
-  vec4 cloud=mist(az,rise);
+  vec4 cloud=mist(az,rise,1.);
   color=mix(color,cloud.rgb,cloud.a*.8);
   color=mix(color,gloom()*1.15,.80*rainAt(az,rise));
-  return color+shafts(az,rise,60000.)*.75;
+  // With the sun low they stand up from behind the ridges.
+  return color+shafts(az,rise,60000.)*mix(.75,1.9,low);
 }
 void main(){
   vec3 ray=normalize(skyRay);
