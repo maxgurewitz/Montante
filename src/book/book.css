@@ -174,8 +174,6 @@
     .pages { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto auto auto auto 1fr; column-gap:72px; row-gap:0; margin:8px 0 0; }
     article { display:contents; }
     .screen { grid-area:1 / 1 / span 4 / auto; align-self:start; border:1.5px solid var(--ink); outline:1px solid var(--ink); outline-offset:3px; margin:4px; background:#d9c9a2; }
-    /* Printed from a plate. Only the hands over it have a colour. */
-    .screen > video { filter:grayscale(1) contrast(1.18) brightness(1.22); mix-blend-mode:multiply; }
     .missing { color:var(--ink); font-style:italic; }
     nav { grid-area:5 / 1; gap:4px; margin-top:12px; }
     .kinds { justify-content:center; gap:4px 18px; }
@@ -227,6 +225,22 @@
       h3 { font-size:26px; }
       .screen { grid-area:1 / 1 / span 4 / auto; }
     }
+  }
+
+  /* ---- Printed in a real book (see folio.ts). The words here are only for the
+     pointer, the keys and whoever listens to them. */
+  #encyclopedia[data-folio] {
+    > .folio { display:block; position:fixed; inset:0; z-index:-1; width:100vw; height:100vh; height:100dvh; pointer-events:none; }
+    nav section:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; overflow:visible; }
+  }
+  #encyclopedia[data-binding] { opacity:0; }
+  #encyclopedia[data-press] {
+    background:none; box-shadow:none;
+    :not(.folio), ::before, ::after, ::first-letter {
+      color:#0000 !important; background:none !important; border-color:#0000 !important; text-decoration-color:#0000 !important; text-shadow:none !important; box-shadow:none !important;
+    }
+    :is(h3,.pages,.menu-actions button)::before, :is(.pages,.menu-actions button)::after, .screen > * { opacity:0 !important; }
+    .screen { outline-color:#0000; }
   }
 
   /* ---- The clearing, and the menu of a run for two: a loose sheet */
