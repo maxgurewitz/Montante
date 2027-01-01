@@ -4,7 +4,7 @@ import { armArc, beginBladeTurn, combatCadence, cutEnd, cutProgress, cutStart, r
 import { fallRollProgress, rollPlants, updateFall } from "../playerKnockdown";
 import { clearRow, copyRow, flag, group, mat4, num, putRow, table, vec2, which } from "./columns";
 import { type Doing, everyFighter, gaitOf, isOffBalance, isUnwinding, owns, rigOf, setSwing, setYaw, steady, swingOf } from "./fighter";
-import { Held, arena, BombCast, DizzyWalk, Facing, fighters, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
+import { Held, arena, BombCast, DizzyWalk, Facing, fighters, Flow, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
   living, Position, Rage, Redirecting, Runner, seatOf, Shoved, Staggered, Study, Swinging, Sword, TripSteps, TurnPlant, Wheeling, Whirling } from "./schema";
 import { isShoved, rein, shove } from "./tether";
 import { now } from "./time";
@@ -26,6 +26,10 @@ import { heavyDistance } from "../heavyAttack";
 import { advanceWhirl, dizzyDistance, whirlFinished, whirlPass, whirlWeight, whirlwindBladeScale } from "../whirlwind";
 import { beatCorrection, beginPivot, beginSteps, passTravel, timeFootfall, updatePivot } from "../slashSteps";
 import { advanceWheel, reconsiderWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelThrusting, wheelTurnSettled } from "../wheelingStroke";
+import { type FlowMove, wheelFlowing, wheelMeeting } from "../wheelingStroke";
+import { drillHolds } from "./drill";
+import { meetsUntil, sideStep, stepMeeting } from "./counter";
+import { actsAlone, easing, followKill } from "./flow";
 import { supportLoad } from "../pivotSteps";
 import { advanceRedirect, catchArc, redirectCanReturn, redirectTurnsBody, strikeTurn } from "../swingRedirect";
 import { advanceArc, arcLandingReach, arcPhase, arcRemaining, steerGlide } from "../leapArc";
@@ -110,7 +114,7 @@ export function tumble(dt: number) {
 export function runFighters(dt: number) {
   for (const f of living.upright) {
     const input = inputOf(seatOf(f)), at = Position.at(f), velocity = Runner.velocity.at(f), motion = Runner.motion.at(f);
-    if (GiftWalk.has(f) || waitingForLift(f) || Held.has(f)) motion.set(0, 0);
+    if (GiftWalk.has(f) || waitingForLift(f) || Held.has(f) || drillHolds()) motion.set(0, 0);
     else motion.set(input.x, input.z).clampLength(0, 1);
     if (Held.has(f)) velocity.set(0, 0);
     // Nobody stands on air. Without a leap, a hop or a fist to keep them up,
@@ -247,6 +251,8 @@ function stride(f: Entity, dt: number, turn: number, speedBefore: number, slidin
 // ---- The sword
 export function swingSwords(dt: number) {
   for (const f of living.upright) {
+    followKill(f);
+    stepMeeting(f, dt);
     const rate = rateOf(f), attackDt = dt * rate;
     if (Whirling.has(f)) whirlOn(f, dt, rate);
     else if (Swinging.has(f)) {
@@ -304,6 +310,8 @@ function leaveSlam(f: Entity, attackDt: number) {
 function wheelOn(f: Entity, dt: number, attackDt: number) {
   const { steps } = Footwork, { root, feet } = rigOf(f), speed = Stepping.speed[f], pass = Wheeling.pass[f];
   let previous = Swinging.phase[f];
+  // Steel on horn: for a moment nothing moves.
+  if (Flow.has(f) && Flow.holds[f] > 0) { Flow.holds[f] -= dt; return; }
   if (Wheeling.queued.of(f)) {
     weighUp(f, Wheeling.inputHeading[f], false);
     reconsiderWheel(Wheeling, f);
@@ -319,19 +327,33 @@ function wheelOn(f: Entity, dt: number, attackDt: number) {
     beginSteps(steps, f, feet, Gait.phase[f], speed, Sword.side[f], true);
     committed(f);
   }
-  const next = Swinging.phase[f] = Wheeling.phase[f];
+  const next = Swinging.phase[f] = Wheeling.phase[f], alone = actsAlone(f);
+  if (alone) ownSteps(f, previous, next);
   // The lunge and the dive move both boots anyway, and those steps take the turn
   // along. On the way back from them he may already turn to the next one.
   const stepping = (steps.thrust[f] || steps.dives[f]) && next < .66;
   if (Math.abs(Wheeling.yawRate[f]) > 1.15 && !stepping) beginPivot(steps, f, root, feet, Wheeling.yawRate[f], Wheeling);
   setYaw(f, Wheeling.facing[f]);
-  cutStep(f, dt, passTravel(steps, f, speed, previous, next), wheelStepHeading(Wheeling, f));
-  if (previous < slashDriveStart && next >= slashDriveStart) fx.swing(f, false, Sword.carry[f], Sword.side[f]);
-  Stepping.cutting[f] = Number(swordContactInterval(previous, next, undefined, Stepping.interval.at(f), !!wheelPassing(Wheeling, f), wheelThrusting(Wheeling, f)));
+  if (!wheelFlowing(Wheeling, f) || steps.lunge[f]) cutStep(f, dt, passTravel(steps, f, speed, previous, next), wheelStepHeading(Wheeling, f));
+  if (previous < slashDriveStart && next >= slashDriveStart) {
+    if (wheelFlowing(Wheeling, f)) fx.flourish(f, Wheeling.attack.of(f) as FlowMove, Sword.side[f]);
+    else fx.swing(f, false, Sword.carry[f], Sword.side[f]);
+  }
+  Stepping.cutting[f] = Number(!wheelFlowing(Wheeling, f) && !(wheelMeeting(Wheeling, f) && next < meetsUntil) && swordContactInterval(previous, next, undefined, Stepping.interval.at(f), !!wheelPassing(Wheeling, f), wheelThrusting(Wheeling, f)));
   if (next >= 1 && wheelTurnSettled(Wheeling, f) && steps.pivotWeight[f] < .08) {
     Sword.side[f] *= -1;
     setSwing(f, -1);
   }
+}
+
+// Out of the line of a blow, while the sword goes to meet it.
+function ownSteps(f: Entity, previous: number, next: number) {
+  const off = sideStep(f), along = smootherstep(next, .01, .40) - smootherstep(previous, .01, .40);
+  if (off && along > 0) moveAside(f, off * along);
+}
+function moveAside(f: Entity, distance: number) {
+  const yaw = Facing.yaw[f];
+  shift(f, Math.cos(yaw) * distance, -Math.sin(yaw) * distance);
 }
 
 // What a stroke does to the rest of the body: the turn of the hips, the feet
@@ -380,7 +402,7 @@ export function poseFighters(dt: number) {
     if (doing.pistol && Stepping.aiming[f]) face(f, doing.pistol.aim, 1 - Math.exp(-dt * 18));
     Gait.wheelGuard[f] = Number(Study.wheel[arena] === 1 && !Swinging.has(f) && !Leaping.has(f) && !Whirling.has(f) && !BombCast.has(f) &&
       !doing.impact && !GiftWalk.has(f));
-    poseSwordsman(rig, now, Runner.stride[f], swingOf(f), Sword.side[f], Runner.hurt[f], gaitOf(f, doing));
+    poseSwordsman(rig, now, Runner.stride[f], swingOf(f), Sword.side[f], Runner.hurt[f], gaitOf(f, { ...doing, ease: easing(f) }));
     if (doing.pistol) pistolAfterPose(f);
     if (BombCast.has(f) && !BombCast.released[f] && BombCast.elapsed[f] >= BombCast.windup[f] && Leaping.has(f) && Leaping.arc.height[f] > 0)
       releaseBombCast(f, supportPalm(rig, fist));

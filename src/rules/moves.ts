@@ -4,13 +4,16 @@ import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeili
 import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
-import { beginWheel, linkWheel, steerWheel, wheelDriving, wheelOverhead, wheelThrusting } from "../wheelingStroke";
+import { beginWheel, type FlowMove, linkWheel, steerWheel, wheelDriving, wheelFlowing, wheelOverhead, wheelThrusting } from "../wheelingStroke";
 import { bossAimPoint, diveNeeded, lungeNeeded, nobodyNear, readMoment, stepNeeded } from "./situation";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
 import { grizzlyHolds, struggle } from "./grizzly";
+import { meetAttack, threatTo } from "./counter";
+import { drillStrike } from "./drill";
 import { fx } from "./effects";
+import { actsAlone, breakFlow, cutShort, setOut } from "./flow";
 import { finishWounds } from "./enemies";
 import { isOffBalance, isUnwinding, nextStrike, owns, rigOf, setSwing, steady, swingOf } from "./fighter";
 import { catchFoot, heading, releaseTurnPlant, turnTo } from "./footing";
@@ -32,6 +35,12 @@ export const slamCutLead = { slam: .15, backSlam: .12 };
 export const jumpInvincibilitySeconds = .5;
 
 export function perform(f: Entity, act: Act) {
+  if (act.k === "strike" || act.k === "leap" || act.k === "whirl" || act.k === "press" || act.k === "take") breakFlow(f);
+  if (act.k === "strike") {
+    const drilled = drillStrike(f, act.heading);
+    if (!drilled) return;
+    act = { ...act, ...drilled };
+  }
   switch (act.k) {
     case "strike":
       if (grizzlyHolds(f)) { struggle(); return; }
@@ -205,6 +214,7 @@ export function weighUp(f: Entity, toward: number, pressed = true) {
 // This strike is under way.
 export function committed(f: Entity) {
   const { steps } = Footwork, toward = Wheeling.inputHeading[f];
+  if (wheelFlowing(Wheeling, f)) { setOut(f); return; }
   steps.dives[f] = Number(wheelOverhead(Wheeling, f));
   steps.thrust[f] = Number(wheelThrusting(Wheeling, f));
   if (steps.thrust[f]) steps.lunge[f] = lungeNeeded(f, toward);
@@ -233,7 +243,7 @@ function redirectStrike(f: Entity, toward: number | undefined) {
 }
 export function refineAim(f: Entity, toward: number) {
   const redirect = Redirecting.has(f), swing = swingOf(f);
-  if (swing < 0 || isUnwinding(f) || Whirling.has(f)) return;
+  if (swing < 0 || isUnwinding(f) || Whirling.has(f) || actsAlone(f)) return;
   if (Gait.special.of(f)) {
     if (swing < spinLock) setStrikeHeading(f, toward);
     return;
@@ -309,6 +319,8 @@ export function strike(f: Entity, toward?: number): boolean {
   }
   if (pistolAiming(f)) return false;
   pistolHurry(f);
+  const threat = Study.counter[arena] ? threatTo(f, toward) : undefined;
+  if (threat && swingOf(f) >= 0) cutShort(f);
   if (swingOf(f) >= 0) return redirectStrike(f, toward);
   if (BombCast.has(f)) {
     if (Leaping.has(f) || !BombCast.released[f]) return false;
@@ -324,7 +336,7 @@ export function strike(f: Entity, toward?: number): boolean {
   Footwork.active[f] = 0;
   Gait.special.set(f, flying ? Leaping.kind.of(f) === "back" ? "backSlam" : "slam" : now <= LeapMemory.slamUntil[f] ? "slam" : undefined);
   LeapMemory.slamUntil[f] = -Infinity;
-  const aim = toward ?? nearestTarget(f);
+  const aim = threat?.heading ?? toward ?? nearestTarget(f);
   setStrikeHeading(f, aim);
   beginAim(Sword.stroke, f, aim);
   fx.attacked(f);
@@ -358,13 +370,32 @@ export function strike(f: Entity, toward?: number): boolean {
     if (Study.wheel[arena]) {
       Wheeling.add(f);
       weighUp(f, Sword.aim[f]);
-      beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1);
+      beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1, threat?.cut);
+      if (threat) meetAttack(f, threat);
       committed(f);
     }
   }
   fx.windup(f);
   beginBladePass(f);
   return true;
+}
+
+// A move that follows from another one, without the player.
+export function startMove(f: Entity, toward: number, act: FlowMove) {
+  Sword.spinStart[f] = Facing.yaw[f];
+  Redirecting.remove(f);
+  Gait.special.set(f, undefined);
+  Sword.aim[f] = toward;
+  Sword.spinTravel[f] = Sword.time[f] = Sword.slamImpact[f] = 0;
+  Sword.entry.at(f).copy(Runner.velocity.at(f));
+  updateAttackTiming(f);
+  Swinging.add(f);
+  if (!Gait.limited[f]) { Sword.turn.velocity.at(f).set(0, 0); Sword.turn.bodyRate[f] = 0; }
+  beginSteps(Footwork.steps, f, rigOf(f).feet, Gait.phase[f], Sword.entry.at(f).length(), Sword.side[f]);
+  Footwork.active[f] = 1;
+  Wheeling.add(f);
+  beginWheel(Wheeling, f, Facing.yaw[f], toward, Sword.side[f], true, act);
+  beginBladePass(f);
 }
 
 // ---- The gale gloves
