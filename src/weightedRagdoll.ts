@@ -41,6 +41,11 @@ export class PoseHistory {
   }
 }
 
+const motionOf=(piece:readonly Particle[])=>piece.reduce((sum,{p,previous,mass})=>sum+mass*p.distanceToSquared(previous),0);
+// What its height is worth, in the same measure.
+const heightOf=(piece:readonly Particle[])=>piece.reduce((sum,{p,mass})=>sum+mass*p.y,0)*2*15*h*h;
+const energyOf=(piece:readonly Particle[])=>motionOf(piece)+heightOf(piece);
+
 // Every connected piece gets its own kick and angular momentum. Only the
 // largest piece can resist at planted feet before its joints go limp.
 export class WeightedRagdoll {
@@ -51,6 +56,7 @@ export class WeightedRagdoll {
   private elapsed=0;
   private lastSound=-1;
   private speedY=new Float32Array();
+  private pieces:readonly (readonly Particle[])[]=[];
 
   constructor(private size:keyof typeof releaseTime, private motion?:FallMotion, private sockets?:RagdollJoints) {}
 
@@ -69,6 +75,7 @@ export class WeightedRagdoll {
   prepare(bodies:Body[],links:Link[],blow:Blow,massScale:number){
     this.supported=links.concat(this.braces.map(b=>b.link));
     this.speedY=new Float32Array(this.joints.size);
+    this.pieces=bodies.map(({points})=>points);
     const biggest=bodies.reduce((a,b)=>a.mass>b.mass?a:b);
     const total=bodies.reduce((sum,b)=>sum+b.mass,0);
     const speed=clamp(blow.speed/32,0,1.2);
@@ -128,15 +135,28 @@ export class WeightedRagdoll {
       this.speedY[i]=(previous.y-p.y)/h;
     }
     const {sockets}=this;
+    let before:number[]|undefined;
     if(sockets){
       // Once it is down, a body of flesh comes to rest. Nothing may go on
       // sliding because two joints pull against the ground.
       const calm=MathUtils.smoothstep(this.elapsed,.7,2.4)*.14;
       if(calm)for(const {p,previous} of points)previous.lerp(p,calm);
+      before=this.pieces.map(energyOf);
       sockets.slow();
       sockets.remember();
     }
     stepRagdoll(points,resisting ? this.supported : links,floor,7,undefined,sockets && (()=>sockets.solve()));
+    // Joints pass motion on and never make any. Where they can't all be met at once,
+    // they would throw the pieces about for as long as they are let. So a piece has
+    // no more motion than it had, and what it gained by falling.
+    if(before)this.pieces.forEach((piece,i)=>{
+      const motion=motionOf(piece), most=Math.max(0,before[i]-heightOf(piece));
+      if(motion<=most)return;
+      // One that lies still isn't lifted by its joints either.
+      if(!most && this.elapsed>1.5){for(const {p,previous} of piece)p.copy(previous);return;}
+      const share=Math.sqrt(most/motion);
+      for(const {p,previous} of piece)previous.lerp(p,1-share);
+    });
     this.elapsed+=h;
     // A body may land in stages. Coalesce nearby contacts and use the most
     // energetic impact, not a separate shake and sound for every joint.

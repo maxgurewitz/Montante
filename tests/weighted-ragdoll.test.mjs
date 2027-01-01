@@ -227,3 +227,36 @@ test("a part that a cut lays open is closed with flesh, and no thin slice is lef
     }finally{body.dispose();}
   }
 });
+
+test("a head that was cut comes to rest, and doesn't spin where it lies",()=>{
+  let seed=7919;
+  const rnd=()=>(seed=seed*16807%2147483647)/2147483647, within=(a,b,from,share)=>a+(b-a)*(from+share*rnd());
+  for(const form of [1,1,1,1,1,1,1,1,1,1,1,1,2,3,6,7]){
+    const rig=new Figure(true,form), scene=new Scene();
+    scene.add(rig.root);
+    rig.animate(.3,0,-1,1,0);
+    rig.root.updateMatrixWorld(true);
+    const skin=rig.bones.find(b=>b.node.name==="head").node.children[0];
+    skin.geometry.computeBoundingBox();
+    const {min,max}=skin.geometry.boundingBox;
+    const point=skin.localToWorld(new Vector3(within(min.x,max.x,.3,.4),within(min.y,max.y,.15,.7),within(min.z,max.z,.1,.8)));
+    const way=rnd()*Math.PI*2, travel=new Vector3(Math.cos(way),(rnd()-.6)*1.2,Math.sin(way)).normalize();
+    const normal=new Vector3(rnd()-.5,rnd()-.5,rnd()-.5).cross(travel).normalize(), side=normal.clone().cross(travel);
+    const at=(a,b)=>point.clone().addScaledVector(travel,a).addScaledVector(side,b);
+    const sweep=[new Triangle(at(-2,-2),at(2,-2),at(2,2)),new Triangle(at(-2,-2),at(2,2),at(-2,2))];
+    const blow={point,travel,speed:24,plane:new Plane().setFromNormalAndCoplanarPoint(normal,point),sweep};
+    const body=new DeathFX(rig,scene,blow,new Vector3(),undefined,undefined,{history:new PoseHistory(),drive:new Vector3(),away:new Vector3(0,0,-1),contact(){}});
+    try{
+      const step=()=>body.update(1/60);
+      for(let i=0;i<190;i++)step();
+      const turned=body.fragments.map(()=>0);
+      for(let i=0;i<40;i++){
+        const last=body.fragments.map(f=>f.node.quaternion.clone());
+        step();
+        body.fragments.forEach((f,j)=>{turned[j]+=last[j].angleTo(f.node.quaternion);});
+      }
+      const fastest=turned.indexOf(Math.max(...turned));
+      assert.ok(turned[fastest]<1.5,`${form} ${body.fragments[fastest].node.name} turns by ${turned[fastest].toFixed(1)} while it should lie still`);
+    }finally{body.dispose();}
+  }
+});
