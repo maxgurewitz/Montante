@@ -39,8 +39,8 @@ export class FigureShadows {
       texture.type = THREE.HalfFloatType;
       texture.format = THREE.RGFormat;
     }
-    const { shadowOrigin, shadowSlope, shadowSpan } = this.uniforms;
-    return { mask: texture, origin: shadowOrigin.value, slope: shadowSlope.value, span: shadowSpan.value };
+    const { shadowOrigin, shadowSpan } = this.uniforms;
+    return { mask: texture, origin: shadowOrigin.value, span: shadowSpan.value };
   }
   private readonly rigid = this.material();
   private readonly materials = new WeakMap<THREE.ShaderMaterial, THREE.ShaderMaterial>();

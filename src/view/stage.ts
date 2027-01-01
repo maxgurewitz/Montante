@@ -1,3 +1,5 @@
+import { treeWind } from "../crown";
+import { dramaAt, onMeadow, thunderBetween } from "../vista/drama";
 import * as T from "three";
 import { AirWake } from "../airWake";
 import { Atmosphere } from "../atmosphere";
@@ -74,6 +76,7 @@ export class Stage {
   // The far land, in the fixture that looks out over it.
   private vista?: import("../vista/vista").Vista;
   get overlooks() { return !!this.vista; }
+  get farLand() { return this.vista; }
   readonly snow: Snow;
   readonly season = new SeasonTurn();
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
@@ -273,7 +276,10 @@ export class Stage {
   async overlook({ Vista }: typeof import("../vista/vista")) {
     if (this.vista) return;
     const vista = await Vista.load(), { scene, camera } = this;
-    await this.resolve.prepare(vista.mesh, scene, camera);
+    const both = new T.Object3D();
+    both.add(vista.mesh);
+    await this.resolve.prepare(both, scene, camera);
+    await vista.ready(this.renderer, camera);
     vista.mesh.visible = false;
     this.ground.bend();
     scene.add(vista.mesh);
@@ -284,12 +290,27 @@ export class Stage {
     const { vista } = this, { brow } = dayNight.uniform.value;
     if (!vista) return;
     brow.set(at.x, at.z, on ? .02 : 0, lifted);
+    // The same storm goes over the meadow, and its gusts come here a little later.
+    treeWind.gale = on;
+    if (on) vista.follow(this.clock);
+    if (this.weather && !on !== !this.weather.guide) {
+      let told = this.clock + vista.ahead;
+      this.weather.guide = on ? sky => {
+        const now = this.clock + vista.ahead, thunder = thunderBetween(told, now);
+        told = now;
+        onMeadow(dramaAt(now - 1.6), sky);
+        return { flash: .8 * vista.drama.flash, thunder };
+      } : undefined;
+      if (!on) this.weather.clear();
+    }
     vista.mesh.visible = lifted > 0;
     this.scene.getObjectByName("Sky")!.visible = !lifted;
     this.resolve.openView = lifted;
     this.atmosphere.farthest = lifted ? 14 : 1e4;
     document.getElementById("game")!.toggleAttribute("data-outlook", lifted > .1);
-    if (lifted) vista.update(this.clock);
+    if (!lifted) { vista.rest(); return; }
+    vista.update(this.clock);
+    vista.paint(this.renderer, this.camera, lifted);
   }
   shakeBy(strength: number) { this.shake = Math.max(this.shake, strength); }
   quakeBy(strength: number) { this.quake = Math.max(this.quake, strength); }

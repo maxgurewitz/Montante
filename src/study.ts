@@ -1,3 +1,5 @@
+import { Speed } from "./speed";
+import { acts } from "./vista/drama";
 import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame } from "./frameCost";
@@ -71,6 +73,8 @@ export class StudyTools {
   private swung = false;
   private readonly vistaTime = input("vista-time");
   private readonly vistaQuiet = input("vista-quiet");
+  private readonly vistaAct = el("vista-act") as HTMLSelectElement;
+  private readonly rate = new Speed();
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -110,6 +114,12 @@ export class StudyTools {
     on(button("vista-look"), () => look(false));
     on(button("vista-waves"), () => look(true));
     this.vistaTime.oninput = () => this.applyVistaTime();
+    for (const { name, label } of acts) this.vistaAct.add(new Option(label, name));
+    this.vistaAct.onchange = () => {
+      const { farLand, clock } = this.stage, act = acts.find(({ name }) => name === this.vistaAct.value);
+      if (farLand && act) farLand.ahead = act.from + 1 - clock;
+      this.vistaAct.blur();
+    };
     this.vistaQuiet.oninput = () => { this.showVista(); this.tell(); };
     for (const slider of [this.vistaTime, this.vistaQuiet]) slider.onpointerup = () => slider.blur();
     el("vista-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
@@ -379,6 +389,18 @@ export class StudyTools {
   }
   // Whether the view may lift: whenever it is quiet, and for a while yet. It is
   // down again before anybody comes, and as soon as somebody draws the sword.
+  // Once for each picture, while the game goes on.
+  clocked(lifted: number) {
+    const { farLand } = this.stage;
+    if (!devFixtures || !farLand || !this.scene.vista) return;
+    const ms = this.rate.frame(lifted);
+    if (ms && lifted === 1) farLand.timed(ms);
+    if (!this.rate.due) return;
+    const { act, seconds } = farLand.drama;
+    if (document.activeElement !== this.vistaAct) this.vistaAct.value = act;
+    el("vista-now").textContent = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+    el("vista-speed").textContent = `${this.rate.told} · far land at ${Math.round(100 * farLand.detail)}%`;
+  }
   overlooks() {
     if (!this.scene.vista || !this.stage.overlooks) return false;
     if (!this.waves) return true;

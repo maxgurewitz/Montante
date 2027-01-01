@@ -2,7 +2,7 @@ import * as T from "three";
 import { dayNight } from "../dayNight";
 import type { Stage } from "../view/stage";
 import type { WeatherName } from "../forecast";
-import { channels, clear, flashAt, kinds, skyAt, thunderOf, type KindName } from "./course";
+import { channels, clear, flashAt, kinds, skyAt, thunderOf, type KindName, type Sky } from "./course";
 import { Dust, soilOf } from "./dust";
 import { Fall } from "./fall";
 import { FlyingLeaves } from "./leaves";
@@ -32,6 +32,9 @@ export class Weather {
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
   // How far the thunder has been told. None is lost when the clock is set right.
   private told = 0;
+  // Something else may say what the sky does: how it is now, how bright the
+  // lightning is, and which thunder is heard, by how far away it was.
+  guide?: (sky: Sky) => { flash: number; thunder: readonly number[] };
   constructor(private readonly stage: Stage) {
     const { scene, shadows, renderer, atmosphere, sound } = stage;
     this.fall = new Fall(shadows);
@@ -98,8 +101,14 @@ export class Weather {
       if (this.age >= kinds[kind].seconds) this.stop();
     }
     if (!this.kind) for (const name of channels) goal[name] = 0;
+    if (this.guide) {
+      this.sound.load();
+      const { flash: light, thunder } = this.guide(goal);
+      flash = light;
+      for (const far of thunder) this.sound.thunder(far);
+    }
     for (const name of channels) {
-      const pace = this.kind ? 5 : name === "wet" ? .11 : .8;
+      const pace = this.kind || this.guide ? 5 : name === "wet" ? .11 : .8;
       sky[name] += (goal[name] - sky[name]) * -Math.expm1(-pace * dt);
       if (!goal[name] && Math.abs(sky[name]) < .003) sky[name] = 0;
     }
