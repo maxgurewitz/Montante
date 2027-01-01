@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 
+// Leads from the page to the files of public/. See vite.config.ts.
+declare const __PUBLIC__: string;
+
 declare module "virtual:grizzly-speech" {
   export const url: string;
   export const cues: Readonly<Record<string, readonly [offset: number, duration: number]>>;

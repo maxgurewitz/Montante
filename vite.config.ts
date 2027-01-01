@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { posix, relative, resolve } from "node:path";
 import { defineConfig, normalizePath } from "vite";
 import { cyclopsScript } from "./src/cyclopsScript";
 import { armbandWords, fairyScript } from "./src/fairyScript";
@@ -31,13 +32,48 @@ const modelFile = () => {
   if (building && !existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_models.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
   return existsSync(path) ? path : undefined;
 };
+// The QA page is published in a folder of the game itself. There it takes all
+// that is large (models, music, pictures) from the game, whose build this names:
+//   SHARES_WITH=dist vite build --mode qa --base=./ --outDir dist/qa
+// A name holds a hash of what is in the file, so the same name is the same file.
+const game = process.env.SHARES_WITH && resolve(import.meta.dirname, process.env.SHARES_WITH);
+if (game && !existsSync(game + "/index.html")) throw Error("SHARES_WITH names no finished build: " + game);
+const shared = (file: string) => !!game && !/\.(js|css|html)$/.test(file) && existsSync(game + "/" + file);
+let toGame = "";
 const transport = process.env.VITE_ROOMS_TRANSPORT;
 if (transport && !["webtransport", "websocket"].includes(transport)) throw Error(`VITE_ROOMS_TRANSPORT is webtransport or websocket, not ${transport}`);
 export default defineConfig({
-  define: { __EDITION__: edition() },
+  // Where the files of public/ are, seen from the page.
+  define: { __EDITION__: edition(), __PUBLIC__: JSON.stringify(game ? "../" : "./") },
+  build: { copyPublicDir: !game },
+  experimental: game ? {
+    renderBuiltUrl(file, { type, hostType, hostId }) {
+      if (type === "public") throw Error(`${hostId} asks for ${file}, which is not shared yet.`);
+      if (!shared(file)) return { relative: true };
+      const path = posix.relative(posix.dirname(posix.join(toGame, hostId)), file);
+      return hostType === "js" ? { runtime: `new URL(${JSON.stringify(path)},import.meta.url).href` } : path;
+    },
+  } : undefined,
   esbuild: { supported },
   optimizeDeps: { esbuildOptions: { supported } },
   plugins: [{
+    name: "share-with-the-game",
+    configResolved({ root, build }) {
+      if (!game) return;
+      toGame = normalizePath(relative(game, resolve(root, build.outDir)));
+      if (!toGame || toGame.startsWith("..")) throw Error("Only a page inside the game's folder can share with it.");
+    },
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        for (const [file, part] of Object.entries(bundle)) {
+          if (part.type !== "asset" || !shared(file)) continue;
+          if (!readFileSync(game + "/" + file).equals(Buffer.from(part.source))) throw Error(`${file} is not the same as the game's.`);
+          delete bundle[file];
+        }
+      },
+    },
+  }, {
     name: "bake-models",
     configResolved({ command, mode }) { building = command === "build"; studies = !building || mode === "qa"; },
     resolveId(source) { if (source === "virtual:models") return "\0" + source; },

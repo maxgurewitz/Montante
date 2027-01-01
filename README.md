@@ -300,7 +300,7 @@ In winter, picked under **Season** or opened [directly](https://maxgurewitz.gith
 
 Run `pnpm bake:lighting` after changing the ground height generators or the geometry and spacing of either grass. It rebuilds the ground horizons and grass lighting in `src/light-bakes/`.
 
-For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
+For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there. The published QA page lies inside the game's folder and takes its models, music and pictures from there, so only the scripts exist twice. To build it like that, run `pnpm build --base=./` and then `SHARES_WITH=dist pnpm exec vite build --mode qa --base=./ --outDir dist/qa`.
 
 ### Adding to the encyclopedia
 

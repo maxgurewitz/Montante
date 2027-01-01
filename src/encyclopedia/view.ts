@@ -4,7 +4,7 @@ import { Overlay } from "./overlay";
 import type { Track } from "./track";
 
 // The recordings lie beside the page (see tools/encyclopedia/record.mjs).
-const clip = (id: string, ending: string) => new URL("encyclopedia/" + id + ending, document.baseURI).href;
+const clip = (id: string, ending: string) => new URL(__PUBLIC__ + "encyclopedia/" + id + ending, document.baseURI).href;
 const game = document.getElementById("game")!;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
