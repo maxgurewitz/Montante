@@ -295,6 +295,7 @@ export class StudyTools {
     // Nobody disturbs the music until they are asked to.
     if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.scene = fixtureOf(fixture);
+    void this.bind();
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     this.stage.weather?.clear();
     if (this.scene.weather) void this.openWeather();
@@ -312,6 +313,11 @@ export class StudyTools {
     this.sun.value = String(dayNight.hour);
     this.lookAtHorns();
     this.cameraman.range = devFixtures && this.pistol;
+  }
+  // The address can ask for the book in every other game too, as in ?look=book.
+  // Once it is open it stays, whatever is played next: its own box closes it.
+  private async bind() {
+    if (devFixtures && (this.scene.book || query.get("look") === "book")) (await import("./book/book")).wearBook();
   }
   private lookAtHorns() {
     const { horns } = this.scene;

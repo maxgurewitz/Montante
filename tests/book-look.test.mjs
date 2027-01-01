@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const folder = new URL("../src/book/", import.meta.url), css = readFileSync(new URL("book.css", folder), "utf8").replace(/\/\*[^]*?\*\//g, "");
+
+// The selectors that stand outside every other rule.
+function outermost(text) {
+  const found = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "{" && depth++ === 0) found.push(text.slice(start, i).trim());
+    if (text[i] === "}" && --depth === 0) start = i + 1;
+  }
+  assert.equal(depth, 0, "every brace is closed");
+  return found;
+}
+
+test("without the book, nothing of it is left on the page", () => {
+  for (const rule of outermost(css)) if (!rule.startsWith("@font-face"))
+    assert.match(rule, /^#game\[data-book\]|#book-tools|:not\(\[data-book\]\)/, rule);
+});
+
+test("everything the book is drawn with is there", () => {
+  const files = [...css.matchAll(/url\("(\.\/[^"]+)"\)/g)].map(([, file]) => file);
+  assert.ok(files.length > 10);
+  for (const file of files) assert.ok(existsSync(new URL(file, folder)), file);
+});
