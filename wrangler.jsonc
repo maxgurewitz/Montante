@@ -1,0 +1,14 @@
+// Where the game is published: as plain files on Cloudflare's free plan, with
+// no code of ours running there. .github/workflows/pages.yml does it after
+// every push to main. By hand, after both builds:
+//   npx wrangler deploy
+{
+  "name": "montante",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "dist" },
+  // Cloudflare makes the DNS record and the certificate by itself.
+  "routes": [{ "pattern": "montante.maxgurewitz.com", "custom_domain": true }],
+  // Saved runs belong to one address, so there is no second one.
+  "workers_dev": false,
+  "preview_urls": false
+}

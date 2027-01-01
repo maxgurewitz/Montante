@@ -40,6 +40,8 @@ export class Encyclopedia {
   private scheme: Scheme = "desktop";
   private entry: Entry = shown[0];
   private track?: Track;
+  private film = "";
+  private wait?: AbortController;
   private frame = 0;
 
   constructor(private readonly turn: (entry: string) => void) {
@@ -84,7 +86,8 @@ export class Encyclopedia {
     actions.append(press("Done", () => dialog.close()));
     dialog.append(title, pages, actions);
     dialog.onkeydown = e => e.stopPropagation();
-    dialog.addEventListener("close", () => this.stop());
+    // This comes a little late, and the book may be open again by then.
+    dialog.addEventListener("close", () => { if (!dialog.open) this.stop(); });
     game.append(dialog);
   }
 
@@ -123,20 +126,28 @@ export class Encyclopedia {
   private async load(entry: Entry) {
     const { video, overlay, screen } = this;
     screen.removeAttribute("data-missing");
-    this.track = undefined;
+    this.putAway();
     overlay.clear();
     video.poster = clip(entry.id, ".jpg");
-    try {
-      const reply = await fetch(clip(entry.id, ".json"));
+    // Whoever turns the page or closes the book has no more use for it.
+    const { signal } = this.wait = new AbortController();
+    const get = async (ending: string) => {
+      const reply = await fetch(clip(entry.id, ending), { signal });
       if (!reply.ok) throw Error(String(reply.status));
-      const track = await reply.json() as Track;
-      // Somebody may have turned the page meanwhile.
-      if (this.entry !== entry || !this.dialog.open) return;
+      return reply;
+    };
+    try {
+      const track = await (await get(".json")).json() as Track;
+      // A new address each time the recording changes. It comes whole, as
+      // Safari asks for a film in pieces, shows nothing if it gets more than
+      // that, and not every host cuts files up.
+      const film = await (await get(".mp4?" + track.source)).blob();
+      if (signal.aborted) return;
       this.track = track;
-      // A new address each time the recording changes.
-      video.src = clip(entry.id, ".mp4") + "?" + track.source;
+      video.src = this.film = URL.createObjectURL(film);
       if (!calm.matches) await video.play().catch(() => {});
-    } catch { if (this.entry === entry) this.fail(); }
+    } catch { if (!signal.aborted) this.fail(); }
+    if (signal.aborted) return;
     cancelAnimationFrame(this.frame);
     if (this.dialog.open) this.draw();
   }
@@ -152,9 +163,14 @@ export class Encyclopedia {
   };
   private stop() {
     cancelAnimationFrame(this.frame);
+    this.putAway();
+  }
+  private putAway() {
+    this.wait?.abort();
     this.track = undefined;
     this.video.pause();
     this.video.removeAttribute("src");
     this.video.load();
+    URL.revokeObjectURL(this.film);
   }
 }

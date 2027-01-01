@@ -1,4 +1,7 @@
-name: Publish game to GitHub Pages
+name: Publish the game
+
+# The game goes to Cloudflare, at montante.maxgurewitz.com. Its old address at
+# GitHub Pages sends everybody on to there, with their saved runs.
 
 on:
   push:
@@ -15,6 +18,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Two secrets under Settings, Secrets and variables, Actions. Without them
+      # the game itself goes to GitHub Pages.
+      MOVED: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -53,9 +60,30 @@ jobs:
           VITE_ROOMS_TRANSPORT: ${{ vars.ROOMS_TRANSPORT }}
       - name: Check that no file is too big to host
         run: node tools/file_sizes.mjs dist
+      - name: Publish to Cloudflare
+        if: env.MOVED == 'true'
+        run: pnpm exec wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # The very first time, the address needs a few minutes for its certificate.
+      # Nobody is sent there before it shows this build.
+      - name: Wait for the new address
+        if: env.MOVED == 'true'
+        run: |
+          script=$(grep -o 'assets/index-[^"]*\.js' dist/index.html | head -1)
+          test -n "$script"
+          for try in {1..60}; do
+            sleep 10
+            if curl -fsS https://montante.maxgurewitz.com/ | grep -qF "$script"; then exit 0; fi
+          done
+          exit 1
+      - name: Make the pages that send people on
+        if: env.MOVED == 'true'
+        run: node tools/build_forward.mjs old-address
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: dist
+          path: ${{ env.MOVED == 'true' && 'old-address' || 'dist' }}
 
   deploy:
     needs: build
