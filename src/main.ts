@@ -42,7 +42,7 @@ import { Guide } from "./view/guide";
 import { Hud } from "./view/hud";
 import { Show } from "./view/show";
 import { Stage, type Country } from "./view/stage";
-import { openPack } from "./baked";
+import { openPacks } from "./baked";
 import { fetchModels } from "./modelPack";
 import { BodyShades } from "./view/bodyShades";
 import { prepareShaders, uploadLate } from "./view/warmup";
@@ -52,7 +52,7 @@ import { isBossWave } from "./waves";
 import { type Landing, nextWorldSeed, returnSite } from "./worldSeed";
 
 const models = await fetchModels();
-if (models) await openPack(models);
+if (models) await openPacks(models);
 await paintLoadingProgress(50);
 const el = (id: string) => document.getElementById(id)!;
 const page = el("game"), canvas = el("field") as HTMLCanvasElement;
