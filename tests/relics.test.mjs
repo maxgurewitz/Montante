@@ -145,6 +145,22 @@ test("he goes by on his hip, cuts once, and comes up facing them from behind", (
   }
 });
 
+test("the slide is the same with the long blade of the grafted point", () => {
+  const moccasins = "feathered-moccasins";
+  for (const side of [1, -1]) for (const [foes, speed] of [[[["bull", 4.6]], 9], [[["wolf", 4.6]], 9], [[["bull", 6]], 13], [[["goat", 4.6], ["goat", 6.2]], 9]]) {
+    const [plain, long] = [[moccasins], [moccasins, "grafted-point"]].map(gifts => play(foes, { gifts, side, speed })), what = `${foes.join(" ")} from ${side}`;
+    for (const { move, count, seen } of [plain, long]) {
+      assert.equal(move, "slide", what);
+      assert.equal(count("enemyHit"), foes.length, what);
+      assert.ok(Math.min(...seen.map(({ low }) => low)) > .15, what);
+      assert.ok(Math.max(...seen.flatMap(({ off }) => off)) < .03, what);
+    }
+    const reach = ({ seen }) => seen[0].tip.distanceTo(seen[0].end), end = ({ seen }) => seen.at(-1);
+    assert.ok(reach(long) > reach(plain) + .9, what);
+    assert.ok(end(long).at.distanceTo(end(plain).at) < .3 && Math.abs(turned(end(long).yaw, end(plain).yaw)) < .15, what);
+  }
+});
+
 test("his hands stay on the hilt and the blade out of the ground", () => {
   for (const side of [1, -1]) for (const [foes, how] of [[[["hyena", 1.45]], hurt], [[["goat", 3.5], ["goat", 5.1]], {}], [[["bull", 4.6]], { speed: 9 }]]) {
     const { seen, move } = play(foes, { ...how, side });
