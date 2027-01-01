@@ -34,13 +34,13 @@ export class Clash {
             heat=max(0.,1.-age/.17);
             gl_Position=projectionMatrix*p;return;
           }
-          vec3 v=vec3(cos(position.x)*.75+way.x*1.1,.15+1.1*position.y,sin(position.x)*.75+way.y*1.1)*13.*position.z;
+          vec3 v=vec3(cos(position.x)*.85+way.x*.7,.15+1.1*position.y,sin(position.x)*.85+way.y*.7)*10.*position.z;
           float lasts=.26+.42*fract(position.x*3.7);
           heat=clamp(1.-age/lasts,0.,1.);
-          vec4 a=viewMatrix*vec4(fly(v,age),1.),b=viewMatrix*vec4(fly(v,max(0.,age-.045)),1.);
+          vec4 a=viewMatrix*vec4(fly(v,age),1.),b=viewMatrix*vec4(fly(v,max(0.,age-.030)),1.);
           vec2 d=a.xy-b.xy;d=length(d)>1e-4?normalize(d):vec2(0.,1.);
           vec4 p=mix(b,a,corner.y);
-          p.xy+=vec2(-d.y,d.x)*corner.x*.042*step(.001,heat);
+          p.xy+=vec2(-d.y,d.x)*corner.x*.017*step(.001,heat);
           p.z+=.15;
           gl_Position=projectionMatrix*p;
         }`,
@@ -52,7 +52,7 @@ export class Clash {
             float star=exp(-22.*min(abs(q.x),abs(q.y)))*(1.-smoothstep(.05,.7,r));
             a=(exp(-9.*r*r)+.8*star)*heat;
           }else a=(1.-abs(place.x))*(.25+.75*place.y)*min(1.,2.*heat);
-          gl_FragColor=vec4(mix(vec3(1.,.36,.07),vec3(1.,.93,.74),heat*heat)*2.6*a,a);
+          gl_FragColor=vec4(mix(vec3(1.,.30,.04),vec3(1.,.88,.58),flare>.5?heat*heat:.55*heat*heat)*(flare>.5?2.2:2.)*a,a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
