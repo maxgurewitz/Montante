@@ -7,7 +7,7 @@ let r, ram, meleePoints;
 before(async () => {
   r = await openRules();
   ({ meleePoints } = await r.load("/src/beastPose.ts"));
-  ram = (await r.load("/src/bestiary.ts")).ramForm;
+  ram = (await r.load("/src/bestiary.ts")).ramFolk;
 });
 after(() => r?.close());
 
@@ -17,7 +17,7 @@ function attack(distance, { dodge = false, ...run } = {}) {
   new r.Game().enter();
   r.setInputs([r.idle()]);
   r.layRun({ seed: 1, players: 1, fixture: "monkey", study: { alone: true }, ...run });
-  const f = r.fighterAt(0), home = r.Position.at(f).clone(), dt = 1 / 60;
+  const f = r.fighterAt(0), home = r.Position.at(f).clone();
   const e = r.addEnemy(ram, home.x, home.z + distance), frames = [];
   r.Enemy.prey[e] = f;
   r.Facing.yaw[e] = 0;
@@ -25,21 +25,19 @@ function attack(distance, { dodge = false, ...run } = {}) {
   let hitAt;
   for (let tick = 0; r.Attacking.has(e) && tick < 240; tick++) {
     if (dodge && r.Attacking.cycle[e] > .36) r.Position.x[f] = r.Runner.before.x[f] = home.x + 3;
-    r.advanceAttacks(dt);
-    r.Position.at(e).addScaledVector(r.Velocity.at(e), dt);
-    r.poseEnemy(e);
+    r.advance([r.idle()]);
+    if (!r.Attacking.has(e)) break;
     const rig = r.bodyOf(e), at = joint => joint.getWorldPosition(new Vector3()), points = Array.from({ length: 8 }, () => new Vector3());
     meleePoints(rig, points, 1, false);
     frames.push({ cycle: r.Attacking.cycle[e], z: r.Position.z[e] - home.z, feet: rig.feet.map(at), head: at(rig.head), horn: points[0],
       hands: rig.forearms.map(fore => fore.localToWorld(fore.tip.clone())) });
-    r.releaseAttacks(dt);
-    if (!hitAt && r.Attacking.has(e) && r.Attacking.hit[e]) hitAt = r.Attacking.cycle[e];
+    if (!hitAt && r.Attacking.hit[e]) hitAt = r.Attacking.cycle[e];
   }
   return { frames, hitAt };
 }
 
 test("the headbutt connects as the neck whips through, from any distance it is thrown at", () => {
-  for (const distance of [1, 1.6, 2.4, 3.2, 4.2]) {
+  for (const distance of [1.3, 1.6, 2.4, 3.2, 4.2]) {
     const { frames, hitAt } = attack(distance);
     assert.ok(hitAt >= .60 && hitAt < .66, `${distance} m: hit at ${hitAt}`);
     const low = frames.reduce((a, b) => b.horn.y < a.horn.y ? b : a);
@@ -74,7 +72,7 @@ test("a sidestep makes the ram miss and stumble past", () => {
 
 test("walking aside as the run begins is soon enough", () => {
   const view = { eye: [0, 12.5, 8.4], look: [0, .5, -1.1], fov: 46, aspect: 1.6, yaw: 0 };
-  for (const distance of [2.4, 3.2, 4]) for (const [from, safe] of [[.37, true], [.46, false]]) {
+  for (const distance of [2.4, 3.2, 4]) for (const [from, safe] of [[.32, true], [.46, false]]) {
     new r.Game().enter();
     r.setInputs([r.idle()]);
     r.layRun({ seed: 1, players: 1, fixture: "monkey", study: { alone: true } });

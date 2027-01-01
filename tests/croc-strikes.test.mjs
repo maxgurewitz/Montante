@@ -3,13 +3,13 @@ import { after, before, mock, test } from "node:test";
 import { Quaternion, Texture, TextureLoader, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, Figure, crocForm, advanceMelee, timingOf, heavyAttacks;
+let r, Figure, bestiary, crocForm, advanceMelee, meleeTiming, heavyAttacks;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
   ({ Figure } = await r.load("/src/figures.ts"));
   ({ heavyAttacks } = await r.load("/src/heavyAttack.ts"));
-  ({ crocForm, advanceMelee, timingOf } = await r.load("/src/bestiary.ts"));
+  ({ bestiary, crocForm, advanceMelee, meleeTiming } = await r.load("/src/bestiary.ts"));
 });
 after(async () => { mock.restoreAll(); await r?.close?.(); });
 
@@ -54,7 +54,7 @@ for (const kind of ["bite", "slam", "coil"]) test(`the crocodile never holds sti
   Object.assign(figure.act, { heavy: kind !== "bite", coils: kind === "coil" });
   let time = 0, cycle = 0;
   for (let i = 0; i < 60; i++) figure.animate(time += step, 0, -1, 1, step);
-  while (cycle < timingOf(crocForm).push) {
+  while (cycle < meleeTiming[crocForm].push) {
     figure.animate(time += step, 0, cycle = advanceMelee(crocForm, cycle, step, heavyAttacks[kind]?.windupExtra ?? 0), 1, step);
     figure.root.updateMatrixWorld(true);
     speeds.push(parts.reduce((sum, part, i) => { part.getWorldQuaternion(turn); const angle = turn.angleTo(last[i]); last[i].copy(turn); return sum + angle / step; }, 0) / parts.length);
@@ -76,26 +76,32 @@ for (const side of [-1, 1]) test(`the crocodile whips its head and its tail roun
   for (const foot of [0, 1]) assert.ok(closed.feet[foot].distanceTo(held[0].feet[foot]) < .06, "over feet that stay where they are");
 });
 test("the crocodile turns head first, and its tail comes round last, link by link", () => {
-  const figure = new Figure(true, crocForm), rig = figure.animal, step = 1 / 60, turn = new Quaternion(), rate = 1.8, seen = [];
+  const step = 1 / 60, turn = new Quaternion(), rate = 1.8, several = 8;
   const way = (joint, ahead) => { const d = ahead.clone().applyQuaternion(joint.getWorldQuaternion(turn)); return Math.atan2(-d.x, -d.z); };
-  let time = 0, yaw = 0;
-  for (let i = 0; i < 60; i++) figure.animate(time += step, 0, -1, 1, step);
-  for (let i = 0; i < 210; i++) {
-    if (i < 90) figure.root.rotation.y = yaw += rate * step;
-    figure.root.updateMatrixWorld();
-    figure.advanceFeet(0, step);
-    figure.animate(time += step, 0, -1, 1, step);
-    figure.root.updateMatrixWorld(true);
-    seen.push([way(rig.head, new Vector3(0, 0, -1)), way(rig.hip, new Vector3(0, 1, 0)), ...[1, 4, 7].map(i => way(rig.tail[i], rig.tail[i].tip.clone().negate()))]);
+  // Each has a rhythm of its own, in which its tail also swings as it stands.
+  // That hides the order of two neighbouring links, until several are put together.
+  const halfway = [0, 0, 0, 0, 0];
+  for (let k = 0; k < several; k++) {
+    const figure = new Figure(true, crocForm + k * bestiary.length), rig = figure.animal, seen = [];
+    let time = 0, yaw = 0;
+    for (let i = 0; i < 60; i++) figure.animate(time += step, 0, -1, 1, step);
+    for (let i = 0; i < 210; i++) {
+      if (i < 90) figure.root.rotation.y = yaw += rate * step;
+      figure.root.updateMatrixWorld();
+      figure.advanceFeet(0, step);
+      figure.animate(time += step, 0, -1, 1, step);
+      figure.root.updateMatrixWorld(true);
+      seen.push([way(rig.head, new Vector3(0, 0, -1)), way(rig.hip, new Vector3(0, 1, 0)), ...[1, 4, 7].map(i => way(rig.tail[i], rig.tail[i].tip.clone().negate()))]);
+    }
+    // When each part has come halfway.
+    for (const part of halfway.keys()) halfway[part] += seen.findIndex(at => Math.atan2(Math.sin(at[part]), Math.cos(at[part])) > .5 * yaw) * step / several;
+    for (const at of seen.at(-1).slice(0, 2)) assert.ok(Math.abs(at - yaw) < .35, `and all of it arrives: ${seen.at(-1)}`);
   }
-  // When each part has come halfway.
-  const halfway = [0, 1, 2, 3, 4].map(part => seen.findIndex(at => Math.atan2(Math.sin(at[part]), Math.cos(at[part])) > .5 * yaw) * step);
   for (let i = 1; i < 5; i++) assert.ok(halfway[i] > halfway[i - 1] + .04, `each part follows the one before it: ${halfway.map(at => at.toFixed(2))}`);
   assert.ok(halfway[4] - halfway[0] > .7, `it is a long way from the snout to the tip of the tail: ${halfway}`);
-  for (const at of seen.at(-1).slice(0, 2)) assert.ok(Math.abs(at - yaw) < .35, `and all of it arrives: ${seen.at(-1)}`);
 });
 for (const kind of ["slam", "coil"]) test(`the crocodile roars before its ${kind}, and the air shakes at its mouth`, async () => {
-  const { heavyHeat } = await r.load("/src/heavyAttack.ts"), { bestiary } = await r.load("/src/bestiary.ts");
+  const { heavyHeat } = await r.load("/src/heavyAttack.ts");
   const figure = new Figure(true, crocForm), { releaseAt, contactAt } = bestiary[crocForm], step = 1 / 60, snout = new Vector3(), mouth = new Vector3();
   Object.assign(figure.act, { heavy: true, coils: kind === "coil" });
   let time = 0, cycle = 0, strongest = 0;

@@ -59,7 +59,7 @@ for (const species of ["crocodile", "goat", "wolf", "hyena", "monkey"]) test(`th
   assert.ok(seen.ticks > 300 && seen.attacks > 60, `${species} hardly moved: ${JSON.stringify(seen)}`);
   if (species === "crocodile") {
     assert.deepEqual([...seen.blows].sort(), ["coil", "ordinary", "slam"], "it has a large animal's attacks");
-    const { size, sizeClass, damage } = bestiary.find(kind => kind.species === "folk-crocodile"), bull = bestiary[0];
+    const { size, sizeClass, damage } = bestiary.find(kind => kind.species === "crocodile"), bull = bestiary[0];
     assert.ok(size >= bull.size && sizeClass === "large" && damage >= bull.damage);
   }
   if (species === "wolf") {

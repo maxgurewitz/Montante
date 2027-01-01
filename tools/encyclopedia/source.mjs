@@ -11,6 +11,13 @@ export const clipFolder = resolve(root, "public/encyclopedia");
 // Each scene begins with its name, two spaces in.
 export const sceneIds = () => [...readFileSync(resolve(root, "tools/encyclopedia/scenes.ts"), "utf8").matchAll(/^  "?([a-z-]+)"?: \{$/gm)].map(([, id]) => id);
 
+// Nobody can read about these (see src/armbands.ts), so they aren't filmed
+// unless someone asks for them by name, and a build leaves an old take behind.
+const putAside = ["berserker-armbands"];
+export const filmedIds = () => sceneIds().filter(id => !putAside.includes(id));
+export const clipFiles = id => [".mp4", ".jpg", ".json"].map(ending => id + ending);
+export const strayClips = putAside.flatMap(clipFiles);
+
 // Everything that a recording could show. The page around it, the words and the
 // music can change without a new take.
 const unseen = /^src\/(.*\.(css|mp3|txt)$|encyclopedia\/(view|overlay|entries)\.ts$)/;
@@ -27,8 +34,8 @@ export function sourceStamp() {
 // The entries whose recording is missing from this folder or shows another game.
 export function staleIds(folder = clipFolder) {
   const stamp = sourceStamp();
-  return sceneIds().filter(id => {
-    const files = [".mp4", ".jpg", ".json"].map(ending => resolve(folder, id + ending));
+  return filmedIds().filter(id => {
+    const files = clipFiles(id).map(file => resolve(folder, file));
     return !files.every(existsSync) || JSON.parse(readFileSync(files[2], "utf8")).source !== stamp;
   });
 }

@@ -5,7 +5,7 @@ import { boneOf, bonesOf, columnsOf, openColumns } from "./columns.support.mjs";
 import { openRules } from "./rules.support.mjs";
 
 let r, server, LeapArc, PlayerKnockdown, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
-let jackalForm, waveSpawnBag, jackalAttack, jackalMelee, greatbow, bestiary, cast;
+let jackalForm, waveSpawnBag, jackalAttack, jackalMelee, greatbow, bestiary;
 let throwRock, shootArrow, stepShots, shotViews, openStream, emitDrop, stepAcid, acidViews, incomingDamageScale;
 before(async () => {
   r=await openRules();
@@ -15,7 +15,7 @@ before(async () => {
   ({openStream,emitDrop,stepAcid,acidViews}=await r.load("/src/rules/acid.ts"));
   ({incomingDamageScale}=await r.load("/src/rules/fighter.ts"));
   ({EnemyProjectiles,fighterContact}=await server.ssrLoadModule("/src/enemyProjectiles.ts"));
-  ({monkeyAttack,jackalForm,waveSpawnBag,jackalAttack,jackalMelee,greatbow,bestiary,cast}=await server.ssrLoadModule("/src/bestiary.ts"));
+  ({monkeyAttack,jackalForm,waveSpawnBag,jackalAttack,jackalMelee,greatbow,bestiary}=await server.ssrLoadModule("/src/bestiary.ts"));
   ({steer,sprintSpeed}=await server.ssrLoadModule("/src/motion.ts"));
 });
 after(()=>r?.close());
@@ -117,25 +117,23 @@ test("swept collisions respect jump height and an intervening trunk",()=>{
 test("the first Chimera unlocks large enemies and the Centipede unlocks vultures at their normal frequency",()=>{
   const before=waveSpawnBag(new Set()), afterChimera=waveSpawnBag(new Set(["chimera"]));
   const afterCentipede=waveSpawnBag(new Set(["chimera","centipede"]));
-  const locked = new Set(["bull","jackal","turkey-vulture","folk-crocodile"]);
+  const locked = new Set(["bull","jackal","turkey-vulture","crocodile"]);
   for (const [form,{species,frequency}] of bestiary.entries()) {
     assert.equal(before.filter(id=>id===form).length,locked.has(species) ? 0 : frequency,species);
     assert.equal(afterChimera.filter(id=>id===form).length,species==="turkey-vulture" ? 0 : frequency,species);
     assert.equal(afterCentipede.filter(id=>id===form).length,frequency,species);
   }
-  // The plain animals are only what the others take after.
-  assert.deepEqual([...new Set(afterCentipede)],[...cast]);
 });
 
-test("whoever takes after the hyena strikes three times, whichever number is asked",async()=>{
-  const {kin,strikeBeat}=await server.ssrLoadModule("/src/bestiary.ts");
-  for (const [form,{species}] of bestiary.entries()) assert.equal(strikeBeat(form,.5).count,kin[form]===4 ? 3 : 1,species);
+test("only the hyena strikes three times, whichever number is asked",async()=>{
+  const {hyenaFolk,strikeBeat}=await server.ssrLoadModule("/src/bestiary.ts");
+  for (const [form,{species}] of bestiary.entries()) assert.equal(strikeBeat(form,.5).count,form===hyenaFolk ? 3 : 1,species);
 });
 
 test("one vulture, one jackal and three monkeys can coexist and each frees its own slot",async()=>{
-  const {waveSpawnSlot,monkeyForm,vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {waveSpawnSlot,apeFolk,vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
   const defeated=new Set(["chimera","centipede"]);
-  const full=[vultureForm,jackalForm,monkeyForm,monkeyForm,monkeyForm];
+  const full=[vultureForm,jackalForm,apeFolk,apeFolk,apeFolk];
   const bag=[...full], live=[];
   while(live.length<5) {
     const slot=waveSpawnSlot(bag,defeated,live,Math.random);
@@ -145,15 +143,15 @@ test("one vulture, one jackal and three monkeys can coexist and each frees its o
   for(const form of new Set(full)) {
     const remaining=[...full];
     remaining.splice(remaining.indexOf(form),1);
-    const choices=[vultureForm,jackalForm,monkeyForm];
+    const choices=[vultureForm,jackalForm,apeFolk];
     assert.equal(choices[waveSpawnSlot(choices,defeated,remaining,Math.random)],form);
   }
 });
 
 test("capped ranged enemies cannot stall a wave or bypass either boss unlock",async()=>{
-  const {waveSpawnSlot,monkeyForm,vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {waveSpawnSlot,apeFolk,vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
   for(const defeated of [new Set(),new Set(["chimera"]),new Set(["chimera","centipede"])]) {
-    const live=[monkeyForm,monkeyForm,monkeyForm];
+    const live=[apeFolk,apeFolk,apeFolk];
     if(defeated.has("chimera"))live.push(jackalForm);
     if(defeated.has("centipede"))live.push(vultureForm);
     const bag=[...live];

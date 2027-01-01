@@ -1,9 +1,8 @@
 import { MathUtils, Vector2, Vector3 } from "three";
-import { attackOf, bestiary, wolfClawsFrom, crocBitesFrom, crocForm, timingOf, greatbow, jackalAttack, jackalForm, monkeyAttack, monkeyForm, monkeyThrow, vultureForm,
-  turnRate, vultureSpit } from "../bestiary";
+import { apeFolk, bestiary, bullForm, crocBitesFrom, crocForm, greatbow, hyenaFolk, jackalAttack, jackalForm, meleeAttacks, meleeTiming, monkeyAttack, monkeyThrow, turnRate, vultureForm, vultureSpit, wolfClawsFrom, wolfFolk } from "../bestiary";
 import { advanceBeastFeet, stepCount } from "../beastPose";
 import { cutEnd, rhythmOf } from "../motion";
-import { bodyOf, fighterOf, kindOf, moveOf } from "./bodies";
+import { bodyOf, moveOf } from "./bodies";
 import { beginAttack } from "./attacks";
 import { entity, flag, group, maybeName, num, table, vec2 } from "./columns";
 import { destroy, Selection, without, type Entity } from "./ecs";
@@ -96,18 +95,18 @@ export function inView(seat: number, at: Vector3, height: number) {
 export function sizeUp(dt: number) {
   const wits = hasWits();
   for (const e of hunting) {
-    const prey = Hunt.prey[e], form = kindOf(e), distance = Hunt.distance[e];
+    const prey = Hunt.prey[e], form = Enemy.form[e], distance = Hunt.distance[e];
     if (!isStanding(prey)) continue;
-    const bird = form === vultureForm, jackal = form === jackalForm, monkey = form === monkeyForm;
+    const bird = form === vultureForm, jackal = form === jackalForm, monkey = form === apeFolk;
     const choice = bird ? "spit" : jackal ? jackalAttack(distance, Enemy.lastMove.of(e)) : monkey ? raves(e) ? "melee" : monkeyAttack(distance) : undefined;
     const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? raves(e) ? monkeyThrow.meleeRange : monkeyThrow.throwRange : wits && isRam(e) ? chargesFrom : Enemy.closes[e] ? wolfClawsFrom
-      : Enemy.form[e] === crocForm && Enemy.ordinaryBeforeHeavy[e] > 0 && !Temper.springs[e] ? crocBitesFrom : attackOf(fighterOf(e)).range;
+      : Enemy.form[e] === crocForm && Enemy.ordinaryBeforeHeavy[e] > 0 && !Temper.springs[e] ? crocBitesFrom : meleeAttacks[Enemy.form[e]].range;
     // Approach from off screen before throwing, especially on narrow phone
     // displays. The camera only matters once the fighter is near enough.
     const held = wits ? yawFor(e) : undefined, close = held !== undefined || !facesAway(e) && distance < (wits && hasTemper(e) ? 6.4 : range + 1.4) &&
       (!(bird || jackal || monkey) || inView(seatOf(prey), Position.at(e), jackal ? 2.7 : bird ? 1.8 : .9));
     // The smaller hunters give an active sword cut room, then punish its recovery.
-    const swing = swingOf(prey), evading = (form === 3 || form === 4) && distance < 3.15 &&
+    const swing = swingOf(prey), evading = (form === wolfFolk || form === hyenaFolk) && distance < 3.15 &&
       (Whirling.has(prey) || (swing >= 0 && swing < cutEnd));
     const toward = heading(Hunt.dx[e], Hunt.dz[e]), byHand = choice === "melee" || choice === "backhand" || choice === "stomp";
     // The Minotaur is in no hurry to turn round, either.
@@ -160,16 +159,16 @@ export function steer(dt: number) {
       velocity.set(0, 0, 0);
       continue;
     }
-    const at = Position.at(e), form = kindOf(e), dx = Hunt.dx[e], dz = Hunt.dz[e], d = Hunt.distance[e], range = Hunt.range[e];
+    const at = Position.at(e), form = Enemy.form[e], dx = Hunt.dx[e], dz = Hunt.dz[e], d = Hunt.distance[e], range = Hunt.range[e];
     const side = Enemy.attackSide[e], close = Hunt.close[e] === 1, evading = Hunt.evading[e] === 1, jackal = form === jackalForm;
     let vx = dx / d, vz = dz / d;
     if (close) {
       // Work around the player while a packmate has the opening. After
       // striking, back out far enough to make another running approach.
       const preferred = form === vultureForm ? vultureSpit.preferredRange : jackal ? greatbow.preferredRange
-        : form === monkeyForm ? monkeyThrow.preferredRange : range * .78;
+        : form === apeFolk ? monkeyThrow.preferredRange : range * .78;
       const radial = evading ? -1 : clamp((d - preferred) * .95, -1, 1);
-      const flank = side * (jackal ? .32 : form === 0 ? .3 : form === 4 ? 1 : .72);
+      const flank = side * (jackal ? .32 : form === bullForm ? .3 : form === hyenaFolk ? 1 : .72);
       vx = (dx * radial - dz * flank) / d;
       vz = (dz * radial + dx * flank) / d;
     }
@@ -184,7 +183,7 @@ export function steer(dt: number) {
       const lane = archerLane(prey, -dx, -dz, d, side);
       vx = lane.x; vz = lane.y;
     }
-    if (!evading && (form === 3 || (form === 4 && side > 0))) {
+    if (!evading && (form === wolfFolk || (form === hyenaFolk && side > 0))) {
       const observed = Runner.observed.at(prey), speed = observed.length(), ahead = Math.min(.72, 4 / Math.max(1, speed));
       const x = dx + observed.x * ahead, z = dz + observed.y * ahead, length = Math.max(.1, Math.hypot(x, z));
       const blend = smoothstep(d, range * .65, range + 2) * smoothstep(speed, .5, 3);
@@ -262,9 +261,9 @@ export function moveEnemies(dt: number) {
 }
 // Paws follow the ground that really passed under them.
 export function stepFeet(e: Entity, mx: number, mz: number, distance: number, dt: number) {
-  const form = kindOf(e), yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
+  const form = Enemy.form[e], yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
   // The leapers have all four feet off the ground. The crocodile bites from where it stands.
-  const airborne = Melee.has(e) && (form === 3 || form === monkeyForm || (Enemy.form[e] === crocForm && Melee.heavy.of(e) && Attacking.cycle[e] >= timingOf(crocForm).push));
+  const airborne = Melee.has(e) && (form === wolfFolk || form === apeFolk || (form === crocForm && Melee.heavy.of(e) && Attacking.cycle[e] >= meleeTiming[crocForm].push));
   const memory = { stride: Beast, archer: Archer, e, move: moveOf(e), runs: !Attacking.has(e) && !Reeling.has(e) && hasWits() }, before = stepCount(memory, rhythm);
   const rig = bodyOf(e);
   // An animal of another size may have worn these joints last, in another game.

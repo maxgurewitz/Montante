@@ -257,7 +257,7 @@ export const jawHinge = v(0, -1.13 * .16, -1.12 * .04);
 export const headLayout = (): SculptLayout => {
   const local = new Matrix4().makeScale(-study.size[0], -study.size[1], study.size[2]);
   local.setPosition(study.size[0] / 2, study.size[1] / 2, -study.size[2] / 2);
-  return { study, row: 0, local, boss: true, form: 5, part: "head", start: 0, end: 1 } as SculptLayout;
+  return { study, row: 0, local, boss: true, form: -1, part: "head", start: 0, end: 1 } as SculptLayout;
 };
 // A nose halfway to a person's: a bridge that starts between the eyes, a broad
 // tip as dark as the leather it was, two wings and the nostrils beneath them.

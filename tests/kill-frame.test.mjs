@@ -6,6 +6,7 @@ import { createServer } from "vite";
 const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom", optimizeDeps: { noDiscovery: true } });
 const { nearPatch, section, capCorners } = await server.ssrLoadModule("/src/sever.ts");
 const { skinCells } = await server.ssrLoadModule("/src/skinCells.ts");
+const { bestiary } = await server.ssrLoadModule("/src/bestiary.ts");
 const { Figure } = await server.ssrLoadModule("/src/figures.ts");
 const { FighterBlood } = await server.ssrLoadModule("/src/spatter.ts");
 const { BufferAttribute } = await server.ssrLoadModule("three");
@@ -41,7 +42,7 @@ test("a cut from a few samples is the cut that all of them would give", () => {
     for (let i = 1; i < at.count; i += 3) sum += p.fromBufferAttribute(at, i).distanceTo(center);
     return { center, size: sum / (at.count / 3) };
   };
-  for (const form of [0, 1, 2, 3, 4]) {
+  for (const form of bestiary.keys()) {
     const fig = new Figure(true, form);
     new Scene().add(fig.root);
     fig.root.updateMatrixWorld(true);
@@ -50,9 +51,9 @@ test("a cut from a few samples is the cut that all of them would give", () => {
       if (!cells) continue;
       // Without its cells, every sample of a part is looked at.
       const bare = new BufferGeometry();
-      bare.setAttribute("center", mesh.geometry.getAttribute("center"));
+      for (const name of ["center", "parentBind"]) if (mesh.geometry.hasAttribute(name)) bare.setAttribute(name, mesh.geometry.getAttribute(name));
       bare.boundingBox = mesh.geometry.boundingBox;
-      const whole = new Mesh(bare);
+      const whole = new Mesh(bare, mesh.material);
       whole.matrixWorld.copy(mesh.matrixWorld);
       const box = bare.boundingBox, size = box.getSize(new Vector3());
       for (let i = 0; i < 12; i++) {

@@ -37,7 +37,7 @@ function make({ kind, side, index, form, key }: PartShape) {
     : kind === "cape" ? featherCloak(false)
     : face ? bakedPair(name, heroFace, () => heroFace(5))!
     : bakedCloud(name, () => beast ? buildEnemyPart(kind as EnemyPart, form, index, side, layoutOf({ kind, side, form }))
-      : buildHeroPart(kind as HeroPart, side), kind !== "weapon" && !detailedFace, beast);
+      : buildHeroPart(kind as "hair" | "weapon"), kind !== "weapon" && !detailedFace, beast);
   if (face) (mesh.material as THREE.ShaderMaterial).defines.FINE_FACE = 1;
   if (beast) prepareSkinCells(mesh.geometry);
   // Reserve one reference for each loaded bestiary part. The keys only depend

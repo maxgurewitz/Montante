@@ -67,16 +67,13 @@ export type Splat = {
   // study with how much of that shows, and on the first corner the triangles.
   // See claySkin.ts.
   clay?: { open: number; study?: [number, number, number, number]; fan?: Splat[] };
-  skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth" | "plume";
+  skin?: "face" | "undercoat" | "eye" | "orbit" | "mouth" | "plume";
 };
 
 function beastTextures() {
   return {
     guardHair: enemyAtlas("./guard-hair.webp"),
-    beastHide: enemyAtlas("./beast-hide.webp"),
-    beastFront: enemyAtlas("./beast-front.webp"),
-    headScale: { value: new THREE.Vector3(1, 1, 1) },
-    faceSpec: { value: new THREE.Vector4() },
+    beastPelt: enemyAtlas("./beast-pelt.webp"),
   };
 }
 
@@ -157,7 +154,7 @@ ${folkSplatAttributes}
 #ifdef PARENT_HINGE
 attribute vec3 parentBind;
 #endif
-#if defined(PARENT_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(PANED_SLEEVE)
+#if defined(PARENT_HINGE) || defined(FOREARM_SKIN) || defined(PANED_SLEEVE)
 uniform vec4 garmentTurn;
 #endif
 #ifdef CYCLOPS_HIDE
@@ -224,7 +221,7 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE) || defined(GRIZZLY_TONGUE) || defined(BENDING_BACK) || defined(FOLK_SPLAT)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE) || defined(GRIZZLY_TONGUE) || defined(BENDING_BACK) || defined(FOLK_SPLAT)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
@@ -271,7 +268,7 @@ uniform float keeperGrip;
 #ifdef CHIMERA_SERPENT
 uniform vec3 tangentA,tangentB;
 #endif
-#if defined(CHIMERA_RAM_NECK) || defined(LION_SKIN) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN)
+#if defined(CHIMERA_RAM_NECK) || defined(LION_SKIN) || defined(FOREARM_SKIN)
 float smoothSlope(float lo,float hi,float x){
   float t=clamp((x-lo)/(hi-lo),0.,1.);
   return 6.*t*(1.-t)/(hi-lo);
@@ -445,18 +442,6 @@ void main() {
   #endif
   #ifdef LOOSE_FLESH
     posed+=loosened(center);
-  #endif
-  #ifdef SHOULDER_SKIN
-    // The deltoid originates on the shoulder girdle and inserts on the
-    // humerus. Rotate between those frames through the top of the arm.
-    vec4 socket=vec4(-garmentTurn.xyz,garmentTurn.w);
-    if(socket.w<0.) socket=-socket;
-    float shoulderWeight=smoothstep(-.046,.054,center.y);
-    vec4 blend=mix(vec4(0.,0.,0.,1.),socket,shoulderWeight);
-    vec4 shoulder=normalize(blend);
-    posed=rotateBy(shoulder,center);
-    posedRotation=followedBy(rotation,shoulder);
-    vec3 shoulderShear=cross(2.*socket.xyz,posed)*smoothSlope(-.046,.054,center.y)/dot(blend,blend);
   #endif
   #ifdef FOREARM_SKIN
     // The wrist is a joint. Place it from the gripped palm, then run one
@@ -796,13 +781,6 @@ void main() {
       vec3 tz=cross(tx,ty);
       axes=modelView*mat3(tx*size.x,ty*size.y,tz*size.z/max(.05,length(tz)));
     }
-  #endif
-  #ifdef SHOULDER_SKIN
-    // Carry the change of rotation across each footprint as the muscle bends.
-    vec3 viewShear=modelView*shoulderShear;
-    axes[0]+=viewShear*rotateBy(rotation,vec3(size.x,0.,0.)).y;
-    axes[1]+=viewShear*rotateBy(rotation,vec3(0.,size.y,0.)).y;
-    axes[2]+=viewShear*rotateBy(rotation,vec3(0.,0.,size.z)).y;
   #endif
   #ifdef GARMENT_POINT
     // Lay each footprint in the folded surface, so the folds catch the light.
@@ -1251,9 +1229,7 @@ vec4 studyView(float column, vec2 uv) {
 #endif
 ${elderMaterial}
 ${minotaurMaterial}
-uniform sampler2D guardHair, beastHide, beastFront;
-uniform vec3 headScale;
-uniform vec4 faceSpec;
+uniform sampler2D guardHair, beastPelt;
 #endif
 #if defined(BEAST_SURFACE) && !defined(GRIZZLY_COAT)
 uniform float coatPass;
@@ -2260,33 +2236,7 @@ void main() {
       +sunHere*vec3(.019,.023,.032)*gloss*(.4+seed);
   } else
   #endif
-  if(metal < -1.5 && metal > -2.5){
-    vec3 h=surface/headScale;
-    float u=mix(.055,.64,clamp((h.z+faceSpec.x+.023)/(faceSpec.y+faceSpec.x+.023),0.,1.));
-    u+=.35*clamp((h.z-faceSpec.y)/(.13-faceSpec.y),0.,1.);
-    float v=clamp(.64+(h.y-faceSpec.z)*2.65-.12*(1.-smoothstep(.06,.64,u)),.025,.978);
-    vec3 hide=texture2D(beastHide,vec2((faceSpec.w+u)/5.,v)).rgb;
-    // Front and lateral reference plates meet behind the orbital arch.
-    float halfWidth=faceSpec.w==1.? .245 : faceSpec.w==0.? .215:.194;
-    float across=h.x/halfWidth;
-    float frontU=clamp(.50+.46*across,.014,.986);
-    float frontV=clamp(.665+2.10*(h.y-faceSpec.z)+.58*(h.z-faceSpec.y),.032,.986);
-    vec3 front=texture2D(beastFront,vec2((faceSpec.w+frontU)/5.,frontV)).rgb;
-    float temple=smoothstep(faceSpec.y+.015,faceSpec.y+.17,h.z)*smoothstep(.40,.92,abs(across));
-    hide=mix(front,hide,temple);
-    vec3 fill=fillLight+.62*sunlight*sunHere+.42*emberColor*fireDiffuse;
-    lit=hide*fill;
-    float eye=1.-smoothstep(.045,.105,length((vec2(u,v)-vec2(.64,.64))*vec2(1.,1.35)));
-    lit+=vec3(.13,.105,.073)*eye*pow(max(dot(reflect(-viewDirection,normalWorld),key),0.),32.);
-  }else if(metal < -4.5){
-    vec3 h=surface/headScale;
-    vec2 uv=vec2(clamp(.5+h.x*2.4,.03,.97),clamp(.12+1.4*h.y+.1*h.z,.025,.25));
-    lit=texture2D(beastFront,vec2((faceSpec.w+uv.x)/5.,uv.y)).rgb*(fillLight+.46*sunlight*sunHere);
-  }else if(metal < -3.5){
-    vec2 uv=fract(vec2(surface.z*4.+surface.x*4.1,surface.y*5.));
-    vec3 hide=texture2D(beastHide,vec2((1.+.10+uv.x*.26)/5.,.47+uv.y*.26)).rgb;
-    lit=mix(lit,hide*(1.25*fillLight+.48*sunlight*sunHere),.66);
-  }else if(metal < -2.5){
+  if(metal < -2.5){
     // Mirror at boundaries to keep the dye and grain continuous across splats.
     vec2 uv=1.-abs(mod(vec2((surface.x+.67*surface.z)*4.4,surface.y*3.8),2.)-1.);
     float grain=texture2D(guardHair,vec2(.12+.76*uv.x,.10+.72*uv.y)).r;
@@ -2296,8 +2246,7 @@ void main() {
     vec3 strands=texture2D(guardHair,strandUV).rgb;
     lit=baseColor*(1.24*fillLight+.50*sunlight*sunHere+.26*emberColor)*(.63+.58*grain+.63*strands.r);
     #else
-    vec2 coatUV=vec2(.54+.28*uv.x,.77+.21*uv.y);
-    vec3 pelt=texture2D(beastFront,vec2((faceSpec.w+coatUV.x)/5.,coatUV.y)).rgb;
+    vec3 pelt=texture2D(beastPelt,uv).rgb;
     lit=mix(lit,pelt*illumination,.32)*(.78+.44*grain);
     #endif
   }else if(metal<0.){
@@ -2813,11 +2762,7 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
             ? -2
             : skin === "undercoat"
               ? -3
-              : skin === "chin"
-                ? -5
-                : skin === "scales"
-                  ? -4
-                  : THREE.MathUtils.clamp(m, 0, 1),
+              : THREE.MathUtils.clamp(m, 0, 1),
         THREE.MathUtils.clamp(rough, 0.06, 1),
       ],
       i * 2,

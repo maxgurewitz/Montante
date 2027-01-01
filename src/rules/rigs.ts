@@ -1,4 +1,4 @@
-import { cast } from "../bestiary";
+import { bestiary } from "../bestiary";
 import { collarSkin } from "../centipedeSculpt";
 import { skeletonOf } from "../rig";
 import { centipedeRig } from "./centipede";
@@ -13,7 +13,7 @@ import { fighterAt } from "./schema";
 export function* buildRigs() {
   yield rigOf(fighterAt(0));
   yield rigOf(fighterAt(1));
-  for (const form of cast) for (const shape of skeletonOf(form).shapes) yield shape.skin;
+  for (const form of bestiary.keys()) for (const shape of skeletonOf(form).shapes) yield shape.skin;
   for (const { skin } of chimeraRig().bones.joints) yield skin;
   for (const { skin } of centipedeRig.bones.joints) yield skin;
   yield collarSkin();

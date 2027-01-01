@@ -84,7 +84,7 @@ function recolor(mesh: T.Object3D, dye: (...paint: [...Parameters<Dye>, i: numbe
   });
 }
 
-// Do this as soon as the outfit is on: blood, shadows and light all look at what is worn.
+// Do this as soon as the fighter is made: blood, shadows and light all look at what is worn.
 export function dress(fighter: Figure, livery: Livery) {
   if (livery === "midnight") return;
   for (const { node } of fighter.bones) {

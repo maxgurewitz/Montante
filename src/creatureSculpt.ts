@@ -1,35 +1,27 @@
 import * as T from "three";
 import { enemyAtlas, type AtlasUniform } from "./enemyAtlases";
 import bull from "./creatures/bull.json";
-import crocodile from "./creatures/crocodile.json";
-import goat from "./creatures/goat.json";
-import wolf from "./creatures/wolf.json";
-import hyena from "./creatures/hyena.json";
-import monkey from "./creatures/monkey.json";
 import vulture from "./creatures/vulture.json";
 import jackal from "./creatures/jackal.json";
 import { jackalSculpted } from "./jackalSculpt";
 import { jackalCoatCoverage, jackalCoatFlow } from "./jackalCoat";
-import { isFolk, jackalForm, vultureForm } from "./bestiary";
+import { bullForm, isFolk, jackalForm, vultureForm } from "./bestiary";
 import { isJackalExtremity, jackalAnkle, jackalHock } from "./jackalAnatomy";
 import type { EnemyPart } from "./enemySurface";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
-const studies = [bull, crocodile, goat, wolf, hyena, monkey, jackal, vulture];
-const names = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey", "jackal", "vulture"] as const;
+// What is painted and measured of those that are carved from a study.
+const studies: Record<number, typeof bull> = { [bullForm]: bull, [jackalForm]: jackal };
+const names: Record<number, "bull" | "jackal" | "vulture"> = { [bullForm]: "bull", [jackalForm]: "jackal", [vultureForm]: "vulture" };
 // Width of shoulder and hip sockets, chest height at shoulders and neck,
 // forward offset of the neck. All measurements are in actor-space metres.
-export const beastBind = [
-  { shoulder: 0.58, pelvis: 0.22, chest: 0.76, neck: 0.93, nose: -0.21 },
-  { shoulder: 0.45, pelvis: 0.19, chest: 0.68, neck: 0.86, nose: -0.14 },
-  { shoulder: 0.36, pelvis: 0.12, chest: 0.86, neck: 1.04, nose: -0.11 },
-  { shoulder: 0.46, pelvis: 0.135, chest: 0.85, neck: 1.04, nose: -0.19 },
-  { shoulder: 0.43, pelvis: 0.145, chest: 0.74, neck: 0.91, nose: -0.21 },
-  { shoulder: .27, pelvis: .14, chest: .61, neck: .77, nose: -.11 },
-  { shoulder: .405, pelvis: .18, chest: .86, neck: 1.05, nose: -.12 },
-  { shoulder: .29, pelvis: .14, chest: .54, neck: .66, nose: -.13 },
-];
+// Those with a person's body have theirs in beastfolk.ts.
+export const beastBind: Record<number, { shoulder: number; pelvis: number; chest: number; neck: number; nose: number }> = {
+  [bullForm]: { shoulder: .58, pelvis: .22, chest: .76, neck: .93, nose: -.21 },
+  [jackalForm]: { shoulder: .405, pelvis: .18, chest: .86, neck: 1.05, nose: -.12 },
+  [vultureForm]: { shoulder: .29, pelvis: .14, chest: .54, neck: .66, nose: -.13 },
+};
 
 // The profile measures the closed bill from its tip towards the nape.
 // These landmarks are shared by the projected skin, the hinge and the spray.
@@ -96,8 +88,8 @@ export function sculptLayout(
           : 3;
   const study = studies[form][row];
   const [width, height, depth] = study.size;
-  const elbow = form === 2 ? 0.44 : 0.43,
-    knee = form === jackalForm ? .39 : form === 1 ? .44 : .42,
+  const elbow = 0.43,
+    knee = form === jackalForm ? .39 : .42,
     ankle = form === jackalForm ? .655 : .815;
   const trunk = 0.8;
   const spans: Record<string, [number, number]> = {
@@ -120,7 +112,7 @@ export function sculptLayout(
     case "head":
     case "jaw":
     case "ear":
-      yTop = height * (form === 2 ? 0.77 : 0.8);
+      yTop = height * 0.8;
       yBottom = yTop - height;
       break;
     case "spine":
@@ -133,10 +125,10 @@ export function sculptLayout(
       break;
     case "arm":
       yTop = 0.1;
-      yBottom = -(form === 1 ? 0.5 : 0.38) * scale[1];
+      yBottom = -0.38 * scale[1];
       break;
     case "forearm":
-      yBottom = -(form===jackalForm ? .43 : form === 1 ? 0.57 : 0.55) * scale[1];
+      yBottom = -(form===jackalForm ? .43 : 0.55) * scale[1];
       break;
     case "thigh":
       yTop = 0.08;
@@ -167,7 +159,7 @@ export function sculptLayout(
   const endZ=part==="shin" ? (form===jackalForm ? jackalHock[2] : -.046)*scale[2] : part==="pastern" ? jackalAnkle[2] : part==="forearm" && form===jackalForm ? -.029*scale[2] : 0;
   const dz=((az-bz)*depth+endZ)/span;
   const dy = (yBottom - yTop) / span;
-  let zoff = row === 0 ? -(form === 1 ? 0.36 : 0.14) : 0;
+  let zoff = row === 0 ? -0.14 : 0;
   if (part === "foot" && form!==jackalForm) zoff -= 0.055;
   const local = new T.Matrix4().set(
     sx,
@@ -233,16 +225,6 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       y = packed.charCodeAt(i + 1) / 255,
       z = packed.charCodeAt(i + 2) / 255;
     if (y < start - 0.046 || y > end + 0.046) continue;
-    if (form!==vultureForm && !layout.boss && row === 0) {
-      // Separate only the lower muzzle ahead of the jaw hinge. The throat,
-      // hanging beard and backward horns stay with the cranium.
-      const hinge = form === 1 ? 0.55 : 0.44;
-      const lower =
-        y > [0.66, 0.66, 0.58, 0.66, 0.65, 0.65][form]+.16*z &&
-        z < hinge &&
-        Math.abs(x - 0.5) < (form === 1 ? 0.45 : 0.31);
-      if (lower !== (part === "jaw")) continue;
-    }
     p.set(x, y, z);
     if (y < start || y > end) {
       // Round the concealed ends into the joint. Flat open cuffs become
@@ -309,53 +291,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
         c: random()<.72 ? 0x202026 : 0x2b2a30,
         fiber:true,
       });
-      continue;
     }
-    if (layout.boss || form === vultureForm || form === 1 || (part !== "head" && part !== "spine")) continue;
-    const mane =
-      part === "spine" &&
-      y < 0.72 &&
-      z > 0.54 &&
-      (form !== 4 || Math.abs(x - 0.5) < 0.25);
-    const beard =
-      part === "head" &&
-      y > 0.59 &&
-      z > 0.28 &&
-      (form === 2
-        ? Math.abs(x - 0.5) < 0.32
-        : Math.abs(x - 0.5) > 0.2 || z > 0.55);
-    if (!(mane || beard) || random() > .73) continue;
-    const length =
-      (form === 2 ? 0.245 : form === 3 ? 0.19 : form === 0 ? 0.15 : 0.115) *
-      (0.65 + 0.7 * random());
-    const axis = new T.Vector3(
-      n.x * 0.54,
-      -0.85 + n.y * 0.22,
-      n.z * 0.47 + 0.28,
-    );
-    if (form === 4 && mane) axis.set(n.x * 0.25, 0.35, 0.92);
-    axis.normalize();
-    u.crossVectors(axis, n).normalize();
-    v.crossVectors(u, axis).normalize();
-    const root = p.clone().addScaledVector(n, -0.008);
-    result.push({
-      p: root.addScaledVector(axis, length * 0.5).toArray(),
-      q: new T.Quaternion().setFromRotationMatrix(basis.makeBasis(u, axis, v)),
-      s: [
-        (0.01 + random() * 0.012) * (form === 2 ? .85 : 1),
-        length * 0.5,
-        0.007,
-      ],
-      fiber: true,
-      c: [
-        [0x46362d, 0x635343],
-        [0, 0],
-        [0x332c28, 0x51483c],
-        [0x545558, 0x777674],
-        [0x554230, 0x81613d],
-        [0x76563f, 0xa99678],
-      ][form][random() < 0.65 ? 0 : 1],
-    });
   }
   return result;
 }

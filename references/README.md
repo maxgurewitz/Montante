@@ -6,7 +6,7 @@ Where the shapes and surfaces of the characters come from. The production build 
 
 ## Anatomical base for the body
 
-The swordsman's skeleton and armor fit use the CC0 MakeHuman HM08 body with its young adult male target, normalized to a standing height of 1.90 m. The fitting process uses the joint vertex groups and skin weights accompanying that mesh. The arms are sampled from the morphed skin surface. The gloves use the same hand topology, with the thumb and finger joints posed around the sword grip before baking the leather seams and contact shadows. [Body mesh](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj), [adult male target](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/targets/macrodetails/caucasian-male-young.target), [skeleton and weights](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/rigs).
+The swordsman's skeleton and armor fit use the CC0 MakeHuman HM08 body with its young adult male target, normalized to a standing height of 1.90 m. The fitting process uses the joint vertex groups and skin weights accompanying that mesh. The gloves use the same hand topology, with the thumb and finger joints posed around the sword grip before baking the leather seams and contact shadows. [Body mesh](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj), [adult male target](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/targets/macrodetails/caucasian-male-young.target), [skeleton and weights](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/rigs).
 
 ## Anatomical base for the face
 
@@ -16,7 +16,7 @@ To regenerate the compact face, run `python3 tools/bake_face.py LeePerrySmith.gl
 
 ## Creature reconstructions
 
-The five gameplay bodies use original front, left-profile and back studies of the head, trunk, forelimb and hind limb. Each WebP in `src/creatures` contains those twelve registered views. Run `python3 tools/bake_creatures.py` with Pillow and NumPy installed to regenerate the quantized splat surfaces from the checked-in atlases. The game binds them to the articulated body and simulates the longer areas of coat independently for each actor.
+Every animal has an original study of its head, trunk, forelimb and hind limb from the front, the left and behind. Each WebP in `src/creatures` contains those twelve registered views. The bull's body is made from its study. The other four below, and the monkey, have a sculpted body (`src/beastfolk.ts`), and wear the color and markings of theirs (`src/folkStudy.ts`). Run `python3 tools/bake_creatures.py` with Pillow and NumPy installed to read the shapes out of the checked-in atlases again. The game simulates the longer areas of coat independently for each actor.
 
 | Creature | Combat and silhouette reference |
 | --- | --- |

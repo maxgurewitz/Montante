@@ -9,7 +9,7 @@ before(async () => {
   r = await openRules();
   ({ listen } = await r.load("/src/rules/effects.ts"));
   ({ bodyOf, isPosed } = await r.load("/src/rules/bodies.ts"));
-  ({ wolfFolk, hyenaFolk, ramFolk, apeFolk } = await r.load("/src/beastfolk.ts"));
+  ({ wolfFolk, hyenaFolk, ramFolk, apeFolk } = await r.load("/src/bestiary.ts"));
   ({ crocForm } = await r.load("/src/bestiary.ts"));
   ({ howlSamples, howlTakes } = await r.load("/src/creatureCalls.ts"));
 });

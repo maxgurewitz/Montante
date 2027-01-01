@@ -6,7 +6,8 @@ import type { Livery } from "../livery";
 import type { RewardSlot } from "../bossRewards";
 import { BeltFitting, CloakFitting, CollarFitting, PairedFitting, PistolFitting, type RewardFitting } from "../rewardFitting";
 import { moccasin } from "../rewardModels";
-import { bakedArmband, bakedGlove } from "../giftModels";
+import { wornArmband } from "../armbands";
+import { bakedGlove } from "../giftModels";
 import { amethystSeat, swordAmethyst } from "../swordAmethyst";
 import { Wheellock } from "../wheellock";
 import { HoundView } from "./houndView";
@@ -45,11 +46,8 @@ export class Kit {
 
   private armbandPair() {
     if (this.armbands) return this.armbands;
-    this.armbands = [-1, 1].map(side => {
-      const band = bakedArmband(side, true);
-      band.name = "Berserker armband";
-      return this.hang(band, side < 0 ? "arm-left" : "arm-right");
-    });
+    // No build has them (see armbands.ts).
+    this.armbands = import.meta.env.DEV ? [-1, 1].map(side => this.hang(wornArmband(side), side < 0 ? "arm-left" : "arm-right")) : [];
     this.figure.outfit?.gird(this.armbands);
     return this.armbands;
   }

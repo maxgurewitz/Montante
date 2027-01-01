@@ -1,10 +1,11 @@
-import { rewardWords } from "./fairyScript";
+import { armbandWords, rewardWords } from "./fairyScript";
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
 import { graftSections, pointCenter, swordPoint } from "./greatsword";
-import { type GiftId, giftIds, giftZ, hatchZ, type KeeperVisit, liftHeight, liftRadius, liftRoof, liftSelectable, liftStartsAt,
+import { type GiftId, giftZ, hatchZ, type KeeperVisit, liftHeight, liftRadius, liftRoof, liftSelectable, liftStartsAt,
   liftTremble, liftWaiting, nearEdgeZ, offerReadyAt, packing, unpacking } from "./keeperVisit";
-import { bakedArmband, bakedGlove, bakedPoint } from "./giftModels";
+import { armbandsOnCloth } from "./armbands";
+import { bakedGlove, bakedPoint } from "./giftModels";
 import { displayAmethyst } from "./swordAmethyst";
 import { pistolOnCloth } from "./wheellockModel";
 import { displayCinderBombs } from "./cinderBombs";
@@ -41,16 +42,6 @@ function displayGaleGloves(){
   }
   return pair;
 }
-function displayBerserkerArmbands(){
-  const pair=new T.Group();
-  for(const side of [-1,1]){
-    const band=bakedArmband(side);
-    band.rotation.y=side*.38;
-    band.position.set(side*.115,.134,side*.024);
-    pair.add(band);
-  }
-  return pair;
-}
 // The fairy uses this copy for both inspection and pickup. Describe the effect in words, without stats or counts.
 export const rewards=[
   {id:"feathered-moccasins", ...rewardWords["feathered-moccasins"], model:displayBoots, footprint:[.52,.44]},
@@ -59,7 +50,7 @@ export const rewards=[
   {id:"gale-gloves", ...rewardWords["gale-gloves"], model:displayGaleGloves, footprint:[.53,.48]},
   {id:"wheellock", ...rewardWords.wheellock, model:pistolOnCloth, footprint:[.68,.21]},
   {id:"cinder-bombs", ...rewardWords["cinder-bombs"], model:displayCinderBombs, footprint:[.35,.33]},
-  {id:"berserker-armbands", ...rewardWords["berserker-armbands"], model:displayBerserkerArmbands, footprint:[.49,.28]},
+  ...import.meta.env.DEV ? [{id:"berserker-armbands", ...armbandWords(), model:armbandsOnCloth, footprint:[.49,.28]}] as const : [],
   {id:"grafted-point", ...rewardWords["grafted-point"], model:displaySwordPoint,
     footprint:[2*graftSections[0][1]+.06,swordPoint.tip-swordPoint.socket]},
   {id:"dog-collar", ...rewardWords["dog-collar"], model:displayDogCollar, footprint:[.46,.56]},
@@ -206,7 +197,7 @@ export class BossRewards {
   get offering():T.Object3D[]{return [this.cloth,this.roll,...[...this.inventory.values()].flatMap(({slot})=>[slot.model,slot.shadow])];}
   // Nobody has chosen for a while, so the fairy says what to do.
   get fairySpeaking(){return this.selectable && this.age<this.reminderUntil;}
-  get choices(){return this.slots.map(slot=>rewards[giftIds.indexOf(slot.id)]);}
+  get choices(){return this.slots.map(slot=>rewards.find(({id})=>id===slot.id)!);}
 
   cameraLandmarks(keeper:T.Vector3, landmarks:T.Vector3[]){
     this.keeper.root.getWorldPosition(keeper);

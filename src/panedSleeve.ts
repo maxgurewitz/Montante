@@ -1,7 +1,7 @@
 import * as T from "three";
 import { gloveCuffPoint, gloveSurface } from "./fittedAnatomy";
-import { berserkerArmband, lineAt, Surface } from "./heroSurface";
-import { armband, sleeve } from "./sleeveBend";
+import { lineAt, Surface } from "./heroSurface";
+import { sleeve } from "./sleeveBend";
 import type { Splat } from "./splats";
 
 const { lerp, smoothstep, degToRad } = T.MathUtils;
@@ -29,7 +29,7 @@ function girth(s: number) {
   const a = profile[i], b = profile[i + 1], t = smoothstep(s, a[0], b[0]);
   return [lerp(a[1], b[1], t), lerp(a[2], b[2], t), lerp(a[3], b[3], t)];
 }
-function tube(side: number, s: number, a: number, relief = 0) {
+export function tube(side: number, s: number, a: number, relief = 0) {
   const sn = Math.sin(a), [out, inside, depth] = girth(s);
   // Ease between the outer and the inner half, without a corner at the front.
   const width = lerp(inside, out, smoothstep(sn, -.6, .6));
@@ -140,14 +140,6 @@ export function panedSleeve(side: number): Splat[] {
   tie(s, side);
   return s.items;
 }
-
-// The Berserker armband as it is worn, snug around the puff that it draws in.
-export const sleeveArmband = (side: number) => berserkerArmband(side, (angle, v, relief) => {
-  const p = tube(side, lerp(armband.top, armband.bottom, v), side * angle);
-  p.x *= armband.girth; p.z *= armband.girth;
-  const out = Math.hypot(p.x, p.z), wide = 1 + (.019 + relief) / out;
-  return p.set(p.x * wide, p.y, p.z * wide);
-});
 
 // Thick leather over a large hand. It grows about the middle of the grip, so
 // the fingers still close around the hilt.

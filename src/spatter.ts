@@ -42,8 +42,8 @@ export class FighterBlood {
       const cloth = mesh.parent!.name === "cape" ? figure.cloth : undefined;
       if (cloth) this.clothPoints = new Float32Array(mesh.geometry.getAttribute("center").count * 3);
       else prepareSkinCells(mesh.geometry);
-      // A weighted tasset can swing relative to its thigh, and the fauld
-      // relative to the spine. Bound that displacement for the ray lookup.
+      // The throat stays in the collar while the head turns. Bound that
+      // displacement for the ray lookup.
       const weights=mesh.geometry.getAttribute("parentBind");
       const hinge=weights ? {weights,undo:new T.Quaternion(),radius:0} : undefined;
       if(hinge){

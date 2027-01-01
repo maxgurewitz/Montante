@@ -12,7 +12,7 @@ import type { BeastMemory, BeastMoment, BeastRig } from "./beastPose";
 //   trailOf     how far each part of a long body is still behind in a turn
 //   settleBody  the springs of a pelvis, ribs and skull
 //
-// It all lies in the `body` columns of Beast. The long crocodile fills them by
+// It all lies in the `body` columns of Beast. The crocodile fills them by
 // itself, in crocPose.ts.
 const { clamp, damp } = MathUtils, { sin, cos, exp, sqrt, hypot, atan2 } = Math;
 type Memory = Pick<BeastMemory, "stride" | "e">;

@@ -40,11 +40,11 @@ function blow(a: number, claws: boolean) {
 const busyAt = (a: number) => smoothstep(a, 0, .13) * (1 - smoothstep(a, .88, 1));
 
 export function poseWolfTrunk(rig: BeastRig, { time, rhythm, phase, gait, lope, a, side, claws }: WolfMoment, arc: number) {
-  const { hip, spine, head, look } = rig, jaw = rig.jaw, b = blow(a, claws), busy = busyAt(a), run = Math.min(1, 1.12 * lope * gait) * (1 - busy), walk = gait * (1 - lope) * (1 - busy), calm = (1 - gait) * (1 - busy);
+  const { hip, spine, head } = rig, jaw = rig.jaw, b = blow(a, claws), busy = busyAt(a), run = Math.min(1, 1.12 * lope * gait) * (1 - busy), walk = gait * (1 - lope) * (1 - busy), calm = (1 - gait) * (1 - busy);
   const breath = sin(time * 3.1 + rhythm), { load, first, second, over, air, reach, land, gape, bite, shake } = b, raked = first * over, crossed = second * over, led = b.led * over, crosses = b.crosses * over, tear = shake * sin(66 * (a - .64));
   const rest = 1 - run, pitched = claws ? 0 : max(load, land);
   // The hind feet land at nothing and push off before the first hand comes down.
-  hip.position.set(.03 * calm * settle(time, .5, rhythm) + side * (claws ? .10 * load - .18 * led + .20 * crosses : .07 * load - .06 * land), bestiary[look].hip - .20 - .15 * run + .065 * run * turnOf(phase, .90) + .010 * breath
+  hip.position.set(.03 * calm * settle(time, .5, rhythm) + side * (claws ? .10 * load - .18 * led + .20 * crosses : .07 * load - .06 * land), bestiary[rig.form].hip - .20 - .15 * run + .065 * run * turnOf(phase, .90) + .010 * breath
     - (claws ? .13 * load + .10 * raked : .36 * load + .30 * land) + arc + .06 * air, .06 * rest + .08 * run * turnOf(phase, .55) + (claws ? .14 * load - .16 * raked : .22 * load - .16 * air));
   hip.rotation.set(-.14 - .20 * run + .24 * run * turnOf(phase, .10) - .30 * pitched - .30 * air + (claws ? .16 * load - .14 * raked : 0),
     side * (claws ? -.40 * load + .52 * led - .80 * crosses : -.20 * load + .26 * reach - .12 * land) + .09 * tear, side * (claws ? .10 * load - .20 * led + .24 * crosses : .12 * load - .14 * reach) + .06 * calm * settle(time, .5, rhythm));

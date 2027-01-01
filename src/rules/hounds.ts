@@ -1,5 +1,5 @@
 import { Plane, Triangle, Vector2, Vector3 } from "three";
-import { bestiary, kin, greatbow, jackalForm, monkeyForm, vultureForm } from "../bestiary";
+import { bestiary, greatbow, jackalForm, apeFolk, vultureForm } from "../bestiary";
 import { chimeraSize } from "../chimeraRig";
 import { blastContact } from "../cinderBombs";
 import { liftOpening, liftRadius, liftSelectable } from "../keeperVisit";
@@ -195,10 +195,10 @@ function find(e: Entity, from: Vector3) {
 }
 // Those who strike from afar, the most pressing first. Of the rest, it goes for
 // whoever is hurt already.
-const pests = [vultureForm, jackalForm, monkeyForm];
+const pests = [vultureForm, jackalForm, apeFolk];
 const isHurt = (e: Entity) => Health.has(e) && Health.left[e] < Health.most[e];
 const rankOf = (e: Entity) => {
-  const rank = Enemy.has(e) ? pests.indexOf(kin[Enemy.form[e]]) : -1;
+  const rank = Enemy.has(e) ? pests.indexOf(Enemy.form[e]) : -1;
   return rank >= 0 ? rank : pests.length + (isHurt(e) ? 0 : 1);
 };
 // The most pressing of those near its fighter, and of those the closest to it.

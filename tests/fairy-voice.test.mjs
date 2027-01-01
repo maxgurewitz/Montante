@@ -63,7 +63,9 @@ test("the Elder's introduction uses a quieter, slower take with a pause after th
 test("the baked bank covers every authored caption and gives each a distinct, audible take", async t => {
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(()=>server.close());
-  const {fairyScript, prompts, rewardWords}=await server.ssrLoadModule("/src/fairyScript.ts");
+  const {armbandWords, fairyScript, prompts, rewardWords}=await server.ssrLoadModule("/src/fairyScript.ts");
+  // Only the source has these, and its recording with them.
+  const armbands=armbandWords();
   const {cues}=await server.ssrLoadModule("virtual:fairy-speech");
   assert.deepEqual(Object.keys(cues).sort(),[...fairyScript.keys()].sort());
   const takes=new Set();
@@ -79,6 +81,6 @@ test("the baked bank covers every authored caption and gives each a distinct, au
   }
   for(const version of [prompts.touch,prompts.desktop])
     for(const text of Object.values(version)) assert.ok(cues[text]);
-  for(const item of Object.values(rewardWords))
+  for(const item of [...Object.values(rewardWords),armbands])
     for(const text of [item.description,item.touchDescription]) assert.ok(cues[text]);
 });

@@ -1,4 +1,4 @@
-import { bestiary, heirOf, jackalFirstWave, jackalForm, monkeyForm } from "../bestiary";
+import { bestiary, jackalFirstWave, jackalForm, apeFolk } from "../bestiary";
 import type { GiftId } from "./schema";
 
 // A shortcut to one part of the game, for checking it by hand. Everything
@@ -54,9 +54,10 @@ export const fixtures = [
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, gifts: ["cinder-bombs"] },
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, gifts: ["gale-gloves"] },
   { id: "grafted-whirlwind", label: "Gale gloves + Grafted point", wave: 3, gifts: ["gale-gloves", "grafted-point"] },
-  { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, gifts: ["berserker-armbands"] },
+  // No build has them (see armbands.ts).
+  ...import.meta.env.DEV ? [{ id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, gifts: ["berserker-armbands"] }] as const : [],
   { id: "dog-collar", label: "Dog collar combat", wave: 3, offer: "dog-collar", stand: besideOak },
-  { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: heirOf(monkeyForm) },
+  { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: apeFolk },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
   { id: "tempers", label: "Enemy personalities", wave: 3, picks: true, wits: true },
@@ -68,14 +69,13 @@ export type FixtureId = typeof fixtures[number]["id"];
 // Whom a fight can be picked against. Without a name it is a mix of everyone but
 // the bosses.
 export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const;
-type Species = Exclude<typeof bestiary[number]["species"], `folk-${string}`>;
-export const foes = [...bestiary.map(({ species }) => species).filter((name): name is Species => !name.startsWith("folk-")), ...bossKinds] as const;
+export const foes = [...bestiary.map(({ species }) => species), ...bossKinds] as const;
 export type Foe = typeof foes[number];
 // Who stands in the study of horns and teeth, and which way one looks at them:
 // towards the evening sun.
 export const horned = ["wolf", "goat", "crocodile", "bull", "hyena"] as const satisfies readonly Foe[];
 export const hornsYaw = 1.12, hornsHour = 17.1;
-export const formOf = (foe: Foe) => heirOf(bestiary.findIndex(({ species }) => species === foe));
+export const formOf = (foe: Foe) => bestiary.findIndex(({ species }) => species === foe);
 export const mostFoes = 9, usualFoes = 3;
 export const isBoss = (foe: Foe | undefined): foe is typeof bossKinds[number] => bossKinds.some(kind => kind === foe);
 export const fixtureIds = fixtures.map(f => f.id);

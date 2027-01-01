@@ -367,7 +367,7 @@ export const Attacking = component("Attacking", group({
   // the body's own frame. The next stroke is swept from here.
   tips: fixed(vec3(), 8),
 }), enemies);
-export const heavyMeleeKinds = ["horn", "jaws", "slam", "coil"] as const;
+export const heavyMeleeKinds = ["horn", "slam", "coil"] as const;
 export const Melee = component("Melee", group({ heavy: maybeName(...heavyMeleeKinds), claws: flag() }), enemies);
 // Where the spray, the arrow or the stone is meant to go.
 export const Spit = component("Spit", group({ aim: vec3(), stream: entity() }), enemies);

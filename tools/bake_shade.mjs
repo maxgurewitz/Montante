@@ -14,10 +14,9 @@ const root = fileURLToPath(new URL("..", import.meta.url)), path = shadePath(roo
 if (!existsSync(path) || process.argv.includes("--fresh")) {
   const vite = await createServer({ root, logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false, watch: null, ws: false } });
   await vite.ssrLoadModule("/src/rules/stableMath.ts");
-  const { Figure } = await vite.ssrLoadModule("/src/figures.ts"), { RidingOutfit } = await vite.ssrLoadModule("/src/ridingOutfit.ts");
+  const { Figure } = await vite.ssrLoadModule("/src/figures.ts");
   const module = await vite.ssrLoadModule("/src/bodyShade.ts"), bake = {};
   for (const fig of [new Figure(false, 0), new Figure(true, 0)]) {
-    if (!fig.beast) fig.outfit = new RidingOutfit(fig);
     const start = Date.now(), made = await bakeFigure(module, fig);
     Object.assign(bake, made);
     console.log(`${fig.beast ? "Minotaur" : "fighter"}: ${Object.values(made).reduce((sum, { facing }) => sum + facing.length / 2, 0)} splats in ${Date.now() - start} ms`);

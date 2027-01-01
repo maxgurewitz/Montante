@@ -390,7 +390,7 @@ for(const species of ["chimera","centipede"])test(species+" can retrieve the pla
 test("the sword lies still between two ticks too, however wildly the arm is dragged about",async t=>{
   const {bestiary}=await server.ssrLoadModule("/src/bestiary.ts");
   const {track,scene,hero,f,camera,play,beast}=deathSetup(t);
-  beast(bestiary.findIndex(({species})=>species==="folk-crocodile"),1.7,-3.2);
+  beast(bestiary.findIndex(({species})=>species==="crocodile"),1.7,-3.2);
   const drag=DeathDrag.plan(f,camera), death=new DeathScene(hero,scene,undefined,drag), blade=hero.bladeTip.parent;
   let lies,seen=0;
   try{

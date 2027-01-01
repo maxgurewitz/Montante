@@ -1,8 +1,6 @@
 import { MathUtils, Quaternion, Vector2, Vector3 } from "three";
-import { acidReleased, attackOf, attackTravel, bestiary, creepTravel, crocAims, crocAside, crocCoilsFrom, crocCreep, crocForm, windupShare, crocStrikes, greatbow, jackalMelee, monkeyThrow, timingOf, ramForm, strikeBeat, turnRate,
-  vultureSpit, type JackalMelee } from "../bestiary";
+import { acidReleased, attackTravel, bestiary, bullForm, creepTravel, crocAims, crocAside, crocCoilsFrom, crocCreep, crocForm, crocStrikes, greatbow, hyenaFolk, jackalMelee, type JackalMelee, meleeAttacks, meleeTiming, monkeyThrow, ramFolk, strikeBeat, turnRate, vultureSpit, windupShare, wolfFolk } from "../bestiary";
 import { meleePoints } from "../beastPose";
-import { wolfFolk } from "../beastfolk";
 import { trackGreatarrow } from "../greatbow";
 import { advanceAttack, heavyAttacks, stompStagger } from "../heavyAttack";
 import { jackalMeleeTravel } from "../jackalMotion";
@@ -10,7 +8,7 @@ import { stumbleTravel } from "../ramButt";
 import { fighterContact, trackAcid } from "../shotMotion";
 import { groundY } from "../world";
 import { emitDrop, openStream } from "./acid";
-import { bodyOf, fighterOf, isHeavy, kindOf, nextMeleeCycle, strikingSide, sweepsTail, tipOf } from "./bodies";
+import { bodyOf, isHeavy, nextMeleeCycle, strikingSide, sweepsTail, tipOf } from "./bodies";
 import { Selection, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter } from "./fighter";
@@ -52,16 +50,15 @@ function advance(e: Entity, cycle: number) {
 // Pick once on commitment. A heavy is always separated from the next by at
 // least one ordinary attack, even if the player interrupts it.
 function isHeavyTurn(e: Entity) {
-  const form = kindOf(e);
-  if (form > 1) return false;
+  const form = Enemy.form[e];
+  if (form !== bullForm && form !== crocForm) return false;
   if (Temper.springs[e]) Enemy.ordinaryBeforeHeavy[e] = 0;
   if (Enemy.ordinaryBeforeHeavy[e] > 0) { Enemy.ordinaryBeforeHeavy[e]--; return false; }
-  Enemy.ordinaryBeforeHeavy[e] = (form === 0 ? 1 : 2) + Math.floor(roll(e) * 2);
+  Enemy.ordinaryBeforeHeavy[e] = (form === bullForm ? 1 : 2) + Math.floor(roll(e) * 2);
   return true;
 }
-// The large crocodile falls on whoever is near. From farther off it springs at them as often.
-const heavyKind = (e: Entity, distance: number) => Enemy.form[e] === crocForm ? distance > crocCoilsFrom && (Temper.springs[e] || roll(e) < .55) ? "coil" : "slam"
-  : kindOf(e) === 0 ? "horn" : "jaws";
+// The crocodile falls on whoever is near. From farther off it springs at them as often.
+const heavyKind = (e: Entity, distance: number) => Enemy.form[e] !== crocForm ? "horn" : distance > crocCoilsFrom && (Temper.springs[e] || roll(e) < .55) ? "coil" : "slam";
 // The wolf makes up its mind after every attack: pounce from where it is, or
 // run all the way in and use its claws.
 function rakes(e: Entity) {
@@ -107,10 +104,10 @@ function finish(e: Entity, rest: number) {
 const origin = new Vector3();
 export function advanceAttacks(dt: number) {
   for (const e of melees) {
-    const form = fighterOf(e), last = Attacking.cycle[e], cycle = nextMeleeCycle(e, dt);
-    aimMelee(e, last < timingOf(form).release ? dt : (cycle - last) * bestiary[form].attackTime);
+    const form = Enemy.form[e], last = Attacking.cycle[e], cycle = nextMeleeCycle(e, dt);
+    aimMelee(e, last < meleeTiming[form].release ? dt : (cycle - last) * bestiary[form].attackTime);
     advance(e, cycle);
-    const distance = Attacking.distance[e], stumbles = form === ramForm && !Attacking.hit[e];
+    const distance = Attacking.distance[e], stumbles = form === ramFolk && !Attacking.hit[e];
     const travel = (at: number) => distance * attackTravel(form, at) + (stumbles ? stumbleTravel(at) : 0);
     // It does not creep any nearer than it needs to.
     const creeps = form === crocForm && !Melee.heavy.of(e) ? MathUtils.smoothstep(near(e), 1.7, 2.5) * (creepTravel(windupShare(form, Attacking.cycle[e])) - creepTravel(windupShare(form, last))) : 0;
@@ -165,21 +162,20 @@ function clout(e: Entity, move: JackalMelee, travel: number, dt: number) {
     : jackalMeleeTravel(move, cycle) - jackalMeleeTravel(move, last)), dt);
 }
 function aimMelee(e: Entity, dt: number) {
-  const form = fighterOf(e), croc = form === crocForm ? crocStrike(e) : undefined, prey = Enemy.prey[e], species = bestiary[form], observed = Runner.observed.at(prey), cycle = Attacking.cycle[e];
-  const beat = strikeBeat(form, cycle), bull = form === 0, steering = beat.phase >= species.releaseAt;
+  const form = Enemy.form[e], croc = form === crocForm ? crocStrike(e) : undefined, prey = Enemy.prey[e], species = bestiary[form], observed = Runner.observed.at(prey), cycle = Attacking.cycle[e];
+  const beat = strikeBeat(form, cycle), bull = form === bullForm, steering = beat.phase >= species.releaseAt;
   // Commit to a line as the feet set. A sidestep during the visible
   // windup can evade the rush, even before a leaper leaves the ground.
-  if (beat.beat === 0 && !steering && cycle >= timingOf(form).plant) return;
+  if (beat.beat === 0 && !steering && cycle >= meleeTiming[form].plant) return;
   if (steering && (!bull || beat.phase > .59)) return;
   const remaining = (species.contactAt - beat.phase) * species.attackTime * beat.span;
-  const maxLead = bull ? 3.8 : form === 3 ? 3 : 2.25, lead = Math.min(remaining + .07, maxLead / Math.max(1, observed.length()));
+  const maxLead = bull ? 3.8 : form === wolfFolk ? 3 : 2.25, lead = Math.min(remaining + .07, maxLead / Math.max(1, observed.length()));
   const dx = Position.x[prey] - Position.x[e] + lead * observed.x, dz = Position.z[prey] - Position.z[e] + lead * observed.y;
-  const yaw = heading(dx, dz) + (form === 1 ? Enemy.attackSide[e] * .32 : croc === crocStrikes.lash ? -Enemy.attackSide[e] * crocAside : 0), limit = (steering ? .85 : bull ? 4 : croc ? crocAims : 8) * dt;
+  const yaw = heading(dx, dz) + (croc === crocStrikes.lash ? -Enemy.attackSide[e] * crocAside : 0), limit = (steering ? .85 : bull ? 4 : croc ? crocAims : 8) * dt;
   Facing.yaw[e] += clamp(turnTo(Facing.yaw[e], yaw), -limit, limit);
   if (steering) return;
-  // Those drawn larger than the old animal strike from farther off.
-  const grown = bestiary[Enemy.form[e]].size / species.size, ahead = croc === crocStrikes.lash ? crocCreep - creepTravel(windupShare(form, cycle)) : 0, reach = Math.hypot(dx, dz) - ahead - (croc ?? attackOf(form)).reach * grown;
-  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === ramForm ? 1 : form === 4 ? 1.1 : 1.28), .12, (croc ?? species).lunge - (croc === crocStrikes.lash ? crocCreep : 0)) * beat.count;
+  const ahead = croc === crocStrikes.lash ? crocCreep - creepTravel(windupShare(form, cycle)) : 0, reach = Math.hypot(dx, dz) - ahead - (croc ?? meleeAttacks[form]).reach;
+  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === ramFolk ? 1 : form === hyenaFolk ? 1.1 : 1.28), .12, (croc ?? species).lunge - (croc === crocStrikes.lash ? crocCreep : 0)) * beat.count;
 }
 
 // ---- Once the body has its new pose
@@ -191,12 +187,12 @@ const stoodAt = (e: Entity, dt: number) => last.copy(Position.at(e)).addScaledVe
 
 export function releaseAttacks(dt: number) {
   for (const e of melees) {
-    const form = fighterOf(e), { contactAt } = bestiary[form], at = Position.at(e);
-    if (passed(e, timingOf(form).release)) fx.enemyStrikes(e, "melee", isHeavy(e));
+    const form = Enemy.form[e], { contactAt } = bestiary[form], at = Position.at(e);
+    if (passed(e, meleeTiming[form].release)) fx.enemyStrikes(e, "melee", isHeavy(e));
     if (passed(e, contactAt)) Melee.heavy.of(e) === "slam" ? quake(e) : fx.enemyLands(e, at);
     // The bull switches from strides to two posed braking steps.
     const done = Attacking.cycle[e] >= 1;
-    if (form === 0 && (passed(e, (contactAt + 1) / 2) || done)) fx.enemyBrakes(e, at, done);
+    if (form === bullForm && (passed(e, (contactAt + 1) / 2) || done)) fx.enemyBrakes(e, at, done);
     sweepClaws(e, dt);
     if (done) finish(e, 1.05 + roll(e) * .95);
   }
@@ -237,7 +233,7 @@ export function releaseAttacks(dt: number) {
 
 // The horn, the jaws, the claws: the body carries the blow.
 function sweepClaws(e: Entity, dt: number) {
-  const form = fighterOf(e), species = bestiary[form], { open } = attackOf(form), { radius, strength } = form === crocForm ? crocStrike(e) : attackOf(form), yaw = Facing.yaw[e];
+  const form = Enemy.form[e], species = bestiary[form], { open } = meleeAttacks[form], { radius, strength } = form === crocForm ? crocStrike(e) : meleeAttacks[form], yaw = Facing.yaw[e];
   const beat = strikeBeat(form, Attacking.cycle[e]), previous = strikeBeat(form, Attacking.before[e]), tail = sweepsTail(e, beat.phase);
   if (beat.beat !== previous.beat || (tail && previous.phase < .65)) Attacking.hit[e] = 0;
   if (Attacking.hit[e] || beat.phase < (tail ? .65 : open) || previous.phase >= (tail ? .91 : species.recoverAt + .025)) return;
@@ -246,7 +242,7 @@ function sweepClaws(e: Entity, dt: number) {
   for (let i = 0; i < count; i++) tipOf(e, i, start, from[i]);
   // A swing meant for one fighter can catch both.
   for (const f of living.standing) for (let i = 0; i < count; i++) {
-    if (fighterContact(from[i], to[i], Runner.before.at(f), Position.at(f), tail ? (.28 - .015 * i) * (form === crocForm ? species.size : 1) : radius) > 1) continue;
+    if (fighterContact(from[i], to[i], Runner.before.at(f), Position.at(f), tail ? (.28 - .015 * i) * species.size : radius) > 1) continue;
     Attacking.hit[e] = 1;
     strikeHero(f, e, Enemy.damage[e], Position.at(e), yaw, { strength, weight });
     break;

@@ -1,8 +1,9 @@
 import * as T from "three";
+import { folkBuild } from "./beastfolk";
 import { beastBind } from "./creatureSculpt";
 import { traceChimera, type ChimeraPart } from "./chimeraSkeleton";
 import { dayNight, daylightShader } from "./dayNight";
-import { jackalForm, monkeyForm, vultureForm } from "./bestiary";
+import { apeFolk, bullForm, crocForm, jackalForm, ramFolk, vultureForm } from "./bestiary";
 
 type Point = [number, number, number];
 type Piece = { node: T.Group; tip: Point; side: number; skeleton: number | ChimeraPart; boneToCut?: T.Matrix4 };
@@ -33,7 +34,7 @@ function anatomy(form: number | ChimeraPart, kind: string, tip: Point) {
     if(form!=="ramNeck" && form!=="lionNeck")templates.set(key,samples);
     return samples;
   }
-  const { shoulder, chest, neck, pelvis, nose } = beastBind[form];
+  const { shoulder, chest, neck, pelvis, nose } = folkBuild[form] ?? beastBind[form];
   const origin: Point = [0,0,0];
   const sides = [-1,1];
   if (kind === "spine") {
@@ -69,8 +70,8 @@ function anatomy(form: number | ChimeraPart, kind: string, tip: Point) {
       path([s*pelvis*1.2,.12,.045],[0,.12,0],.075,.044);
     }
   } else if (kind === "head") {
-    const r = form===0 ? .268 : form===vultureForm ? .13 : .163;
-    const length = form===1 ? .82 : form===monkeyForm ? .19 : form===jackalForm || form===0 ? .47 : .34;
+    const r = form===bullForm ? .268 : form===vultureForm ? .13 : .163;
+    const length = form===crocForm ? .82 : form===apeFolk ? .19 : form===jackalForm || form===bullForm ? .47 : .34;
     path([0,r,.17*r],[0,1.24*r,-.31*r],r*.87,r*.94,.92);
     path([0,1.47*r,-.55*r],[0,.41*r,-length],r*.47,r*.28,.85);
     for (const s of sides) {
@@ -80,18 +81,18 @@ function anatomy(form: number | ChimeraPart, kind: string, tip: Point) {
       path([s*r*.72,r*1.61,-.52*r],[s*r*.71,r*1.23,.39*r],r*.15,r*.09,.77);
       path([s*r*.88,r*.69,-.67*r],[s*r*.27,.07,-length],r*.24,.029);
       for (let j=0; j<5; j++) bead([s*r*(.24+j*.11),.05,-length+j*.044],.023,.92);
-      if (form===0) {
+      if (form===bullForm) {
         const horn:Point[] = [[.17,.42,-.095],[.35,.37,-.11],[.51,.35,-.14],[.64,.46,-.11],
           [.68,.59,-.13],[.64,.71,-.21],[.55,.78,-.31],[.51,.8,-.39]];
         for (const p of horn) p[0]*=s;
         for (let j=1; j<horn.length; j++) path(horn[j-1],horn[j],.138-.016*j,.122-.016*j,.77-.06*j);
-      } else if (form===2) {
+      } else if (form===ramFolk) {
         path([s*.1,.21,0],[s*.21,.36,.06],.084,.055,.82);
         path([s*.21,.36,.06],[s*.225,.61,.23],.055,.015,.71);
       }
     }
   } else if (kind==="jaw") {
-    const width = form===0 ? .116 : .079;
+    const width = form===bullForm ? .116 : .079;
     for (const s of sides) {
       const hinge:Point = [s*width,tip[1]-.023,tip[2]*.29];
       const chin:Point = [s*width*.59,tip[1],tip[2]];

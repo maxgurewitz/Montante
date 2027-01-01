@@ -213,9 +213,7 @@ function thighLames(u: number, t: number, relief: number) {
 }
 
 export const cuirassierCut: ArmorCut = {
-  half, fold, hem, collar, detail: 3, neck: .410, articulated: { waist: .915, overlap: .050 },
-  // The caps move with the arms, so they are models of their own.
-  shoulder() {},
+  half, fold, hem, collar, neck: .410, waist: .915, overlap: .050,
   tasset: thighLames,
   lames: [0, .165, .235, .305, .375, .445, .515, .585, .655, .730, .820, 1],
   keepers: [.53, .80],
@@ -230,9 +228,6 @@ export const slidingLames = [
   { turn: .45, place: 0 }, { turn: .72, place: .62 }, { turn: .90, place: .90 },
 ] as const;
 
-// Drop the cloth-like blend between two bones that the stock armor uses.
-const rigid = (s: Surface): Splat[] => s.items.map(({ parentWeight, parentSlope, ...item }) => item);
-
 // In the frame of the spine.
 export function skirt(): Splat[] {
   const s = new Surface();
@@ -246,20 +241,18 @@ export function skirt(): Splat[] {
     const p = p0(Math.PI * 2 * u), k = lerp(.90, .58, v);
     return vector(p.x * k, p.y + .085 * v, p.z * k);
   }, 44, 6, 0x15120f, { m: 0, rough: .94, continuous: true });
-  return rigid(s);
+  return s.items;
 }
 // The rest are in the frame of the thigh.
 export function slidingLame(side: number, index: number): Splat[] {
   const s = new Surface();
   tassetLames(s, side, cuirassierCut, index, index + 1);
   if (!index) tassetStraps(s, side, cuirassierCut);
-  return rigid(s);
+  return s.items;
 }
 export function fixedLames(s: Surface, side: number) {
-  const own = new Surface();
-  tassetLames(own, side, cuirassierCut, slidingLames.length, cuirassierCut.lames.length - 1);
-  tassetKeepers(own, side, cuirassierCut);
-  s.items.push(...rigid(own));
+  tassetLames(s, side, cuirassierCut, slidingLames.length, cuirassierCut.lames.length - 1);
+  tassetKeepers(s, side, cuirassierCut);
 }
 // What each sliding lame turns about: the hem, then the middle of the leg.
 export function lamePivot(side: number, index: number) {
