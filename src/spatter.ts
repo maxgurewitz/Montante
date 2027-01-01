@@ -103,13 +103,13 @@ export class FighterBlood {
       .getObjectByName("spine")!
       .localToWorld(new T.Vector3(0, 0.23, 0));
     const distance = blow.point.distanceTo(target);
-    const reach = 2.7 + Math.min(0.5, blow.speed * 0.012);
-    if (distance > reach) return;
+    const range = 2.7 + Math.min(0.5, blow.speed * 0.012);
+    if (distance > range) return;
     // Trace a fan of returning drops. The first skin, cloth or plate along
     // each ray catches the drop and shields the surfaces behind it.
     const p = new T.Vector3(), rotated=new T.Vector3(), chart=new T.Vector2();
     let clothPosed = false;
-    const bounds = new T.Box3();
+    const bounds = new T.Box3(), reach = new T.Box3();
     for (const part of this.parts) {
       const {mesh,inverse,cloth,hinge}=part;
       inverse.copy(mesh.matrixWorld).invert();
@@ -131,7 +131,7 @@ export class FighterBlood {
     // high cut carries it toward the chest and shoulder harness.
     target.y+=T.MathUtils.clamp(.75*(blow.point.y-target.y),-.65,.31);
     const sprayCount = Math.ceil(
-      (lethal ? 11 : 6) * (1 - (0.5 * distance) / reach),
+      (lethal ? 11 : 6) * (1 - (0.5 * distance) / range),
     );
     const segmentEnd = new T.Vector3(), point = new T.Vector3(),
       localRay = new T.Ray();
@@ -148,7 +148,7 @@ export class FighterBlood {
         .clone()
         .addScaledVector(
           direction.normalize(),
-          Math.min(reach, distance + 0.45),
+          Math.min(range, distance + 0.45),
         );
       const apex = blow.point.clone().lerp(end, 0.55);
       apex.y += i % 3 === 0 ? 0.55 + rand() * 0.32 : 0.08;
@@ -174,26 +174,31 @@ export class FighterBlood {
             }
             clothPosed = true;
           }
+          // Thousands of samples for every drop, so plain numbers all through.
+          const {x:ox,y:oy,z:oz}=localRay.origin, {x:dx,y:dy,z:dz}=localRay.direction, {clothPoints}=this;
           const consider = (j:number) => {
-            if (cloth) p.fromArray(this.clothPoints,3*j);
+            let {x,y,z}=p;
+            if (cloth) { x=clothPoints[3*j]; y=clothPoints[3*j+1]; z=clothPoints[3*j+2]; }
             else {
               p.fromBufferAttribute(samples,j);
               if(p.y<elbow)return;
               const weight=hinge?.weights.getX(j);
               if(hinge && weight) p.lerp(rotated.copy(p).applyQuaternion(hinge.undo),weight);
+              ({x,y,z}=p);
             }
-            if (localRay.distanceSqToPoint(p) > width * width) return;
-            const along = p.sub(localRay.origin).dot(localRay.direction);
-            if (along > 0 && along < nearest) {
-              nearest = along;
-              receiver = mesh;
-              point.fromBufferAttribute(samples, j);
-            }
+            const along = (x-ox)*dx+(y-oy)*dy+(z-oz)*dz;
+            if (!(along > 0 && along < nearest)) return;
+            const ex=ox+along*dx-x, ey=oy+along*dy-y, ez=oz+along*dz-z;
+            if (ex*ex+ey*ey+ez*ez > width * width) return;
+            nearest = along;
+            receiver = mesh;
+            point.fromBufferAttribute(samples, j);
           };
           const cells = cloth ? undefined : skinCells(mesh.geometry);
           if (cells) {
             bounds.setFromPoints([localRay.origin,localRay.at(nearest,segmentEnd)]).expandByScalar(width+part.travel);
-            for (const cell of cells) if (cell.bounds.intersectsBox(bounds)) {
+            // The box around a slanting path holds most of a part. Ask the path itself.
+            for (const cell of cells) if (cell.bounds.intersectsBox(bounds) && localRay.intersectsBox(reach.copy(cell.bounds).expandByScalar(width+part.travel+1e-5))) {
               for (const j of cell.indices) if (j % 2 === 0) consider(j);
             }
           } else {

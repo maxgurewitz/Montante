@@ -38,7 +38,7 @@ bool behindFront(float depth) {
 
 // These only change how a surface is painted. Without them, stained and clean
 // surfaces share a program.
-const paint = ["BAKED_FIGHTER", "FIGHTER_BLOOD", "BLADE_BLOOD", "FIGHTER_INJURY", "EYE_BLOOD", "FAIRY_HEAL", "LIFT_OCCUPANT", "RIDING_OUTFIT", "HORN_GRAIN"];
+const paint = ["BAKED_FIGHTER", "FIGHTER_BLOOD", "BLADE_BLOOD", "FIGHTER_INJURY", "EYE_BLOOD", "FAIRY_HEAL", "LIFT_OCCUPANT", "RIDING_OUTFIT", "HORN_GRAIN", "BODY_SHADE"];
 
 const lion = ["CHIMERA_STUDY", "CHIMERA_HIDE", "CHIMERA_RAM"];
 

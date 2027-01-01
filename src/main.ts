@@ -541,6 +541,7 @@ function draw(dt: number) {
   stage.follow();
   study.showSeason();
   study.showWeather();
+  study.shadeCast();
   stage.snow.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, show.hounds, clock, moving ? dt : 0, middle);
   heat.begin();

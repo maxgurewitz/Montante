@@ -649,6 +649,7 @@ small {
 #winter-tools #season-music button[aria-pressed=true] { background:#8a5f2f; border-color:#ffdea2; }
 #winter-tools #theme-position { width:11rem; }
 #game[data-music] #winter-tools > :not(#season-music, .for-music) { display:none; }
+#game[data-shades] :is(#season-turn, #snow-choice, label:has(#season-moment), label:has(#season)) { display:none; }
 #weather-tools { flex:1 1 100%; display:flex; flex-wrap:wrap; justify-content:center; gap:.3rem .8rem; padding:.3rem 0 0; }
 #weather-kinds { flex:1 1 100%; display:grid; grid-template-columns:repeat(5,1fr); gap:.4rem; }
 #winter-tools #weather-tools button { min-width:5.5rem; min-height:38px; padding:.1rem .5rem; line-height:1.15; font-variant:small-caps; text-transform:none; }

@@ -6,7 +6,7 @@ import { cyclopsScript } from "./src/cyclopsScript";
 import { fairyScript } from "./src/fairyScript";
 import { grizzlyScript } from "./src/grizzlyScript";
 import { bakeVoice } from "./tools/bake_fairy_voice.mjs";
-import { modelPath } from "./tools/model_path.mjs";
+import { modelPath, shadePath } from "./tools/model_path.mjs";
 
 const speeches = new Map<string, readonly [name: string, script: ReadonlyMap<string, string>]>([
   ["virtual:fairy-speech", ["fairy", fairyScript]], ["virtual:cyclops-speech", ["cyclops", cyclopsScript]],
@@ -24,7 +24,7 @@ const edition = () => {
 };
 // A build bakes the models if nobody has yet. The dev server takes a file that
 // matches the sources, and otherwise the page carves its models itself.
-let building = false;
+let building = false, studies = true;
 const modelFile = () => {
   const root = import.meta.dirname, path = modelPath(root);
   if (building && !existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_models.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
@@ -38,7 +38,7 @@ export default defineConfig({
   optimizeDeps: { esbuildOptions: { supported } },
   plugins: [{
     name: "bake-models",
-    configResolved({ command }) { building = command === "build"; },
+    configResolved({ command, mode }) { building = command === "build"; studies = !building || mode === "qa"; },
     resolveId(source) { if (source === "virtual:models") return "\0" + source; },
     load(source) {
       if (source !== "\0virtual:models") return;
@@ -53,6 +53,16 @@ export default defineConfig({
     resolveId(source) { if (source === "virtual:hero-face") return "\0" + source; },
     load(source) {
       if (source === "\0virtual:hero-face") return `export default "${building ? "" : readFileSync(import.meta.dirname + "/src/heroFace.bin", "base64")}";`;
+    },
+  }, {
+    // How bodies shade themselves. Only a fixture asks for it.
+    name: "body-shade",
+    resolveId(source) { if (source === "virtual:body-shade") return "\0" + source; },
+    load(source) {
+      if (source !== "\0virtual:body-shade") return;
+      const root = import.meta.dirname, path = shadePath(root);
+      if (studies && !existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_shade.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
+      return studies ? `import url from ${JSON.stringify(normalizePath(path) + "?url")}; export { url };` : "export const url = undefined;";
     },
   }, {
     name: "bake-speech",

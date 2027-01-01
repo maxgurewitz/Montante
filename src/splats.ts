@@ -2,6 +2,7 @@ import { frontShader, frontUniforms } from "./solidFront";
 import { baked } from "./baked";
 import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
+import { bodyShadeVertex } from "./bodyShade";
 import { cloudShader, cloudUniforms, fighterLightShader } from "./cloudLight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
@@ -218,6 +219,7 @@ flat varying vec2 clothUVStep;
 #if defined(REWARD_SURFACE) || defined(KEEPER_CLOTH) || defined(CHARTED_CLOTH)
 attribute vec3 rewardChart;
 #endif
+${bodyShadeVertex}
 vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
@@ -869,6 +871,10 @@ void main() {
   #ifdef LIFT_OCCUPANT
     cabinLight = liftDaylight((worldToLift * vec4(worldCenter,1.)).xyz);
   #endif
+  #ifdef BODY_SHADE
+    vec3 upright=normalize(axes[2]);
+    bodyLight=shadeBody(worldCenter,transpose(mat3(viewMatrix))*(dot(upright,c)>0. ? -upright : upright),mat3(modelMatrix));
+  #endif
   emberLight = vec4(0.);
   // Only the starting abbey contains braziers. Evaluate their falloff once per
   // primitive, choosing the nearest since the four light pools do not overlap.
@@ -1076,6 +1082,8 @@ uniform float graftRust;
 #endif
 #ifdef SWORD_AMETHYST
 uniform float amethystPulse;
+// How far the stone has faded away, setting and all.
+uniform float amethystGone;
 #endif
 #ifdef FAIRY_HEAL
 uniform float fairyHealing;
@@ -1102,6 +1110,9 @@ varying mat3 inverseAxes;
 varying vec2 cameraSlope;
 #endif
 varying vec3 baseColor;
+#ifdef BODY_SHADE
+flat varying vec2 bodyLight;
+#endif
 flat varying vec4 emberLight;
 #ifdef FITTED_STEEL
 uniform sampler2D steelFinish;
@@ -1475,6 +1486,10 @@ void main() {
       rusty=max(smoothstep(0.,.3,graftRust*5.2-.85*pit-.35*flake-.25*clamp(left,0.,1.)),step(0.,eaten)*(1.-smoothstep(0.,.10,holds-eaten)));
     }
   #endif
+  #ifdef SWORD_AMETHYST
+    // It thins out grain by grain, once the light in it has sunk.
+    if(amethystGone>0. && .55*paintField(surface*230.+3.1)+.45*paintField(surface*610.+8.7)<smoothstep(.34,1.,amethystGone))discard;
+  #endif
   #ifdef CUT_SECTION
   if (dot(vec4(surface,1.),cutPlane)<0.) discard;
   #endif
@@ -1524,6 +1539,9 @@ void main() {
   float hornOpen=1.;
   #endif
   float cloud = cloudSun(cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
+  #ifdef BODY_SHADE
+    cloud*=bodyLight.x;
+  #endif
   float incidence=dot(normalWorld,key)+(coarse-.5)*.13;
   float sunlight,sky;
   vec3 directLight=daylight.direct, ambientLight=daylight.ambient;
@@ -1540,6 +1558,12 @@ void main() {
     sunlight=cloud*skyDiffuse(incidence);
     sky=smoothstep(-.8,.9,normalWorld.y);
   }
+  vec3 skyHere=daylight.ambient, sunHere=daylight.direct;
+  #ifdef BODY_SHADE
+    // Warm earth fills a shadow on a body as much as the blue sky does.
+    vec3 shadowTint=bodyLight.y*mix(vec3(1.),dot(ambientLight,vec3(.28,.56,.16))*vec3(1.10,.96,.86)/max(ambientLight,vec3(.001)),.5*max(0.,1.-bodyLight.x));
+    ambientLight*=shadowTint; skyHere*=shadowTint; sunHere*=min(1.,bodyLight.x);
+  #endif
   vec3 fillLight = ambientLight*(.59+.68*sky);
   vec3 illumination = fillLight + sunlight*directLight;
   vec3 emberColor = vec3(1.0,.284,.056) * emberLight.w;
@@ -1630,7 +1654,7 @@ void main() {
       vec3 patina=baseColor*mix(.68,1.20,mottle)*mix(.74,1.,smoothstep(-.105,.015,surface.y));
       patina+=vec3(.15,.13,.066)*pock;
       float sheen=pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),13.);
-      lit=patina*illumination+daylight.direct*sheen*(.067+.045*mottle)*(1.-.65*pock);
+      lit=patina*illumination+sunHere*sheen*(.067+.045*mottle)*(1.-.65*pock);
     }
   #endif
   #ifdef REWARD_SURFACE
@@ -1670,7 +1694,7 @@ void main() {
         float pile=sqrt(dot(scan,vec3(.35,.52,.13)));
         float rim=pow(1.-abs(dot(normalWorld,viewDirection)),2.);
         lit=baseColor*(.65+2.8*pile)*(illumination+vec3(.52,.38,.39)*rim);
-      }else lit=mix(lit,scan*(.88*daylight.ambient+.68*illumination),tile==2.?.97:tile==4.?.72:.82);
+      }else lit=mix(lit,scan*(.88*skyHere+.68*illumination),tile==2.?.97:tile==4.?.72:.82);
     }else if(textile.z>=0.){
       float tile=textile.z;
       vec2 uv=textile.xy;
@@ -1684,7 +1708,7 @@ void main() {
       vec2 offset=vec2(mod(tile,3.),1.-floor(tile/3.));
       vec3 albedo=texture2D(rewardAtlas,(offset+clamp(uv,.015,.985))/vec2(3.,2.)).rgb;
       float exposure=tile<.5?1.64:tile==3.?2.65:tile==2.?2.30:1.52;
-      vec3 dyed=albedo*exposure*(.80*daylight.ambient+.47*illumination);
+      vec3 dyed=albedo*exposure*(.80*skyHere+.47*illumination);
       if(tile==2.)dyed=lit*(.64+3.4*sqrt(dot(albedo,vec3(.26,.55,.19))));
       lit=mix(lit,dyed,tile<.5?.94:tile==4.?.80:.67);
     }
@@ -1722,7 +1746,7 @@ void main() {
     #endif
     vec3 pigment=roughness>.8?mix(baseColor,fur*vec3(.75,.72,.68),.82):
       roughness>.5?mix(baseColor,fur,.61):baseColor;
-    lit=pigment*(1.16*fillLight+.67*sunlight*daylight.direct+fireDiffuse*emberColor*.25);
+    lit=pigment*(1.16*fillLight+.67*sunlight*sunHere+fireDiffuse*emberColor*.25);
   #endif
   #ifdef CHIMERA_HIDE
   vec2 hideUV=1.-abs(mod(vec2(surface.x+.63*surface.z,surface.y+.31*surface.z)*1.85,2.)-1.);
@@ -1741,7 +1765,7 @@ void main() {
       // Worn horn.
       float shine=pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),34.);
       float grain=paintField(surface*vec3(160.,60.,160.));
-      lit=baseColor*(.72+.5*grain)*(1.15*fillLight+.6*sunlight*daylight.direct)+daylight.direct*.11*shine;
+      lit=baseColor*(.72+.5*grain)*(1.15*fillLight+.6*sunlight*sunHere)+sunHere*.11*shine;
     }else{
       vec3 nz=vec3(0.,0.,1.);
       vec3 localN=nz+2.*cross(splatRotation.xyz,cross(splatRotation.xyz,nz)+splatRotation.w*nz);
@@ -1756,13 +1780,13 @@ void main() {
       else if(roughness>.50)hide=grizzlyHide(vec2(2.,1.),surface,localN,2.4);
       else hide=grizzlyHide(vec2(1.,1.),surface,localN,4.2);
       hidePigment=hide*baseColor*2.;
-      lit=hidePigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
+      lit=hidePigment*(1.30*fillLight+.52*sunlight*sunHere+emberColor*(.16+.50*fireDiffuse));
       // The sky catches the nap along the edge of every limb, and so sets the
       // brown of the coat off from the brown of the ground.
       float edge=1.-abs(dot(normalWorld,viewDirection));
       // Where hair grows, the hair does that.
-      lit+=(roughness>.80 ? .12 : 1.)*(.055+.9*hidePigment)*daylight.ambient*edge*edge*edge*(.35+.65*smoothstep(-.4,.7,normalWorld.y));
-      if(roughness<.70)lit+=daylight.direct*.05*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),18.);
+      lit+=(roughness>.80 ? .12 : 1.)*(.055+.9*hidePigment)*skyHere*edge*edge*edge*(.35+.65*smoothstep(-.4,.7,normalWorld.y));
+      if(roughness<.70)lit+=sunHere*.05*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),18.);
     }
   }
   #endif
@@ -1806,17 +1830,17 @@ void main() {
       vec4 face=studyView(0.,vec2(plate.x,furY)),side=studyView(1.,vec2(plate.z,furY));
       float weight=smoothstep(.27,.88,abs(localN.x));
       pigment=mix(pigment,mix(face.rgb,side.rgb,weight*side.a),.80);
-      lit=pigment*(1.12*fillLight+.52*diffuse*daylight.direct);
+      lit=pigment*(1.12*fillLight+.52*diffuse*sunHere);
     }else{
       float enamel=1.-smoothstep(.29,.40,roughness);
       float cavity=mix(.23,1.,exposure)*mix(.84,1.,enamel);
       #ifdef HORN_GRAIN
       hornPigment=pigment;hornOpen=cavity;
       #endif
-      vec3 light=daylight.ambient*(.54+.35*max(n.y,0.))+.76*daylight.direct*diffuse
+      vec3 light=skyHere*(.54+.35*max(n.y,0.))+.76*sunHere*diffuse
         +emberColor*.28*fireDiffuse;
       lit=pigment*light*cavity*(.91+.14*grain);
-      lit+=daylight.direct*.16*sheen*cavity*mix(.27,1.,enamel);
+      lit+=sunHere*.16*sheen*cavity*mix(.27,1.,enamel);
       if(enamel>.5){
         // Broad reflected sky and a narrow catchlight roll over polished enamel.
         vec3 reflection=reflect(-viewDirection,n);
@@ -1824,9 +1848,9 @@ void main() {
         float skyband=exp(-18.*band*band)*smoothstep(-.6,.6,-reflection.z);
         #ifdef GRIZZLY_COAT
         // Old, stained teeth hardly mirror the sky.
-        lit=lit*vec3(.92,.82,.64)+daylight.ambient*.03*skyband*cavity;
+        lit=lit*vec3(.92,.82,.64)+skyHere*.03*skyband*cavity;
         #else
-        lit+=daylight.ambient*.13*skyband*cavity;
+        lit+=skyHere*.13*skyband*cavity;
         #endif
       }else if(abs(roughness-.49)<.003){
         float papillae=paintField(surface*vec3(426.,178.,341.));
@@ -1836,7 +1860,7 @@ void main() {
         // Wet, with small buds that break up the shine.
         float buds=smoothstep(.45,.75,paintField(surface*vec3(610.,300.,520.)));
         lit=pigment*light*(.62+.38*exposure)*(.76+.34*papillae-.16*buds);
-        lit+=(daylight.direct*.30*pow(max(0.,dot(n,normalize(lamp+viewDirection))),46.)+daylight.ambient*.10*pow(max(0.,1.-abs(dot(n,viewDirection))),2.))*(.25+1.3*papillae);
+        lit+=(sunHere*.30*pow(max(0.,dot(n,normalize(lamp+viewDirection))),46.)+skyHere*.10*pow(max(0.,1.-abs(dot(n,viewDirection))),2.))*(.25+1.3*papillae);
         #endif
       }
     }
@@ -1844,8 +1868,8 @@ void main() {
   #endif
   #if defined(CENTIPEDE_FACE) || defined(MINOTAUR)
   if(metal==-8.){
-    lit=baseColor*(.69*fillLight+.32*sunlight*daylight.direct)
-      +daylight.direct*.038*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),42.);
+    lit=baseColor*(.69*fillLight+.32*sunlight*sunHere)
+      +sunHere*.038*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),42.);
     #ifdef MINOTAUR
       // Muzzle leather follows the nostril hollows across the whole nose.
       vec2 uv=vec2(.504-.49*surface.x,.626-.84*(surface.y-.169));
@@ -1853,7 +1877,7 @@ void main() {
       float nose=1.-step(.4,roughness);
       float wet=pow(max(0.,dot(normalWorld,normalize(viewDirection+key))),28.);
       lit*=mix(vec3(1.),.51+3.2*leather,nose);
-      lit+=daylight.direct*.038*wet*(.34+coarse)*smoothstep(.003,.041,baseColor.r)*nose;
+      lit+=sunHere*.038*wet*(.34+coarse)*smoothstep(.003,.041,baseColor.r)*nose;
     #endif
   }else
   #endif
@@ -1873,8 +1897,8 @@ void main() {
     // The nose is a person's: bare, weathered and a little greasy.
     float pore=paintField(surface*420.);
     hidePigment=baseColor*(.72+.38*coarse+.22*pore);
-    lit=hidePigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
-    lit+=daylight.direct*.075*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),22.)*(.5+pore);
+    lit=hidePigment*(1.30*fillLight+.52*sunlight*sunHere+emberColor*(.16+.50*fireDiffuse));
+    lit+=sunHere*.075*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),22.)*(.5+pore);
   #endif
   }else if(metal==-7.){
     #ifdef MINOTAUR
@@ -1898,7 +1922,7 @@ void main() {
       #endif
     #endif
     lit=mix(skin,baseColor,.16*(1.-smoothstep(.75,.95,roughness)))*
-      (1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
+      (1.30*fillLight+.52*sunlight*sunHere+emberColor*(.16+.50*fireDiffuse));
   }else
   #endif
   if(metal>=0.){
@@ -2061,21 +2085,21 @@ void main() {
     pigment=mix(pigment,vec3(.235,.135,.105)*(.66+.62*coarse),pad);
     hidePigment=pigment;
     #endif
-    lit=pigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
+    lit=pigment*(1.30*fillLight+.52*sunlight*sunHere+emberColor*(.16+.50*fireDiffuse));
     #ifdef VULTURE
     // Keratin has a narrow, worn highlight. Keep the red skin matte and
     // the feathered areas dark even when the sun is high.
     float horn=plateRow<.5 ? 1.-smoothstep(.18,.36,coord.z) : 0.;
     float worn=paintField(surface*vec3(127.,131.,67.));
     float gloss=pow(max(dot(normalWorld,normalize(viewDirection+key)),0.),mix(16.,34.,horn));
-    lit+=daylight.direct*gloss*mix(.024,.107,horn)*(.3+.89*worn);
+    lit+=sunHere*gloss*mix(.024,.107,horn)*(.3+.89*worn);
     #endif
     #ifdef JACKAL_COAT
     float nap=clamp((.82-roughness)/.65,0.,1.);
     if(nap>.001){
       vec3 tangent=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
       float gloss=coatLuster(tangent,normalWorld,viewDirection,key);
-      lit+=nap*(.032+.066*coarse)*gloss*daylight.direct;
+      lit+=nap*(.032+.066*coarse)*gloss*sunHere;
     }
     #endif
   } else
@@ -2101,8 +2125,8 @@ void main() {
     #endif
     vec3 sheen=normalize(viewDirection+key);
     float gloss=pow(max(0.,dot(normalWorld,sheen)),19.);
-    lit=skin*wear*(1.33*fillLight+.81*sunlight*daylight.direct+.45*emberColor*fireDiffuse)
-      +daylight.direct*gloss*(.022+.044*grain);
+    lit=skin*wear*(1.33*fillLight+.81*sunlight*sunHere+.45*emberColor*fireDiffuse)
+      +sunHere*gloss*(.022+.044*grain);
   }
   #endif
   #if defined(JACKAL_COAT) && !defined(REBUILT_CREATURE) && defined(CHIMERA_GAZE)
@@ -2135,7 +2159,7 @@ void main() {
     // Black lids, moist along the rim.
     float rim=1.-smoothstep(.56,.68,roughness);
     lit=vec3(.0042,.0036,.0040)*illumination*(.6+.8*coarse)
-      +rim*.03*daylight.direct*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),24.);
+      +rim*.03*sunHere*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),24.);
   }else if(metal==0. && roughness>.5){
     // A short coat, seen as hairs that run down the length of each patch.
     vec4 turn=splatRotation;
@@ -2183,8 +2207,8 @@ void main() {
     vec3 bill=vulturePatch(vec2(.454,.53)+detail*vec2(.094,.22));
     pigment=mix(pigment,baseColor*(.38+1.44*bill),horn);
     float shine=pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),mix(13.,36.,horn));
-    lit=pigment*(1.19*fillLight+.54*daylight.direct*sunlight+emberColor*(.16+.5*fireDiffuse))
-      +daylight.direct*shine*mix(.012,.084,horn);
+    lit=pigment*(1.19*fillLight+.54*sunHere*sunlight+emberColor*(.16+.5*fireDiffuse))
+      +sunHere*shine*mix(.012,.084,horn);
     #else
     // Reuse the side study's creased wattle hide across the neck and
     // exposed digits. Stay within the folds, away from the beak and eyes.
@@ -2202,8 +2226,8 @@ void main() {
   }else
   #endif
   if(metal==-8.){
-    lit=baseColor*(.65*fillLight+.38*sunlight*daylight.direct)
-      +daylight.direct*.084*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),42.);
+    lit=baseColor*(.65*fillLight+.38*sunlight*sunHere)
+      +sunHere*.084*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),42.);
   }else if(metal < -8.5){
     // The rachis bends through a two-sided vane. Filter out the individual
     // barbs as they become subpixel, retaining the distinct overlapping tips.
@@ -2228,8 +2252,8 @@ void main() {
       +vec3(.017,.014,.011)*wear+vec3(.065,.057,.047)*shaft*(1.-.84*t)*(.31+.69*detail);
     vec3 axis=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
     float gloss=pow(max(0.,1.-abs(dot(axis,normalize(viewDirection+key)))),9.);
-    lit=pigment*(fillLight+daylight.direct*(.22+.68*sunlight)+emberColor*fireDiffuse)
-      +daylight.direct*vec3(.019,.023,.032)*gloss*(.4+seed);
+    lit=pigment*(fillLight+sunHere*(.22+.68*sunlight)+emberColor*fireDiffuse)
+      +sunHere*vec3(.019,.023,.032)*gloss*(.4+seed);
   } else
   #endif
   if(metal < -1.5 && metal > -2.5){
@@ -2246,18 +2270,18 @@ void main() {
     vec3 front=texture2D(beastFront,vec2((faceSpec.w+frontU)/5.,frontV)).rgb;
     float temple=smoothstep(faceSpec.y+.015,faceSpec.y+.17,h.z)*smoothstep(.40,.92,abs(across));
     hide=mix(front,hide,temple);
-    vec3 fill=fillLight+.62*sunlight*daylight.direct+.42*emberColor*fireDiffuse;
+    vec3 fill=fillLight+.62*sunlight*sunHere+.42*emberColor*fireDiffuse;
     lit=hide*fill;
     float eye=1.-smoothstep(.045,.105,length((vec2(u,v)-vec2(.64,.64))*vec2(1.,1.35)));
     lit+=vec3(.13,.105,.073)*eye*pow(max(dot(reflect(-viewDirection,normalWorld),key),0.),32.);
   }else if(metal < -4.5){
     vec3 h=surface/headScale;
     vec2 uv=vec2(clamp(.5+h.x*2.4,.03,.97),clamp(.12+1.4*h.y+.1*h.z,.025,.25));
-    lit=texture2D(beastFront,vec2((faceSpec.w+uv.x)/5.,uv.y)).rgb*(fillLight+.46*sunlight*daylight.direct);
+    lit=texture2D(beastFront,vec2((faceSpec.w+uv.x)/5.,uv.y)).rgb*(fillLight+.46*sunlight*sunHere);
   }else if(metal < -3.5){
     vec2 uv=fract(vec2(surface.z*4.+surface.x*4.1,surface.y*5.));
     vec3 hide=texture2D(beastHide,vec2((1.+.10+uv.x*.26)/5.,.47+uv.y*.26)).rgb;
-    lit=mix(lit,hide*(1.25*fillLight+.48*sunlight*daylight.direct),.66);
+    lit=mix(lit,hide*(1.25*fillLight+.48*sunlight*sunHere),.66);
   }else if(metal < -2.5){
     // Mirror at boundaries to keep the dye and grain continuous across splats.
     vec2 uv=1.-abs(mod(vec2((surface.x+.67*surface.z)*4.4,surface.y*3.8),2.)-1.);
@@ -2266,7 +2290,7 @@ void main() {
     // Short interlocking locks support the sparse, light-catching guard hairs.
     vec2 strandUV=.5+.5*unitSurface.xy;
     vec3 strands=texture2D(guardHair,strandUV).rgb;
-    lit=baseColor*(1.24*fillLight+.50*sunlight*daylight.direct+.26*emberColor)*(.63+.58*grain+.63*strands.r);
+    lit=baseColor*(1.24*fillLight+.50*sunlight*sunHere+.26*emberColor)*(.63+.58*grain+.63*strands.r);
     #else
     vec2 coatUV=vec2(.54+.28*uv.x,.77+.21*uv.y);
     vec3 pelt=texture2D(beastFront,vec2((faceSpec.w+coatUV.x)/5.,coatUV.y)).rgb;
@@ -2307,19 +2331,19 @@ void main() {
     #endif
     vec3 tangent=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
     float sheen=pow(sqrt(max(0.,1.-pow(abs(dot(tangent,normalize(key+viewDirection))),2.))),14.);
-    lit=baseColor*(1.33*fillLight+(.45*sunlight+.22*sheen)*daylight.direct)*(.39+1.30*fiber.r)
+    lit=baseColor*(1.33*fillLight+(.45*sunlight+.22*sheen)*sunHere)*(.39+1.30*fiber.r)
       +baseColor*emberColor*.23;
     #ifdef VULTURE
       lit*=.81+.43*t+.42*filament;
-      lit+=vec3(.033,.029,.023)*daylight.direct*(.26+.74*sheen)*t;
+      lit+=vec3(.033,.029,.023)*sunHere*(.26+.74*sheen)*t;
     #endif
     #ifdef HOUND_SKIN
       // Each hair is lit as part of the body beneath it, and shines along it.
       vec3 bodyNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*vec3(0.,0.,1.));
       bodyNormal=faceforward(bodyNormal,-viewDirection,bodyNormal);
       float hairSun=cloud*skyDiffuse(dot(bodyNormal,key));
-      lit=baseColor*(1.25*ambientLight*(.55+.6*smoothstep(-.8,.9,bodyNormal.y))+1.05*hairSun*daylight.direct)*(.55+.9*fiber.r);
-      lit+=(.012+.062*fiber.r)*(cloud*coatLuster(tangent,bodyNormal,viewDirection,key)*daylight.direct
+      lit=baseColor*(1.25*ambientLight*(.55+.6*smoothstep(-.8,.9,bodyNormal.y))+1.05*hairSun*sunHere)*(.55+.9*fiber.r);
+      lit+=(.012+.062*fiber.r)*(cloud*coatLuster(tangent,bodyNormal,viewDirection,key)*sunHere
         +coatLuster(tangent,bodyNormal,viewDirection,emberLight.xyz)*emberColor)
         +.045*fiber.r*ambientLight*(.22+pow(1.-max(0.,dot(bodyNormal,viewDirection)),2.))*smoothstep(-.25,.95,bodyNormal.y);
     #endif
@@ -2327,7 +2351,7 @@ void main() {
       vec3 coatNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*vec3(0.,0.,1.));
       float glint=coatLuster(tangent,coatNormal,viewDirection,key);
       float glimmer=coatLuster(tangent,coatNormal,viewDirection,emberLight.xyz);
-      lit+=(.11+.17*fiber.r)*(glint*daylight.direct+glimmer*emberColor);
+      lit+=(.11+.17*fiber.r)*(glint*sunHere+glimmer*emberColor);
     #endif
   }
   #endif
@@ -2367,7 +2391,7 @@ void main() {
     {
       reflection=skyReflection(reflected,roughness);
       float reflectedKey=max(dot(reflected,key),0.);
-      reflection+=2.65*daylight.direct*pow(reflectedKey,mix(54.,12.,roughness+.17*daylight.diffusion*(1.-roughness)));
+      reflection+=2.65*sunHere*pow(reflectedKey,mix(54.,12.,roughness+.17*daylight.diffusion*(1.-roughness)));
     }
     if (emberLight.w > 0.) {
       float fireGlint = pow(max(0.,dot(reflected,emberLight.xyz)),mix(34.,6.,roughness));
@@ -2408,7 +2432,7 @@ void main() {
     float wrinkles=paintField(surface*vec3(39.,81.,34.)+coarse*.87);
     float fold=smoothstep(.21,.46,wrinkles);
     lit*=mix(vec3(1.),vec3(.74,.81,.87)*(.49+.5*fold+.53*fine),skin);
-    lit+=skin*.105*daylight.direct*pow(max(0.,dot(normalWorld,normalize(viewDirection+key))),21.)*fine;
+    lit+=skin*.105*sunHere*pow(max(0.,dot(normalWorld,normalize(viewDirection+key))),21.)*fine;
     #endif
   }
   #endif
@@ -2439,7 +2463,7 @@ void main() {
     float matte=1.-clamp(metal,0.,1.), facing=max(0.,dot(normalWorld,viewDirection));
     lit*=1.-.24*daylight.wet*matte;
     lit+=daylight.wet*(.35+.65*matte)*max(0.,.3+.7*normalWorld.y)*(daylight.zenith*.16*pow(1.-facing,3.)
-      +daylight.direct*.16*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),44.));
+      +sunHere*.16*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),44.));
   }
   float accent=0.;
   #ifdef FIGHTER_INJURY
@@ -2598,10 +2622,11 @@ void main() {
       float grazing=pow(1.-clamp(dot(facetNormal,viewDirection),0.,1.),3.);
       vec3 skyGlint=skyReflection(reflect(-viewDirection,facetNormal),.095);
       float zoning=.5+.5*cos(114.*surface.y+51.*surface.x+5.*paintField(surface*31.));
-      lit=baseColor*(.65*daylight.ambient+.85*skyFacet*daylight.direct)*(.79+.21*zoning)+vec3(.037,.006,.072)*skyFacet
-        +skyGlint*(.058+.30*grazing)+daylight.direct*vec3(.62,.51,.79)*glint;
+      lit=baseColor*(.65*skyHere+.85*skyFacet*sunHere)*(.79+.21*zoning)+vec3(.037,.006,.072)*skyFacet
+        +skyGlint*(.058+.30*grazing)+sunHere*vec3(.62,.51,.79)*glint;
       lit+=amethystPulse*(.74+.26*skyFacet)*vec3(.66,.028,1.85);
     }
+    lit*=1.-.78*smoothstep(0.,.5,amethystGone);
   #endif
   #ifdef FAIRY_HEAL
     if(fairyHealing>0.){

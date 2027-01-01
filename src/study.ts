@@ -1,6 +1,7 @@
 import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame } from "./frameCost";
+import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearShade } from "./bodyShade";
 import { dayNight, waveHour } from "./dayNight";
 import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
@@ -9,12 +10,12 @@ import { folkSkins } from "./folkSplats";
 import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
-import { arena, flying, living, Study, Wave } from "./rules/schema";
+import { arena, Facing, flying, living, Study, Wave } from "./rules/schema";
 import { nextWave, pickFight } from "./rules/waves";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
 import type { SeasonMusic } from "./seasonMusic";
-import type { Cameraman } from "./view/cameraman";
+import type { Cameraman, outlooks } from "./view/cameraman";
 import type { Show } from "./view/show";
 import type { Stage } from "./view/stage";
 
@@ -56,6 +57,11 @@ export class StudyTools {
   private readonly closer = input("horns-close");
   private readonly still = input("horns-still");
   private readonly sun = input("horns-hour");
+  private readonly liveShade = input("shade-live");
+  private readonly bakedShade = input("shade-baked");
+  private readonly depth = input("shade-depth");
+  private readonly shadeStill = input("shade-still");
+  private readonly shadeView = el("shade-view") as HTMLSelectElement;
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -90,7 +96,7 @@ export class StudyTools {
     on(cost, () => {
       costs.textContent = "Measuring…";
       // Let the words appear first.
-      setTimeout(() => { costs.textContent = measureFrame(stage); }, 60);
+      setTimeout(() => { costs.textContent = measureFrame(stage, this.scene.shades && { "shadows on bodies": () => { this.shadeBodies(false); return () => this.shadeBodies(); } }); }, 60);
     });
     this.moment.oninput = () => {
       const { season } = stage, seconds = this.moment.valueAsNumber;
@@ -116,6 +122,15 @@ export class StudyTools {
     this.sun.oninput = () => { this.time.value = String(Math.round(this.sun.valueAsNumber * 60)); this.applyTime(); };
     this.sun.onpointerup = () => this.sun.blur();
     this.tempers.onchange = () => { this.tempers.blur(); this.tell(); };
+    for (const node of [this.liveShade, this.bakedShade]) node.onchange = () => { node.blur(); this.shadeBodies(); };
+    this.depth.oninput = () => this.shadeBodies();
+    this.depth.onpointerup = () => this.depth.blur();
+    this.shadeStill.onchange = () => { this.shadeStill.blur(); this.tell(); };
+    this.shadeView.onchange = () => { this.shadeView.blur(); this.lookOn();
+      // Come round to the front. From there the view can be turned as usual.
+      const { me } = this.show;
+      if (this.shadeView.value && me !== undefined) this.cameraman.yaw = Facing.yaw[me] + Math.PI + .6;
+    };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
@@ -272,7 +287,7 @@ export class StudyTools {
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
-      wits: !!this.scene.wits && this.tempers.checked, still: this.still.checked,
+      wits: !!this.scene.wits && this.tempers.checked, still: (this.scene.shades ? this.shadeStill : this.still).checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
@@ -308,6 +323,41 @@ export class StudyTools {
     this.lookAtHorns();
     this.chooseSkin();
     this.cameraman.range = devFixtures && this.pistol;
+    this.lookOn();
+    this.shadeBodies();
+    if (scene.shades) void this.openShades();
+  }
+  private lookOn() {
+    const from = this.scene.shades ? this.shadeView.value : "";
+    this.cameraman.outlook = from ? from as keyof typeof outlooks : undefined;
+  }
+
+  // ---- Shadows on bodies
+  private shade?: ShadeBake;
+  private shadeComing?: Promise<void>;
+  private shadeBodies(on = !!this.scene.shades) {
+    const look = bodyShade.value;
+    look.live = Number(on && this.liveShade.checked);
+    look.baked = Number(on && this.bakedShade.checked);
+    look.depth = this.depth.valueAsNumber;
+  }
+  private async openShades() {
+    if (!devFixtures) return;
+    this.shadeBodies();
+    await (this.shadeComing ??= (async () => {
+      castOnBodies({ ...this.stage.shadows.refine(this.stage.renderer), sun: dayNight.uniform.value.direction });
+      const { url } = await import("virtual:body-shade");
+      if (!url) throw Error("The shade of the bodies has not been baked.");
+      const { body } = await fetch(url);
+      this.shade = unpackShade(new Uint8Array(await new Response(body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
+    })().catch(error => { this.shadeComing = undefined; console.error(error); }));
+  }
+  // Whoever is there by now. Outside of the fixture nobody gets any.
+  shadeCast() {
+    if (!devFixtures || !this.shade || !this.scene.shades) return;
+    bodyShade.value.diffusion = dayNight.uniform.value.diffusion;
+    for (const { figure } of this.show.views) wearShade(figure, this.shade);
+    for (const { fig } of this.show.field.figures) wearShade(fig, this.shade);
   }
   private chooseSkin() { folkSkins.splats = devFixtures && !!this.scene.wits && this.skin.value === "splats"; }
   private lookAtHorns() {
@@ -369,5 +419,7 @@ export class StudyTools {
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
+    for (const node of document.querySelectorAll<HTMLElement>(".for-shades")) node.hidden = !this.scene.shades;
+    game.toggleAttribute("data-shades", !!this.scene.shades);
   }
 }

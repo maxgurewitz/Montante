@@ -180,6 +180,12 @@ export function addEnemy(form: number, x: number, z: number, toward?: Vector3): 
   return e;
 }
 
+// A Minotaur between the fighter and the morning sun.
+export function spawnShadeGiver() {
+  const at = Position.at(living.fighters.first);
+  addEnemy(0, at.x + 1.75, at.z - 1.1);
+  Wave.intermission[arena] = 0;
+}
 export function spawnPistolRanks() {
   // Look for a clear lane ahead of the camera. The last target survives a
   // clean pass with one hit left so both damage and fallback can be tested.
@@ -199,8 +205,8 @@ export function spawnPistolRanks() {
   Wave.intermission[arena] = 0;
 }
 
-// In the study of horns and teeth nobody moves until they are told to.
-export const heldStill = () => Study.still[arena] === 1 && !!fixture().horns;
+// In the studies of horns and of shadows nobody moves until they are told to.
+export const heldStill = () => Study.still[arena] === 1 && !!(fixture().horns || fixture().shades);
 // One of each kind in an arc, or one kind from the front, the side and behind.
 // Of one too large to come in company there is one.
 export function spawnHorned() {
