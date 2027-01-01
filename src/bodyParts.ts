@@ -8,7 +8,6 @@ import { buildHeroPart, type HeroPart } from "./heroSurface";
 import { prepareSkinCells } from "./skinCells";
 import { bakedCloud, bakedPair } from "./splats";
 import { clayPart } from "./claySkin";
-import { folkSkins, inSplats } from "./folkSplats";
 
 export type V = [number, number, number];
 // One body part, the same for every creature of a kind.
@@ -21,7 +20,7 @@ export interface PartShape {
   readonly key: string;
 }
 
-const parts = new Map<string, { mesh: THREE.Mesh; users: number }>();
+const parts = new Map<string, { geometry: THREE.BufferGeometry; mesh(): THREE.Mesh; users: number }>();
 function make({ kind, side, index, form, key }: PartShape) {
   let part = parts.get(key);
   if (part) return part;
@@ -33,32 +32,34 @@ function make({ kind, side, index, form, key }: PartShape) {
     (kind === "jaw" && form === 0)
   );
   const face = !beast && kind === "head", name = "part/" + key;
-  const mesh = isFolk(form) ? clayPart(name, () => buildEnemyPart(kind as EnemyPart, form, index, side))
+  const clay = isFolk(form) ? clayPart(name, () => buildEnemyPart(kind as EnemyPart, form, index, side)) : undefined;
+  let mesh: THREE.Mesh | undefined = clay ? undefined
     : kind === "cape" ? featherCloak(false)
     : face ? bakedPair(name, heroFace, () => heroFace(5))!
     : bakedCloud(name, () => beast ? buildEnemyPart(kind as EnemyPart, form, index, side, layoutOf({ kind, side, form }))
       : buildHeroPart(kind as "hair" | "weapon"), kind !== "weapon" && !detailedFace, beast);
-  if (face) (mesh.material as THREE.ShaderMaterial).defines.FINE_FACE = 1;
-  if (beast) prepareSkinCells(mesh.geometry);
+  if (face) (mesh!.material as THREE.ShaderMaterial).defines.FINE_FACE = 1;
+  const { geometry } = clay ?? mesh!;
+  if (beast) prepareSkinCells(geometry);
   // Reserve one reference for each loaded bestiary part. The keys only depend
   // on species and anatomy, never on the random spawn variant.
-  part = { mesh, users: beast ? 1 : 0 };
+  part = { geometry, mesh: () => mesh ??= clay!.dress(), users: beast ? 1 : 0 };
   parts.set(key, part);
   return part;
 }
 export function layoutOf({ kind, side, form }: Pick<PartShape, "kind" | "side" | "form">) {
   return form < 0 ? undefined : sculptLayout(form, kind as EnemyPart, side, beastDimensions(kind as EnemyPart, form));
 }
-export const partGeometry = (shape: PartShape) => make(shape).mesh.geometry;
+export const partGeometry = (shape: PartShape) => make(shape).geometry;
 export function acquirePart(shape: PartShape) {
   const part = make(shape);
   part.users++;
-  return (folkSkins.splats && isFolk(shape.form) ? inSplats(part.mesh) : part.mesh).clone();
+  return part.mesh().clone();
 }
 export function releasePart(key: string) {
   const part = parts.get(key);
   if (part && --part.users === 0) {
-    disposeMesh(part.mesh);
+    disposeMesh(part.mesh());
     parts.delete(key);
   }
 }

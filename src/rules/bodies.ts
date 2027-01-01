@@ -14,7 +14,7 @@ import { heading, turnTo } from "./footing";
 import { posed } from "./posing";
 import { Acting, Archer, Attacking, Backhand, Beast, Bomb, Bow, enemies, Enemy, Facing, flying, living, Melee, Position, Reeling, Spit,
   Stomp, Temper, Throw, Wounded } from "./schema";
-import { actCycle, actOf, actShare, hasWits, throwCycle } from "./temper";
+import { actCycle, actOf, actShare, throwCycle } from "./temper";
 import { now, pass, step } from "./time";
 
 // The bodies of the enemies: from their columns to the table of joints.
@@ -70,7 +70,7 @@ export function momentOf(e: Entity): BeastMoment {
   moment.butt = Melee.has(e) && Enemy.form[e] === ramFolk ? { distance: Attacking.distance[e], missed: !Attacking.hit[e] } : undefined;
   moment.headSize = headSizeOf(Enemy.form[e]);
   moment.gaze = gazeOf(Enemy.form[e]);
-  moment.mood = Temper.has(e) && hasWits() ? moodOf(e) : undefined;
+  moment.mood = Temper.has(e) ? moodOf(e) : undefined;
   return moment;
 }
 const mood: Mood = { t: 0, age: 0, look: 0, stalk: 0, fear: 0, way: 1, heat: 0 };

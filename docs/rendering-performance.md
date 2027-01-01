@@ -197,7 +197,7 @@ Loading in the software renderer went from about 29 to 54 seconds, nearly all of
 
 ## Still open
 
-- **Triangles of the beastfolk.** Their skin is one closed surface of 160,000 to 310,000 triangles an animal, near or far, alive or dead. Wave 23 draws about 3.5 million of them, and half the resolution only saves 1 ms of 14. So lowering the resolution hardly helps there, and neither does the pass above. A simpler surface for animals that are small on the screen is the most promising next step. Both halves of a cut part still draw all of its triangles, which costs at most 0.8 ms. An index for each half would have to be made in the frame of the kill.
+- **Splats of the beastfolk.** Their skin was one closed surface of 160,000 to 310,000 triangles an animal, near or far. Since it is drawn as splats, an animal takes 33,000 to 81,000 triangles up close and 9,000 to 27,000 from nine metres on. Splats cover pixels more than once, though. In a software renderer that was quicker at the usual distance and slower close up, and nobody has timed it on a graphics chip.
 - **Settled bodies.** Physics runs for a fixed four seconds, even if a body lies still sooner.
 - **Many skeletons at once.** Bodies that fall together also turn to bones together.
 - **Not covered by the rehearsal:** putting on the feather cloak at the lift. The partner's lift and the closing scenes haven't been checked.

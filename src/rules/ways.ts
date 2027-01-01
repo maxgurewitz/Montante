@@ -9,8 +9,8 @@ import { shove, strikeHero } from "./hits";
 import { land } from "./land";
 import { inView } from "./hunting";
 import { roll } from "./luck";
-import { Acting, type ActKind, Attacking, type AttackKind, Enemy, Facing, Health, living, Position, Reeling, Runner, seatOf, Temper, Velocity } from "./schema";
-import { act, actOf, actSeconds, actShare, distanceTo, hasWits, type Move, offFront, soon } from "./temper";
+import { Acting, type ActKind, arena, Attacking, type AttackKind, Clock, Enemy, Facing, Health, living, Position, Reeling, Runner, seatOf, Temper, Velocity } from "./schema";
+import { act, actOf, actSeconds, actShare, distanceTo, type Move, offFront, soon } from "./temper";
 import { now } from "./time";
 import { wood } from "./wood";
 
@@ -50,11 +50,11 @@ export const commits = (e: Entity) => { const kind = actOf(e); return kind === "
 // Nothing makes way for it, and it makes way for nobody.
 export const ploughs = (e: Entity) => { const kind = actOf(e); return kind === "charge" || kind === "duel"; };
 // It has left itself open, and a cut goes twice as deep.
-export const openness = (e: Entity) => { const kind = actOf(e); return hasWits() && (kind === "daze" || kind === "taunt" || kind === "clap") ? 2 : 1; };
+export const openness = (e: Entity) => { const kind = actOf(e); return (kind === "daze" || kind === "taunt" || kind === "clap") ? 2 : 1; };
 // The temper in which it walks up to you.
 export const spirit = (e: Entity) => isBull(e) ? 1.06 + .2 * Temper.rage[e] : 1;
-export const restOf = (e: Entity, rest: number) => !hasWits() ? rest : isBull(e) ? rest * (1 - .33 * Temper.rage[e]) : isRam(e) ? rest * (1 - .2 * Temper.grudge[e]) : isApe(e) && Temper.raves[e] > 0 ? .3 * rest : rest;
-export const raves = (e: Entity) => hasWits() && isApe(e) && Temper.raves[e] > 0;
+export const restOf = (e: Entity, rest: number) => isBull(e) ? rest * (1 - .33 * Temper.rage[e]) : isRam(e) ? rest * (1 - .2 * Temper.grudge[e]) : isApe(e) && Temper.raves[e] > 0 ? .3 * rest : rest;
+export const raves = (e: Entity) => isApe(e) && Temper.raves[e] > 0;
 // From here a ram begins its run, and not its blow.
 export const chargesFrom = 11, buttsFrom = 3.5, runsFrom = 7;
 
@@ -129,7 +129,6 @@ function prowl(e: Entity, prey: Entity, d: number) {
 }
 // A fighter has been hurt, by whomever.
 export function relish(f: Entity) {
-  if (!hasWits()) return;
   for (const e of living.enemies) if (isApe(e) && Enemy.prey[e] === f && idle(e) && !Temper.pending.of(e) && Temper.nerveIn[e] <= 0 && distanceTo(e, f) > 3.2 && roll(e) < .85) {
     Temper.nerveIn[e] = 4;
     soon(e, "clap", .15 + .35 * roll(e));
@@ -147,7 +146,7 @@ export function bereave(fallen: Entity) {
 }
 // A stone or a leap came to nothing.
 export function missed(e: Entity, hit: boolean) { 
-  if (!hasWits() || !Enemy.has(e)) return;
+  if (!Enemy.has(e)) return;
   if (isApe(e)) Temper.misses[e] = hit ? 0 : Temper.misses[e] + 1;
   else if (isRam(e)) Temper.grudge[e] = hit ? 0 : min(3, Temper.grudge[e] + 1);
 }
@@ -199,7 +198,7 @@ function meets(e: Entity, prey: Entity, wait: number) {
   for (let i = 0; i < 3; i++) after = min(1.9, wait + hypot(x[prey] + after * observed.x[prey] - x[e], z[prey] + after * observed.y[prey] - z[e]) / runsAt(e));
   return toward(e, x[prey] + after * observed.x[prey], z[prey] + after * observed.y[prey]);
 }
-const commitsAt = 3.8, overrun = 5, bends = .6;
+const commitsAt = 3.8, overrun = 5, bends = .6, patience = 7;
 function lurk(e: Entity, prey: Entity, dt: number) {
   const { x, z } = Temper.grave, d = distanceTo(e, prey), leave = (after: number) => { Acting.remove(e); Temper.wayIn[e] = after; return true; };
   if (!isStanding(prey)) return leave(3);
@@ -210,6 +209,8 @@ function lurk(e: Entity, prey: Entity, dt: number) {
   }
   if (d > 12.5) return leave(.5);
   const aims = Math.abs(turnTo(Facing.yaw[e], toward(e, Position.x[prey], Position.z[prey]))) < .45;
+  // Nobody came. It doesn't try that again for a while.
+  if (Acting.age[e] > patience) return leave(18 + 8 * roll(e));
   if (Acting.age[e] < .7 || d > 6.3 || !aims) return false;
   // Out it comes. Its own windup is the warning.
   Temper.springs[e] = 1;
@@ -301,7 +302,11 @@ export function wayMove(e: Entity, prey: Entity): Move | undefined {
   if (kind === "tantrum") return along(at + PI / 2 * (sin(2 * PI * 2.4 * Acting.age[e]) < 0 ? -1 : 1), .55 * (1 - smoothstep(t, .8, 1)), 30);
   if (kind) return stay();
   // Nobody is run down by something that they can't see.
-  if (isRam(e)) return Temper.called[e] && d > buttsFrom ? runUp(e, prey) : undefined;
+  if (isRam(e)) {
+    if (Temper.called[e] && d > buttsFrom) return runUp(e, prey);
+    Temper.grave.x[e] = Temper.grave.z[e] = 0;
+    return;
+  }
   if (isApe(e)) return Temper.raves[e] > 0 ? along(at + .35 * sin(6 * now + e), 1.5, 12) : hide(e, prey, d);
   if (isBull(e) && !Temper.called[e]) {
     // No hurry, and no detours.
@@ -314,11 +319,16 @@ export function wayMove(e: Entity, prey: Entity): Move | undefined {
 // It backs off for a good long run, from the nearest place where you can see it.
 const place = new Vector3();
 function runUp(e: Entity, prey: Entity) {
-  const { x, z } = Position, from = Math.atan2(z[e] - z[prey], x[e] - x[prey]);
+  // It keeps to that place, seen from you, and looks for a better one twice a
+  // second. Each look asks for your picture, which costs a partner far away time.
+  const { x, z } = Position, { grave } = Temper, from = Math.atan2(z[e] - z[prey], x[e] - x[prey]);
+  if ((grave.x[e] || grave.z[e]) && Clock.tick[arena] % 30) return goTo(e, x[prey] + grave.x[e], z[prey] + grave.z[e], 1.5, 6);
   for (const r of [9, 7.5, 6]) for (let i = 0; i < 15; i++) {
     const a = from + .22 * Math.ceil(i / 2) * (i % 2 ? 1 : -1);
     place.set(x[prey] + r * cos(a), 0, z[prey] + r * sin(a));
-    if (inView(seatOf(prey), place, .9)) return goTo(e, place.x, place.z, 1.5, 6);
+    if (!inView(seatOf(prey), place, .9)) continue;
+    grave.x[e] = place.x - x[prey]; grave.z[e] = place.z - z[prey];
+    return goTo(e, place.x, place.z, 1.5, 6);
   }
 }
 // Behind the broadest back there is, seen from the fighter.
@@ -351,7 +361,6 @@ function horns(e: Entity, dt: number, reach: number) {
 }
 const push3 = new Vector3();
 export function collide(dt: number) {
-  if (!hasWits()) return;
   for (const e of living.enemies) {
     // What stands in the way of the Minotaur flies out of it.
     if (isBull(e) && Attacking.has(e) && hypot(Velocity.x[e], Velocity.z[e]) > 3.5) {

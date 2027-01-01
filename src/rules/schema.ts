@@ -134,8 +134,6 @@ export const Study = component("Study", group({
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of horns they stand and are looked at.
   still: flag(true),
-  // The enemies have a temper, and act on it between their attacks.
-  wits: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.
@@ -341,7 +339,8 @@ export const Temper = component("Temper", group({
   // It has just hit somebody, has just feinted, has run from a death and means
   // to go back there, or knows that it is the last.
   gloats: flag(), feinted: flag(), fled: flag(), stands: flag(),
-  // Where it means to go: to the dead, or to lie in wait.
+  // Where it means to go: to the dead, or to lie in wait. For a ram it is where its
+  // run begins, seen from its prey.
   grave: group({ x: num(), z: num() }),
   // How often in a row a macaque has missed, how much longer it raves, and behind
   // whom it hides.

@@ -1,52 +1,38 @@
 import { type BufferGeometry, InstancedBufferAttribute, LOD, Matrix4, Mesh, Quaternion, type ShaderMaterial, Vector3 } from "three";
 import { splatGeometry, splatMesh, type Splat } from "./splats";
 
-// The skin of one of the beastfolk, as splats in place of triangles. It is only
-// on show beside the closed skin, in the fixture of the enemies' personalities.
+// The skin of the beastfolk, modelled in clay and drawn as splats.
 //
 //   corners of the closed skin ──► pool() ──► near     one splat for about 4 corners
 //                                       └───► far      one for about 20
-//   the closed skin itself stays, unseen: blades and wounds measure that one
+//   the corners themselves stay, unseen: blades and wounds measure those
 //
 // Two things keep the skin whole where it bends. A splat near a joint turns with
 // both sides of it, and is pulled out of shape as the skin around it is (see
 // PARENT_HINGE in splats.ts). And each knows how the skin curves and how its
 // colour changes from one side of it to the other, so neighbours meet unseen.
-// `offered` has both made ready while the game loads.
-export const folkSkins = { splats: false, offered: false };
-
-const near = 2, far = 4.6;
-const shapes = new WeakMap<BufferGeometry, { near: BufferGeometry; far: BufferGeometry }>();
-function shapesOf(skin: BufferGeometry) {
-  let both = shapes.get(skin);
-  if (!both) {
-    const made = both = { near: pool(skin, near), far: pool(skin, far) };
-    // Its eyes and its shadow are the same.
-    made.near.userData = skin.userData;
-    shapes.set(skin, made);
-    skin.addEventListener("dispose", () => { made.near.dispose(); made.far.dispose(); });
-  }
-  return both;
-}
+interface Drawn { near: BufferGeometry; far: BufferGeometry }
+export const drawnAs = (skin: BufferGeometry): Drawn => ({ near: pool(skin, 2), far: pool(skin, 4.6) });
 // What a cut half of this part is drawn with.
-export const drawnShape = (mesh: Mesh) => (mesh.material as ShaderMaterial).defines?.FOLK_SPLAT ? shapesOf(mesh.geometry).near : mesh.geometry;
+const nearOf = new WeakMap<BufferGeometry, BufferGeometry>();
+export const drawnShape = ({ geometry }: Mesh) => nearOf.get(geometry) ?? geometry;
 
-const dressed = new WeakMap<Mesh, Mesh>();
-// The same part as `clay`, seen as splats.
-export function inSplats(clay: Mesh) {
-  let mesh = dressed.get(clay);
-  if (!mesh) {
-    const skin = clay.geometry, shape = shapesOf(skin), levels = new LOD();
-    const { material } = mesh = splatMesh(skin, true) as Mesh<BufferGeometry, ShaderMaterial>;
-    Object.assign(material.defines, { FOLK_SPLAT: 1, FLAT_DEPTH: 1 });
-    material.transparent = false;
-    levels.addLevel(new Mesh(shape.near, material), 0);
-    levels.addLevel(new Mesh(shape.far, material), 9, .1);
-    mesh.layers.disableAll();
-    mesh.add(levels);
-    dressed.set(clay, mesh);
-    skin.addEventListener("dispose", () => material.dispose());
-  }
+// A part with this skin.
+export function dressed(skin: BufferGeometry, { near, far }: Drawn) {
+  const { shadow, loose } = skin.userData, levels = new LOD();
+  // The shader goes by what the splats know, and the rest measures the skin.
+  const mesh = splatMesh(near, true) as Mesh<BufferGeometry, ShaderMaterial>, { material } = mesh;
+  mesh.geometry = skin;
+  nearOf.set(skin, near);
+  // A half has the same eyes and the same shadow.
+  Object.assign(near.userData, { shadow, loose });
+  Object.assign(material.defines, { FOLK_SPLAT: 1, FLAT_DEPTH: 1 });
+  material.transparent = false;
+  levels.addLevel(new Mesh(near, material), 0);
+  levels.addLevel(new Mesh(far, material), 9, .1);
+  mesh.layers.disableAll();
+  mesh.add(levels);
+  skin.addEventListener("dispose", () => { for (const shape of [near, far, shadow as BufferGeometry, loose as BufferGeometry | undefined]) shape?.dispose(); });
   return mesh;
 }
 

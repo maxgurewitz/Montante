@@ -98,9 +98,10 @@ test("a head that is cut in two keeps an eye on either side, and the skin closes
     if (!isFolk(form)) continue;
     const scene = new Scene(), store = new CorpseStore(scene), fig = new Figure(true, form), { species } = bestiary[form];
     for (const { node } of fig.bones) {
-      const { geometry } = node.children[0], index = geometry.getIndex();
-      assert.ok(index?.count > 60, `${species} ${node.name}`);
-      assert.ok(geometry.getAttribute("position").array.every(Number.isFinite), `${species} ${node.name}`);
+      // Fewer splats from afar.
+      const [near, far] = node.children[0].children.find(({ isLOD }) => isLOD).levels.map(({ object }) => object.geometry);
+      assert.ok(far.instanceCount > 20 && near.instanceCount > 1.5 * far.instanceCount, `${species} ${node.name}`);
+      for (const { attributes } of [near, far]) for (const name in attributes) assert.ok(attributes[name].array.every(Number.isFinite), `${species} ${node.name} ${name}`);
     }
     scene.add(fig.root);
     fig.root.updateMatrixWorld(true);

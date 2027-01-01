@@ -33,7 +33,7 @@ export const folkUniforms = (species: string, row: number) => ({
 export const studyRow = (kind: string) => kind === "head" || kind === "jaw" ? 0 : /arm/.test(kind) ? 2 : /thigh|shin|foot/.test(kind) ? 3 : 1;
 
 export const folkMaterial = /* glsl */`
-#if defined(BEASTFOLK) && (defined(SOLID_SKIN) || defined(FOLK_SPLAT))
+#ifdef FOLK_SPLAT
 uniform sampler2D humanPlate, folkPlate, hideRelief;
 uniform float folkRow, folkAge, folkWet;
 uniform vec3 folkMean;

@@ -16,10 +16,10 @@ before(async () => {
 after(async () => { listen(undefined); mock.restoreAll(); await r?.close(); });
 
 // A fight against a plain brawler who cannot die.
-function fight({ seed = 1, seconds = 40, wits, fixture = "tempers", count = 4, foe }, each = () => {}) {
+function fight({ seed = 1, seconds = 40, fixture = "answers", count = 4, foe }, each = () => {}) {
   const game = new r.Game().enter(), seen = [];
   r.setInputs([r.idle()]);
-  r.layRun({ seed, players: 1, fixture, study: { foeCount: count, ...foe && { foe }, ...wits !== undefined && { wits } } });
+  r.layRun({ seed, players: 1, fixture, study: { foeCount: count, ...foe && { foe } } });
   listen((name, args) => { if (name === "enemyActs") seen.push(args[1]); });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   const bot = brawler(r, 0, { seed, dodge: .01 }), f = r.fighterAt(0);
@@ -27,16 +27,20 @@ function fight({ seed = 1, seconds = 40, wits, fixture = "tempers", count = 4, f
   return { game, seen };
 }
 
-test("all six come, and show what they are like", () => {
-  const seen = new Set(), forms = new Set();
-  for (const seed of [1, 2, 3, 4]) for (const act of fight({ seed, count: 7 }, () => { for (const e of r.living.enemies) forms.add(r.Enemy.form[e]); }).seen) seen.add(act);
-  assert.deepEqual([...forms].sort((a, b) => a - b), [0, crocForm, ramFolk, wolfFolk, hyenaFolk, apeFolk].sort((a, b) => a - b));
+test("all six show what they are like", () => {
+  const seen = new Set();
+  for (const foe of ["bull", "crocodile", "goat", "wolf", "hyena", "monkey"]) for (const act of fight({ seed: 2, foe }).seen) seen.add(act);
+  // A crocodile needs high grass nearby.
+  for (const seed of [5, 6, 7]) for (const act of fight({ seed, foe: "crocodile", seconds: 60 }).seen) seen.add(act);
+  // What they only do in each other's company.
+  for (const seed of [1, 2, 3, 4]) for (const act of fight({ seed, count: 7 }).seen) seen.add(act);
   for (const act of ["howl", "glare", "feint", "cackle", "bolt", "shy", "taunt", "clap", "fake", "tantrum", "scamper", "paw", "charge", "skid", "bellow", "lurk"]) assert.ok(seen.has(act), `nobody did ${act}`);
 });
 
-test("without the switch nobody has a temper", () => {
-  assert.equal(fight({ wits: false }).seen.length, 0);
-  assert.equal(fight({ fixture: "answers" }).seen.length, 0);
+test("they are the same in the normal game", () => {
+  const seen = new Set();
+  for (const seed of [1, 2, 3]) for (const act of fight({ seed, fixture: undefined, seconds: 60 }).seen) seen.add(act);
+  assert.ok(seen.size > 3, `only ${[...seen]}`);
 });
 
 test("no more than two go for one fighter, and nobody attacks in the middle of an act", () => {
@@ -77,7 +81,7 @@ test("a pack stays round a fighter who keeps falling back, and none vanish in pl
   for (const seed of [1, 2]) {
     new r.Game().enter();
     r.setInputs([r.idle()]);
-    r.layRun({ seed, players: 1, fixture: "tempers", study: { foeCount: 5, foe: "hyena" } });
+    r.layRun({ seed, players: 1, fixture: "answers", study: { foeCount: 5, foe: "hyena" } });
     r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
     const f = r.fighterAt(0), here = r.Position.at(f);
     seen.clear();
@@ -108,7 +112,7 @@ test("a pack stays round a fighter who keeps falling back, and none vanish in pl
 function stage(...cast) {
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 3, players: 1, fixture: "tempers", study: { foeCount: 1 } });
+  r.layRun({ seed: 3, players: 1, fixture: "answers", study: { foeCount: 1 } });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   r.Wave.queued[r.arena] = 0;
   for (const e of r.living.enemies.list()) r.destroy(e);

@@ -166,7 +166,7 @@ function skinPose(mesh: T.Mesh): Pose | undefined {
   const turn = defines?.PARENT_HINGE && bind ? uniforms.garmentTurn?.value as T.Quaternion | undefined : undefined;
   if (!turn) return;
   const undo = turn.clone().conjugate(), share = new T.Quaternion(), bent = new T.Vector3();
-  return defines.CLAY_SKIN || defines.FOLK_SPLAT
+  return defines.FOLK_SPLAT
     ? (at, i) => at.applyQuaternion(share.identity().slerp(undo, bind.getX(i)))
     : (at, i) => at.lerp(bent.copy(at).applyQuaternion(undo), bind.getX(i));
 }

@@ -29,9 +29,7 @@ vec3 woundRotate(vec4 q, vec3 v) {
   return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#ifdef CLAY_SKIN
-vec3 woundNormalWorld(vec3 localNormal) { return normalize(transpose(mat3(viewMatrix)) * (mat3(modelViewMatrix) * localNormal)); }
-#elif defined(SOLID_SKIN)
+#ifdef SOLID_SKIN
 vec3 woundNormalWorld(vec3 localNormal) { return normalize(woundRotate(skinTurn, woundRotate(hideTurn, localNormal))); }
 #else
 vec3 woundNormalWorld(vec3 localNormal) {
@@ -51,10 +49,7 @@ float woundWallExit(float a, float b, float c) {
 
 void shadeWounds(vec3 surface, vec3 skinLightNormal, vec3 viewDir, vec3 key,
                  inout vec3 lit, inout float eyeDepth,inout float accent) {
-  #ifdef CLAY_SKIN
-  vec3 bindRay = transpose(mat3(modelViewMatrix))*vec3(cameraSlope,-1.)/dot(modelViewMatrix[1].xyz,modelViewMatrix[1].xyz);
-  vec3 sampleNormal = normalize(restNormal);
-  #elif defined(SOLID_SKIN)
+  #ifdef SOLID_SKIN
   vec4 backTurn = vec4(-hideTurn.xyz,hideTurn.w);
   vec3 bindRay = woundRotate(backTurn, woundRotate(vec4(-skinTurn.xyz,skinTurn.w), transpose(mat3(viewMatrix))*vec3(cameraSlope,-1.)))/skinSize;
   vec3 sampleNormal = woundRotate(backTurn, restNormal);
