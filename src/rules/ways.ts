@@ -50,7 +50,7 @@ export const commits = (e: Entity) => { const kind = actOf(e); return kind === "
 // Nothing makes way for it, and it makes way for nobody.
 export const ploughs = (e: Entity) => { const kind = actOf(e); return kind === "charge" || kind === "duel"; };
 // It has left itself open, and a cut goes twice as deep.
-export const openness = (e: Entity) => { const kind = actOf(e); return (kind === "daze" || kind === "taunt" || kind === "clap") ? 2 : 1; };
+export const openness = (e: Entity) => { const kind = actOf(e); return (kind === "daze" || kind === "stumble" || kind === "taunt" || kind === "clap") ? 2 : 1; };
 // The temper in which it walks up to you.
 export const spirit = (e: Entity) => isBull(e) ? 1.06 + .2 * Temper.rage[e] : 1;
 export const restOf = (e: Entity, rest: number) => isBull(e) ? rest * (1 - .33 * Temper.rage[e]) : isRam(e) ? rest * (1 - .2 * Temper.grudge[e]) : isApe(e) && Temper.raves[e] > 0 ? .3 * rest : rest;
@@ -62,7 +62,7 @@ export const chargesFrom = 11, buttsFrom = 3.5, runsFrom = 7;
 export function yawFor(e: Entity): number | undefined {
   const kind = actOf(e);
   if (kind === "charge") return Temper.aim[e];
-  if (kind === "skid" || kind === "daze") return Facing.yaw[e];
+  if (kind === "skid" || kind === "daze" || kind === "stumble") return Facing.yaw[e];
   if (kind === "lurk") return Acting.age[e] > 0 ? toward(e, Position.x[Enemy.prey[e]], Position.z[Enemy.prey[e]]) : undefined;
   if (kind === "duel" || kind === "shove") { const other = Temper.rival[e]; return Enemy.has(other) ? toward(e, Position.x[other], Position.z[other]) : Facing.yaw[e]; }
   // It shows you its behind, and looks round at you.
@@ -155,20 +155,29 @@ export function missed(e: Entity, hit: boolean) {
 export function goOnWay(e: Entity, kind: ActKind, before: number, dt: number): boolean {
   const t = actShare(e), prey = Enemy.prey[e], crosses = (moment: number) => before < moment && t >= moment;
   if (kind === "paw") {
-    // It makes up its mind before it goes. The angrier, the less carefully it aims.
-    if (t < .9) Temper.aim[e] = meets(e, prey, (1 - t) * Acting.length[e]) + .04 * Temper.grudge[e] * Acting.way[e];
+    // It makes up its mind a good moment before it goes, both which way and how
+    // far. The angrier, the less carefully it aims.
+    const left = (1 - t) * Acting.length[e];
+    if (left > decides) {
+      const yaw = meets(e, prey, left, leads) + .04 * Temper.grudge[e] * Acting.way[e], far = max(shortest, meets.far);
+      Temper.aim[e] = yaw;
+      Temper.grave.x[e] = Position.x[e] - far * sin(yaw);
+      Temper.grave.z[e] = Position.z[e] - far * cos(yaw);
+    }
     if (t < 1) return false;
     act(e, "charge");
     return true;
   }
   if (kind === "charge") {
-    const { x, z } = Position, yaw = Temper.aim[e], ahead = -(x[prey] - x[e]) * sin(yaw) - (z[prey] - z[e]) * cos(yaw);
+    const { x, z } = Position, { grave } = Temper, yaw = Temper.aim[e], ahead = -(x[prey] - x[e]) * sin(yaw) - (z[prey] - z[e]) * cos(yaw);
+    const left = -(grave.x[e] - x[e]) * sin(yaw) - (grave.z[e] - z[e]) * cos(yaw);
     // It bends its line a little as it comes. Near you it can't any more, and that
     // is the moment to step aside.
     if (ahead < commitsAt) Acting.walked[e] = 1;
-    if (!Acting.walked[e]) Temper.aim[e] += clamp(turnTo(yaw, meets(e, prey, 0)), -bends * dt, bends * dt);
-    // Nothing that heavy stops at once. It runs on far past you.
-    if (ahead > -overrun && t < 1) return false;
+    if (!Acting.walked[e]) Temper.aim[e] += clamp(turnTo(yaw, meets(e, prey, 0, leads)), -bends * dt, bends * dt);
+    // It brakes where it thought you would be, and slides a little way on. Whoever
+    // stepped aside then stands right next to it.
+    if (left > 0 && t < 1) return false;
     Temper.grudge[e] = min(3, Temper.grudge[e] + 1);
     act(e, "skid");
     return true;
@@ -191,14 +200,17 @@ export function goOnWay(e: Entity, kind: ActKind, before: number, dt: number): b
   if (kind === "lurk") return lurk(e, prey, dt);
   return false;
 }
-// Where it has to go to meet you, if you go on as you do now.
-function meets(e: Entity, prey: Entity, wait: number) {
+// Where it has to go to meet you, if you go on as you do now, and how far that
+// is. Of the way that you will have gone by then it turns to only this `share`.
+function meets(e: Entity, prey: Entity, wait: number, share: number) {
   const { observed } = Runner, { x, z } = Position;
   let after = wait;
   for (let i = 0; i < 3; i++) after = min(1.9, wait + hypot(x[prey] + after * observed.x[prey] - x[e], z[prey] + after * observed.y[prey] - z[e]) / runsAt(e));
-  return toward(e, x[prey] + after * observed.x[prey], z[prey] + after * observed.y[prey]);
+  meets.far = hypot(x[prey] + after * observed.x[prey] - x[e], z[prey] + after * observed.y[prey] - z[e]);
+  return toward(e, x[prey] + share * after * observed.x[prey], z[prey] + share * after * observed.y[prey]);
 }
-const commitsAt = 3.8, overrun = 5, bends = .6, patience = 7;
+meets.far = 0;
+const decides = .33, leads = .5, shortest = 3, commitsAt = 6, bends = .3, patience = 7;
 function lurk(e: Entity, prey: Entity, dt: number) {
   const { x, z } = Temper.grave, d = distanceTo(e, prey), leave = (after: number) => { Acting.remove(e); Temper.wayIn[e] = after; return true; };
   if (!isStanding(prey)) return leave(3);
@@ -408,7 +420,11 @@ function crash(e: Entity, seconds: number) {
 // What is left of an act once it is over.
 export function afterWay(e: Entity, kind: ActKind) {
   if (kind === "tantrum") { Temper.raves[e] = 6; Enemy.timer[e] = 0; }
-  else if (kind === "skid" && Temper.grudge[e]) Enemy.timer[e] = min(Enemy.timer[e], max(.15, .9 - .25 * Temper.grudge[e]));
+  else if (kind === "skid" && Temper.grudge[e]) {
+    // It missed. Its anger makes it quick to go again, but never cuts this short.
+    act(e, "stumble");
+    Enemy.timer[e] = actSeconds.stumble + max(.15, .9 - .25 * Temper.grudge[e]);
+  }
   else if (kind === "bellow") Enemy.timer[e] = min(Enemy.timer[e], .1);
   else if (kind === "duel") Enemy.timer[e] = min(Enemy.timer[e], .2);
 }
