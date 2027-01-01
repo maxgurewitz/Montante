@@ -74,18 +74,20 @@ float softness(float far){return clamp(log2(far/5000.),0.,2.8);}
 float shadeAt(vec2 p){
   vec2 q=p/15000.+seconds*vec2(.00045,-.00018);
   float n=textureLod(ripple,q,1.5).r+.5*(textureLod(ripple,q*2.7+.3,1.5).g-.5);
-  return 1.-.86*smoothstep(.46,.60,n);
+  return 1.-.90*smoothstep(.40,.55,n);
 }
 // The eye of the painter: two places that the sun always finds, the great
 // summit and the needles by the bay.
 float chosen(float az,float rise){
   vec2 peak=(vec2(az,rise)-vec2(-.345,.235))/vec2(.15,.13), crag=(vec2(az,rise)-vec2(.209,.0))/vec2(.07,.05);
-  return max(exp(-dot(peak,peak)),.9*exp(-dot(crag,crag)));
+  // And behind the fighter, the broad wall of the second mountain.
+  vec2 wall=(vec2(az,rise)-vec2(-1.42,.20))/vec2(.17,.12);
+  return max(max(exp(-dot(peak,peak)),.9*exp(-dot(crag,crag))),.9*exp(-dot(wall,wall)));
 }
 // Warm where it is light, cool where it is dark, and far apart.
 vec3 painted(vec3 c){
   float y=dot(c,vec3(.25,.62,.13)), day=dayPart();
-  c*=mix(vec3(1.),mix(vec3(.84,.96,1.04),vec3(1.13,.985,.82),smoothstep(.04,.62,y)),.35+.65*day);
+  c*=mix(vec3(1.),mix(vec3(.91,.93,1.09),vec3(1.14,.98,.80),smoothstep(.04,.62,y)),.35+.65*day);
   c*=mix(.66,1.16,smoothstep(0.,mix(.16,.50,day),y))*mix(1.35,1.,day);
   // What is brightest keeps its color.
   c/=1.+.62*max(0.,y-.42);
@@ -93,7 +95,7 @@ vec3 painted(vec3 c){
   float blue=max(0.,c.b-max(c.r,c.g));
   c+=blue*vec3(.16,.10,-.42)*(.4+.6*day);
   // And yellow to gold.
-  c.g-=.15*max(0.,min(c.r,c.g)-c.b)*smoothstep(.15,.6,y);
+  c.g-=.25*max(0.,min(c.r,c.g)-c.b)*smoothstep(.15,.6,y);
   return max(vec3(0.),mix(vec3(dot(c,vec3(.25,.62,.13))),c,1.08));
 }
 // Two storms stand over the land, one of them beyond the bay.
@@ -146,7 +148,9 @@ vec3 air(vec3 ray,float lit){
   vec3 low=skyLight(normalize(vec3(ray.x,max(.030,ray.y*.5+.02),ray.z)));
   // It is not empty: it takes up the light, most of all towards the sun.
   float toward=max(0.,dot(ray,keyLight()));
-  return low*mix(.72,1.,lit)+lit*daylight.direct*(.05+.34*pow(toward,4.))*mix(.25,1.,dayPart())*vec3(1.05,.88,.66);
+  // In the shadow of a mountain it is violet, but glows where the sun stands behind.
+  vec3 shaded=low*mix(vec3(.66,.64,.92),vec3(1.06,.96,.90),pow(toward,3.))+daylight.direct*.10*pow(toward,8.)*vec3(1.05,.80,.55)*dayPart();
+  return mix(shaded,low,lit)+lit*daylight.direct*(.05+.34*pow(toward,4.))*mix(.25,1.,dayPart())*vec3(1.05,.88,.66);
 }
 // Vapor lies in the air in drifts, thicker here than there.
 float vapor(float az,float rise){return .68+.64*smoothstep(.30,.70,textureLod(ripple,vec2(az*.55+seconds*.0004,rise*2.1+.1*sin(az*3.)),2.).g);}
@@ -180,6 +184,10 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   vec3 bounce=daylight.direct*dayPart()*.055*(1.-.5*n.y);
   // Falling water never stands still.
   float falls=smoothstep(.62,.80,min(a.r,a.b))*(1.-smoothstep(1900.,2300.,high));
+  // Spray hides them here and there.
+  float whole=falls;
+  falls*=.35+.65*smoothstep(.35,.6,textureLod(ripple,vec2(az*31.,high/900.),1.).g);
+  a*=1.-.6*(whole-falls);
   a*=1.+falls*(.9*textureLod(ripple,vec2(az*19.,high/420.+seconds*.055),0.).b-.25);
   vec3 lit=a*(daylight.direct*(sun*1.62+moon*2.1)*mix(vec3(1.),vec3(1.10,1.,.84),dayPart())+sky*.80+bounce+glow*vec3(1.10,.40,.30)*.95+falls*daylight.ambient*.9);
   vec3 mirrored=skyLight(normalize(vec3(ray.x,.10+.10*a.g,ray.z)));
@@ -258,6 +266,12 @@ vec3 seaAt(vec2 uv,vec3 ray){
   color=mix(color,gloom()*1.25,.6*rainAt(turn,asin(ray.y))*smoothstep(7000.,16000.,far));
   return color+shafts(atan(ray.x,-ray.z),asin(ray.y),far)*.8;
 }
+// Heaped cloud: round above, with creases between.
+float heap(vec2 q){
+  vec2 bend=textureLod(ripple,q*.05,0.).gb-.5; q+=bend*.9;
+  vec3 a=textureLod(ripple,q*.075,0.).rgb, b=textureLod(ripple,q*.19+.3,0.).rgb, c=textureLod(ripple,q*.47+.6,0.).rgb;
+  return .46*a.r+.30*(1.-abs(2.*b.r-1.)*1.5)+.17*(1.-abs(2.*c.g-1.)*1.5)+.05*c.b;
+}
 vec3 heavens(vec3 ray,float az){
   vec3 color=skyLight(ray);
   float night=nightFall();
@@ -288,15 +302,15 @@ vec3 heavens(vec3 ray,float az){
   float gale=storm(az);
   color=mix(color,gloom()*1.7,.78*gale*smoothstep(-.01,.10,rise));
   if(ray.y>.035){
-    vec2 q=ray.xz/(ray.y+.20)+seconds*vec2(.0011,-.0006);
-    vec2 bend=textureLod(ripple,q*.06,0.).gb-.5;
-    float d=.54*textureLod(ripple,q*.085+bend*.16,0.).r+.28*textureLod(ripple,q*.23+bend*.35,0.).g+.18*textureLod(ripple,q*.61+bend*.5,0.).b;
-    d+=.12*smoothstep(.16,.52,ray.y)-.04+.26*gale;
-    float deck=smoothstep(.47,.58,d)*smoothstep(mix(.10,.04,gale),mix(.27,.13,gale),ray.y), thick=smoothstep(.50,.68,d);
-    vec3 lit=daylight.direct*(1.-.88*thick)*(.34+1.3*pow(toward,5.))+(daylight.ambient*.62+daylight.zenith*.30)*(1.-.45*thick)+daylight.horizon*.15*low;
+    vec2 q=ray.xz/(ray.y+.26)+seconds*vec2(.0011,-.0006), sunward=normalize(key.xz+1e-4)*.20;
+    float more=.12*smoothstep(.16,.52,ray.y)-.03+.24*gale;
+    float d=heap(q)+more, before=heap(q+sunward)+more;
+    float deck=smoothstep(.47,.60,d)*smoothstep(mix(.10,.04,gale),mix(.27,.13,gale),ray.y), thick=smoothstep(.50,.72,d);
+    // Each heap has a side to the sun and a side in shadow.
+    float side=clamp(.50+4.2*(d-before),0.,1.);
+    vec3 lit=daylight.direct*(1.-.72*thick)*(.12+.95*side*side)*(.55+1.2*pow(toward,5.))+(daylight.ambient*.55+daylight.zenith*.26)*(.55+.45*side)*(1.-.40*thick)+daylight.horizon*.13*low;
     // The heart of the storm is nearly black, and its rags are edged with gold.
-    float lump=.5*textureLod(ripple,q*.31+bend*.6,0.).r+.5*textureLod(ripple,q*.9+bend,0.).g;
-    vec3 black=gloom()*mix(.55,1.5,smoothstep(.35,.62,lump))+daylight.direct*pow(toward,3.)*.5*(1.-thick);
+    vec3 black=gloom()*mix(.50,1.9,side)+daylight.direct*.10*side*side+daylight.direct*pow(toward,3.)*.5*(1.-thick);
     lit=mix(lit,black,gale*thick);
     color=mix(color,lit,mix(.90,.97,gale)*deck);
   }
@@ -313,11 +327,13 @@ vec3 heavens(vec3 ray,float az){
     float sun=w.x*(l.x<0. ? a.g : a.b)+w.y*(l.y>0. ? b.r : .35*b.r)+w.z*(l.z<0. ? b.g : b.b);
     float thin=a.r*(1.-a.r)*4.;
     sun=pow(sun,1.45)*1.95+thin*.95*pow(toward,7.)+.25*a.r*pow(toward,40.);
-    vec3 lit=daylight.direct*sun*mix(.62,1.18,dayPart())+mix(daylight.horizon*.50,daylight.ambient*1.05+daylight.zenith*.25,.25+.75*b.r)*(.26+.66*b.r);
+    vec3 lit=daylight.direct*sun*mix(.62,1.18,dayPart())+mix(daylight.horizon*.50,daylight.ambient*1.05+daylight.zenith*.25,.25+.75*b.r)*(.12+.86*b.r*sqrt(b.r));
+    // Before the sun they are dark bodies with a burning edge.
+    lit*=1.-.52*pow(toward,2.)*low*smoothstep(.55,1.,a.r);
     // In the storm only their edges are still bright.
     lit*=1.-gale*(.80-.45*thin);
     // The farthest of them fade into the air.
-    float T=exp(-haze*mix(78000.,24000.,smoothstep(0.,.42,up)));
+    float T=exp(-haze*mix(30000.,7000.,smoothstep(0.,.35,up)));
     lit=mix(air(ray,1.),lit,T);
     color=mix(color,lit,smoothstep(.02,.95,a.r)*smoothstep(0.,.045,up)*(1.-.35*gale*smoothstep(.45,.9,up)));
   }

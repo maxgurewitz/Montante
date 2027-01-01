@@ -217,7 +217,7 @@ inline float conifers(float x, float y, float *own) {
 // A summit sends out crooked ridges. Spurs leave them to both sides, and lesser
 // spurs leave those. From every crest two flat faces fall away, steep at first.
 // Where faces meet there is an edge, and each is either in the light or not.
-struct Crest { float ax, ay, ah, bx, by, bh, left, right; bool great; };
+struct Crest { float ax, ay, ah, bx, by, bh, left, right; bool great; float round; };
 struct Builder {
   vector<Crest> crests; int count = 0; float sharp = 1;
   float luck(int k) { return chance(count, k, 701); }
@@ -227,30 +227,43 @@ struct Builder {
     for (int i = 0; i < steps && h > foot; i++) {
       count++;
       // Now a shoulder, now a step.
-      float own = luck(1), drop = fall * (level == 0 && i == 0 ? 1.7f : own < .3f ? .35f : own < .7f ? 1.05f : 1.65f), go = pace * (.65f + .7f * luck(2)); turn = way + (level ? .55f : .75f) * (luck(3) - .5f);
+      float own = luck(1), drop = fall * (level == 0 && i == 0 ? (fall > 1.3f * sharp ? 1.5f : .95f) : own < .3f ? .35f : own < .7f ? 1.05f : 1.65f), go = pace * (.65f + .7f * luck(2)); turn = way + (level ? .55f : .75f) * (luck(3) - .5f);
       float nx = x + go * cosf(turn), ny = y + go * sinf(turn), nh = h - go * drop;
-      crests.push_back({ x, y, h, nx, ny, nh, left * (.85f + .3f * luck(4)), right * (.85f + .3f * luck(5)), level < 1 });
+      crests.push_back({ x, y, h, nx, ny, nh, left * (.85f + .3f * luck(4)), right * (.85f + .3f * luck(5)), level < 1, 0 });
       x = nx; y = ny; h = nh;
       if (level < 2 && h > foot) { int twice = level == 0 || luck(6) < .3f; for (int t = 0; t <= twice; t++) ridge(x, y, h - .01f * size * luck(7 + t), turn + (t ? -hand : hand) * (.85f + .5f * luck(9 + t)), sharp * (level == 2 ? .88f : .68f) * (.75f + .5f * luck(11 + t)), size, foot + (h - foot) * (level == 0 ? .0f : .25f) * luck(13 + t), level + 1); hand = -hand; }
     }
   }
 };
 // Where and how far, how high, which side is sheer (1 is right), and its foot.
-struct Horn { float az, r, high, sheer, foot; };
+struct Horn { float az, r, high, sheer, foot, blunt; };
 const Horn horns[] = {
-  { -10.5f, 17400, 2900, 1, 300 }, { 3.5f, 20400, 4700, 1, 0 }, { 11, 23000, 3100, -1, 200 }, { 18, 25500, 2700, 1, 0 },
-  { -37, 15600, 3500, -1, 500 }, { -47, 14600, 5400, 1, 300 }, { -57, 15600, 3400, 1, 500 }, { -68, 14800, 4700, -1, 400 }, { -86, 14300, 5900, 1, 300 }, { -99, 15600, 3500, -1, 500 }, { -113, 14700, 5300, -1, 300 }, { -127, 15600, 3400, 1, 400 }, { -142, 14900, 4900, 1, 300 }, { -158, 15600, 3900, -1, 300 },
-  // Lower ones behind the fighter, and the hills before the range.
-  { -174, 15800, 3300, 1, 200 }, { 169, 12600, 2700, -1, 150 }, { 155, 14300, 2300, 1, 150 }, { 141, 13300, 1900, -1, 100 }, { 119, 17000, 1700, 1, 0 }, { -36, 9300, 1350, -1, 100 }, { -60, 8700, 1500, 1, 100 }, { -88, 8900, 1250, -1, 100 },
+  // None of them may look like the next, and none may rival the great one.
+  { -9, 18600, 2500, 1, 300, 700 }, { 3.5f, 20800, 4300, 1, 0, 0 }, { 9.5f, 22000, 2900, -1, 200, 500 }, { 19, 26500, 2300, 1, 0, 0 },
+  { -35.5f, 17600, 2900, -1, 500, 900 }, { -45, 15800, 4500, 1, 300, 650 }, { -52, 17800, 3000, -1, 500, 0 }, { -62, 16400, 3900, 1, 400, 1000 }, { -71, 18400, 3100, 1, 500, 0 },
+  { -85, 14600, 5800, 1, 300, 0 }, { -95, 17600, 3300, -1, 500, 800 }, { -108, 15800, 4700, -1, 300, 900 }, { -119, 18200, 2900, 1, 400, 0 }, { -136, 15600, 4900, 1, 300, 350 }, { -149, 18000, 3000, -1, 300, 900 }, { -161, 16600, 3500, 1, 300, 0 },
+  // Lower ones behind the fighter.
+  { -177, 17400, 2600, 1, 200, 800 }, { 167, 13400, 2900, -1, 150, 0 }, { 156, 16400, 1900, 1, 150, 700 }, { 143, 13800, 2000, -1, 100, 500 }, { 121, 17500, 1500, 1, 0, 300 },
   // Islands.
-  { 27, 11800, 1000, 1, -40 }, { 31.5f, 13000, 560, 1, -40 }, { 47, 17800, 1350, -1, -40 }, { 53, 18500, 700, 1, -40 }, { 41, 25500, 1900, 1, -40 }, { 68, 23500, 1350, -1, -40 }, { 86, 15500, 900, 1, -40 },
+  { 27, 11800, 1000, 1, -40, 260 }, { 31.5f, 13000, 480, 1, -40, 0 }, { 47, 17800, 1250, -1, -40, 500 }, { 53, 18500, 600, 1, -40, 0 }, { 41, 25500, 1900, 1, -40, 0 }, { 68, 23500, 1150, -1, -40, 900 }, { 86, 15500, 800, 1, -40, 300 },
   // The crag by the bay.
-  { 12, 4300, 620, -1, 5 }, { 9.2f, 4420, 330, 1, 5 }, { 14.6f, 4350, 270, 1, 5 },
+  { 12, 4300, 620, -1, 5, 0 }, { 9.2f, 4420, 330, 1, 5, 0 }, { 14.6f, 4350, 270, 1, 5, 0 },
+};
+// 2 The middle distance: long wooded hills that come in from the sides, one behind
+// the other, and lead the eye to the range. Which way, how far, and how high.
+typedef vector<V3> Line;
+const Line hills_[] = {
+  { { -98, 5200, 560 }, { -84, 5600, 830 }, { -72, 5900, 760 }, { -62, 6300, 590 }, { -52, 6900, 430 }, { -43, 7600, 230 }, { -37, 8200, 40 } },
+  { { -84, 8800, 1250 }, { -72, 9000, 1480 }, { -63, 9300, 1220 }, { -54, 9700, 1130 }, { -45, 10200, 760 }, { -37, 10700, 420 }, { -31, 11000, 90 } },
+  { { -58, 12200, 1900 }, { -49, 12400, 2050 }, { -41, 12500, 1560 }, { -34, 12600, 1250 }, { -29, 12700, 700 } },
+  { { -108, 7200, 350 }, { -119, 7600, 900 }, { -130, 8100, 1060 }, { -142, 8500, 730 }, { -153, 8700, 260 } },
+  { { -98, 11300, 1300 }, { -110, 11600, 1750 }, { -124, 11800, 1420 }, { -139, 11900, 1650 }, { -153, 12200, 1050 }, { -168, 12000, 560 } },
+  { { -160, 7400, 260 }, { -173, 7800, 720 }, { 173, 8200, 830 }, { 159, 8300, 560 }, { 148, 8600, 180 } },
+  { { 172, 10900, 900 }, { 160, 11200, 1200 }, { 146, 11300, 850 }, { 132, 11600, 980 }, { 121, 12300, 480 }, { 113, 13000, 90 } },
 };
 // The mountain that everybody remembers is laid out by hand, after Friedrich's
 // Watzmann: one long sweep to the right, a sheer side to the left, a tower next
 // to it and teeth in the gap. To the right, towards the eye, and how high.
-typedef vector<V3> Line;
 const Line great[] = {
   { { 0, 0, 6350 }, { 420, 60, 5720 }, { 1250, 120, 4980 }, { 1750, 60, 4620 }, { 2900, 120, 3560 }, { 4200, 0, 2480 }, { 5900, -150, 1250 }, { 7600, 0, 250 } },
   { { 0, 0, 6350 }, { -260, 30, 5560 }, { -520, 0, 5280 }, { -820, -40, 4420 }, { -1120, 20, 4060 } },
@@ -274,15 +287,24 @@ void raise(Land &l) {
     auto there = [&](V3 p) { return V3{ greatFar * t + p.x * c - p.y * t, greatFar * c - p.x * t - p.y * c, p.z }; };
     for (const Line &line : great) for (size_t i = 0; i + 1 < line.size(); i++) {
       b.count += 13; V3 p = there(line[i]), q = there(line[i + 1]); bool high = p.z > 3800; float s0 = (high ? 1.85f : 1.55f) + .5f * b.luck(30), s1 = (high ? 1.60f : 1.40f) + .5f * b.luck(31);
-      b.crests.push_back({ p.x, p.y, p.z, q.x, q.y, q.z, s0, s1, true });
+      b.crests.push_back({ p.x, p.y, p.z, q.x, q.y, q.z, s0, s1, true, 0 });
       // Small ribs between the great ridges.
-      float way = atan2f(q.y - p.y, q.x - p.x); for (int k = 0; k < 2; k++) for (int side = -1; side <= 1; side += 2) { float at = .25f + .5f * k + .2f * b.luck(32 + k); b.count += 3; b.ridge(mix(p.x, q.x, at), mix(p.y, q.y, at), mix(p.z, q.z, at) - 25, way + side * (1.0f + .4f * b.luck(34)), .95f + .3f * b.luck(35), 2600, mix(p.z, q.z, at) - 1100 - 900 * b.luck(36), 2); }
+      float way = atan2f(q.y - p.y, q.x - p.x); for (int k = 0; k < 2; k++) for (int side = -1; side <= 1; side += 2) { float at = .25f + .5f * k + .2f * b.luck(32 + k); b.count += 3; b.ridge(mix(p.x, q.x, at), mix(p.y, q.y, at), mix(p.z, q.z, at) - 25, way + side * (1.0f + .4f * b.luck(34)), .84f + .22f * b.luck(35), 2600, max(200.f, mix(p.z, q.z, at) - 2000 - 1100 * b.luck(36)), 2); }
     } }
   for (const Horn &p : horns) {
     float a = p.az * pi / 180, x = p.r * sinf(a), y = p.r * cosf(a), along = p.sheer > 0 ? -a : pi - a; b.count += 97; bool crag = p.r < 5000; float k = b.sharp = crag ? 2.6f : 1;
     // One long ridge, one sheer one, and three or four across the range.
-    b.ridge(x, y, p.high, along, 1.55f * k, p.high, p.foot, 0); b.ridge(x, y, p.high, along + pi + .25f * (b.luck(20) - .5f), .70f * k, p.high, p.foot, 0);
-    float front = -pi / 2 - a; b.ridge(x, y, p.high, front + .62f * p.sheer, 1.02f * k, p.high, p.foot, 0); b.ridge(x, y, p.high, front - .50f * p.sheer, .88f * k, p.high, p.foot, 0); b.ridge(x, y, p.high, front + pi + .3f, .95f * k, p.high, p.foot, 0);
+    float front = -pi / 2 - a, ex = x, ey = y, eh = p.high;
+    // Some end in a broken wall and not in a point.
+    if (p.blunt > 0) for (int i = 0; i < 3; i++) { float go = p.blunt / 3, dip = (i == 1 ? 1 : .2f) * .24f * go * (1 + b.luck(40 + i)), nx = ex + go * cosf(along + .5f * (b.luck(43 + i) - .5f)), ny = ey + go * sinf(along + .5f * (b.luck(43 + i) - .5f)); b.crests.push_back({ ex, ey, eh, nx, ny, eh - dip, 1.9f * k, 1.9f * k, true, 0 }); ex = nx; ey = ny; eh -= dip; }
+    b.ridge(ex, ey, eh, along, 1.75f * k, p.high, p.foot, 0); b.ridge(x, y, p.high, along + pi + .25f * (b.luck(20) - .5f), .60f * k, p.high, p.foot, 0);
+ b.ridge(x, y, p.high, front + .62f * p.sheer, 1.02f * k, p.high, p.foot, 0); b.ridge(x, y, p.high, front - .50f * p.sheer, .88f * k, p.high, p.foot, 0); b.ridge(x, y, p.high, front + pi + .3f, .95f * k, p.high, p.foot, 0);
+  }
+  for (const Line &line : hills_) for (size_t i = 0; i + 1 < line.size(); i++) {
+    b.count += 11; auto there = [&](V3 p) { float a = p.x * pi / 180; return V3{ p.y * sinf(a), p.y * cosf(a), p.z }; }; V3 p = there(line[i]), q = there(line[i + 1]);
+    b.crests.push_back({ p.x, p.y, p.z, q.x, q.y, q.z, .50f, .50f, true, 420 });
+    // Folds run down from them on both sides.
+    for (int side = -1; side <= 1; side += 2) for (int k = 0; k < 2; k++) { float at = (k + .25f + .5f * b.luck(60 + k + side)) / 2, way = atan2f(q.y - p.y, q.x - p.x) + side * (1.1f + .5f * b.luck(63 + k)), x = mix(p.x, q.x, at), y = mix(p.y, q.y, at), h = mix(p.z, q.z, at) - 15, go = h / .40f; b.crests.push_back({ x, y, h, x + go * cosf(way), y + go * sinf(way), 10, .62f, .62f, false, 260 }); }
   }
   printf("%d crests\n", (int)b.crests.size()); fflush(stdout);
   Map up(l.h.size(), -1e4f); const int n = l.n;
@@ -297,7 +319,7 @@ void raise(Land &l) {
     int i0 = max(0, (int)((min(c.ax, c.bx) - reach + span / 2) / l.cell)), i1 = min(n - 1, (int)((max(c.ax, c.bx) + reach + span / 2) / l.cell));
     float dx = c.bx - c.ax, dy = c.by - c.ay, q = 1 / (dx * dx + dy * dy), len = sqrtf(1 / q), own = chance((int)c.ax, (int)c.ay, 77), bend = (.07f + .16f * own) * top, skirt = c.great ? (.36f + .18f * own) * top : 1e6f;
     for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
-      size_t w = l.at(i, j); float px = l.x(i) + bentX[w] - c.ax, py = l.x(j) + bentY[w] - c.ay, t = clamp01((px * dx + py * dy) * q), ex = px - t * dx, ey = py - t * dy, d = sqrtf(ex * ex + ey * ey), side = (px * dy - py * dx) / len;
+      size_t w = l.at(i, j); float px = l.x(i) + bentX[w] - c.ax, py = l.x(j) + bentY[w] - c.ay, t = clamp01((px * dx + py * dy) * q), ex = px - t * dx, ey = py - t * dy, d = sqrtf(ex * ex + ey * ey + c.round * c.round) - c.round, side = (px * dy - py * dx) / len;
       float s = mix(c.left, c.right, .5f + .5f * side / max(d, 1.f)), high = c.ah + (c.bh - c.ah) * t - s * min(d, bend) - .80f * s * max(0.f, min(d, skirt) - bend) - .46f * s * max(0.f, d - skirt) - (c.great ? .7f : 1.1f) * max(0.f, d - .6f * reach);
       float &h = up[l.at(i, j)]; if (high > h) h = high;
     }
@@ -410,11 +432,11 @@ void bakeLand(const string &folder, bool hills) {
   Map water((size_t)m * m);
   { vector<uint8_t> wet((size_t)m * m); for (size_t k = 0; k < wet.size(); k++) wet[k] = c.h[k] <= 0; Flow f = drain(c, wet); for (size_t k = 0; k < wet.size(); k++) water[k] = f.area[k] > 1.5e6f ? min(1.6f, .75f + .22f * log2f(f.area[k] / 1.5e6f)) : 0; 
     // Great falls come down from where the eye will look for them.
-    const float falls[][2] = { { -14.5f, 1900 }, { -25, 2300 }, { -38, 1500 }, { -2, 1500 }, { -52, 1300 }, { -70, 1700 }, { -94, 1900 }, { -122, 1700 }, { 158, 1300 }, { 132, 900 }, { 27.3f, 430 } };
+    const float falls[][2] = { { -15.5f, 1500 }, { -47, 1300 }, { -88, 1700 }, { -131, 1400 }, { 163, 1000 }, { 27.3f, 430 } };
     for (auto &p : falls) {
       float a = p[0] * pi / 180, r = 5000; while (r < 26000 && read(c, c.h, r * sinf(a), r * cosf(a)) < p[1]) r += 20; if (r >= 26000) continue;
       int i = (int)((r * sinf(a) + span / 2) / c.cell), j = (int)((r * cosf(a) + span / 2) / c.cell);
-      for (int k = c.at(i, j); k >= 0 && c.h[k] > 0; k = f.down[k]) { water[k] = 1.7f; for (int q : { -1, 1 }) water[k + q] = max(water[k + q], .45f); }
+      for (int k = c.at(i, j); k >= 0 && c.h[k] > 0; k = f.down[k]) { water[k] = max(water[k], 1.05f); }
     }
     soften(water); }
   FILE *kept = fopen((folder + "/land.bin").c_str(), "wb"); fwrite(&n, 4, 1, kept); for (Map *map : { &l.h, &c.h, &open, &rise, &set_, &water }) fwrite(map->data(), 4, map->size(), kept); fclose(kept);
@@ -464,7 +486,9 @@ void lookAround(const string &folder) {
     float strata = sinf((h + .25f * x * .2f + 40 * mottled) / 27) * .5f + .5f; V3 rock = mix(V3{ .175f, .158f, .145f }, V3{ .335f, .305f, .270f }, clamp01(.22f * strata + .48f + .35f * mottled + .3f * fineSpeck + .8f * stroke)); rock = mix(rock, V3{ .30f, .235f, .185f }, .5f * clamp01(.4f + 2 * broad));
     t = mix(t, rock, max(step01(.78f, 1.10f, steep + .12f * fineSpeck + .28f * stroke + .3f * mottled - climbs), step01(1950, 2500, h + 300 * mottled + 260 * stroke) * .9f));
     // Snow lies longest where the sun comes least, and slides off what is steep.
-    float shade = .5f + .5f * (-out.normal.y * .9f + .2f), line = 2500 - 620 * (shade - .5f) + 420 * mottled + 330 * stroke, cover = step01(line - 90, line + 160, h) * step01(1.86f + .2f * shade, 1.56f + .2f * shade, steep + .30f * stroke - .30f * step01(2800, 5000, h));
+    float shade = .5f + .5f * (-out.normal.y * .9f + .2f), line = 2450 - 900 * (shade - .5f) + 1100 * fbm(x / 3400, y / 3400, 3, 345) + 300 * mottled + 620 * stroke;
+    // Rock comes through along the ribs of a face, more of it the steeper it is.
+    float bare = .50f * step01(1.25f, 2.3f, steep) * step01(5600, 3400, h) + .55f * crag * max(0.f, stroke) + .10f * mottled, cover = step01(line - 200, line + 420, h) * step01(.56f, .36f, bare);
     t = mix(t, V3{ .86f, .88f, .91f }, cover);
     // Sand, and white water where the swell breaks.
     float beach = step01(9, 3.2f, h) * step01(.20f, .08f, steep); t = mix(t, V3{ .52f, .44f, .31f }, beach);
