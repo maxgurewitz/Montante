@@ -15,8 +15,8 @@ import { actOf, actShare } from "./rules/temper";
 //                        dazed, stumbling: nearly out       dead, blind: out
 //
 // There are two parts of it. The iris adds `eyeGlow` after the daylight has been
-// taken into account, and around each eye hangs a small soft halo. By day hardly
-// any of it shows.
+// taken into account, and around each eye hangs a small soft halo. It only
+// shows at night.
 
 // 0 leaves the eyes as they were. `flared` shows them as they are before a blow,
 // for the study of eyes.
@@ -74,9 +74,9 @@ export function headHeat(head: number) {
   if (eyeShine.flared) return flare;
   return Mind.has(chimera) && attacksWith(head) && (isState("wind") || isState("rush")) ? flare : ember.calm;
 }
-// How much of it shows. Even at night it is a glint and no lamp, and daylight
-// drowns most of that.
-export const darkness = () => lerp(.07, .20, 1 - smoothstep(dayNight.uniform.value.solar.y, -.20, .34));
+// How much of it shows. Nothing does until the sun has set, and even at night it
+// is a glint and no lamp.
+export const darkness = () => .20 * (1 - smoothstep(dayNight.uniform.value.solar.y, -.22, 0));
 
 // How brightly one of them burns now. It catches quickly and dies down slowly.
 export class EyeFire {
