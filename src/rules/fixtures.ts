@@ -26,6 +26,8 @@ export interface Fixture {
   // A study of horns and teeth. One of each kind stands in an arc, in front of a
   // low sun, and they can hold still.
   horns?: true;
+  // The menus are pages of an old book (see book/book.ts).
+  book?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
   // There with the weather of each season, and buttons to start and hold it.
@@ -62,6 +64,7 @@ export const fixtures = [
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
   { id: "pommel", label: "Pommel strike", wave: 3, picks: true, pommel: true },
+  { id: "book", label: "The menus as an old book", wave: 3, picks: true, book: true },
   { id: "horns", label: "Horns and teeth · new surface", wave: 3, picks: true, horns: true, stand: [15, 10] },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
