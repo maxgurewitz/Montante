@@ -35,3 +35,15 @@ test("the words under the printed ones are invisible, but still there for the ke
   assert.match(folio, /setAttribute\("aria-hidden", "true"\)/, "nobody is read the picture as well");
   assert.match(folio, /webglcontextlost/, "the flat pages come back when the picture is lost");
 });
+
+test("every page that turns has a sweep and then a slap to be heard", () => {
+  const cues = JSON.parse(readFileSync(new URL("pages.json", folder), "utf8"));
+  assert.deepEqual(Object.keys(cues), ["turn", "open", "shut"]);
+  assert.ok(cues.turn.length > 5, "the same one never comes twice in a row");
+  let after = 0;
+  for (const [start, long, lands] of Object.values(cues).flat()) {
+    assert.ok(start >= after && lands > 0 && lands < long);
+    after = start + long;
+  }
+  for (const [, , lands] of cues.turn) assert.ok(lands < .6, "it can still be heard as the leaf comes down");
+});

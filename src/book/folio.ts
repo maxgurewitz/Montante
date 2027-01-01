@@ -1,11 +1,12 @@
 import * as T from "three";
+import { rustle } from "./foley";
 import { Press, Sheet } from "./paper";
 import { type Box, carveBlocks, type Forme, setType } from "./type";
 
 // The encyclopedia as a real book, lit by a candle. The browser still lays the
 // pages out and hears every click and key; its own words only turn invisible.
 // The book stands so that the printed words lie right beneath them.
-const unit = 100, far = 15, turnTime = .85;
+const unit = 100, far = 15, turnTime = .8;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const ease = (t: number) => t * t * (3 - 2 * t), clamp = (t: number) => Math.min(1, Math.max(0, t));
 
@@ -274,6 +275,7 @@ export class Folio {
     });
   }
   private shut() {
+    if (this.frame) void rustle("shut");
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.risen = 0;
@@ -303,6 +305,12 @@ export class Folio {
     const how = place / Math.max(1, tabs.length - 1);
     this.fit(forme, how);
     const [now, before] = sheets, { left, right, front, back } = this.pages;
+    // The paper slaps down as the leaf arrives, on the side where it does.
+    if (opens) void rustle("open", .42);
+    else if (place !== this.place) {
+      const on = place > this.place ? 1 : -1;
+      void rustle("turn", .8 * turnTime, .45 * on, -.35 * on);
+    }
     if (turns) {
       const on = place > this.place, [earlier, later] = on ? [before, now] : [now, before];
       left.material = earlier.verso;

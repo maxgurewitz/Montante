@@ -194,7 +194,7 @@ export class Sheet {
       Object.assign(shader.uniforms, this.uniforms);
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>
-          uniform sampler2D printed, relief, film, hands; uniform vec4 filmAt, hot; uniform vec2 sheetSize; uniform float filmed, heat, fold; ${noise}`)
+          uniform sampler2D printed, relief, film, hands; uniform vec4 filmAt, hot; uniform vec2 sheetSize; uniform float filmed, heat, fold;`)
         .replace("#include <map_fragment>", /* glsl */`
           vec2 sheetAt=vNormalMapUv;
           vec4 inked=texture2D(printed,sheetAt), pressedIn=texture2D(relief,sheetAt);
@@ -203,28 +203,16 @@ export class Sheet {
           vec2 near=smoothstep(vec2(0.),vec2(4.)/sheetSize,sheetAt-hot.xy)*smoothstep(vec2(0.),vec2(4.)/sheetSize,hot.zw-sheetAt);
           sheet=mix(sheet,vec3(.42,.035,.018),inked.a*heat*near.x*near.y);
           vec2 inFilm=(sheetAt-filmAt.xy)/(filmAt.zw-filmAt.xy);
-          if(filmed>.5&&inFilm.x>0.&&inFilm.y>0.&&inFilm.x<1.&&inFilm.y<1.){
-            // A mezzotint: a plate roughened all over, and polished where it is light.
-            vec2 css=sheetAt*sheetSize;
-            vec3 seen=texture2D(film,inFilm).rgb, luma=vec3(.3,.56,.14);
-            float light=dot(seen,luma), around=0.;
-            for(int i=0;i<8;i++){ float a=float(i)*.785; around+=dot(texture2D(film,inFilm+vec2(.022,.039)*(i%2==0?1.:.5)*vec2(cos(a),sin(a))).rgb,luma)*.125; }
-            // The engraver makes more of what stands out from its surroundings.
-            float cut=clamp(light+.9*(light-around),0.,1.);
-            float tone=1.-smoothstep(.03,.6,pow(cut,.95));
-            float rocked=.6*grain(css*1.9)+.4*grain(css*.9+30.);
-            tone=clamp(tone+(rocked-.5)*1.1*tone*(1.-tone),0.,1.);
-            // And somebody has gone over the print with thin watercolours.
-            vec3 wash=mix(vec3(1.),clamp(seen/max(light,.08),.35,1.9),.5*smoothstep(.03,.2,light));
-            sheet*=wash*mix(vec3(1.),vec3(.05,.036,.028),tone*.98);
-            gloss=mix(gloss,.55,tone);
-            vec4 hand=texture2D(hands,inFilm);
-            sheet=sheet*(1.-hand.a)+pow(hand.rgb/max(hand.a,.001),vec3(2.2))*hand.a*vec3(.8,.72,.56);
-          }
           // Little light finds its way down into the fold.
           float away=abs(sheetAt.x-fold)*sheetSize.x;
           sheet*=1.-.62*exp(-away/9.)-.16*exp(-away/40.);
           diffuseColor.rgb=sheet;`)
+        // The recordings show the game as it is, so neither paper nor candle touches them.
+        .replace("#include <dithering_fragment>", /* glsl */`
+          if(filmed>.5&&inFilm.x>0.&&inFilm.y>0.&&inFilm.x<1.&&inFilm.y<1.){
+            vec4 hand=texture2D(hands,inFilm);
+            gl_FragColor=vec4(texture2D(film,inFilm).rgb*(1.-hand.a)+hand.rgb,1.);
+          }`)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor=gloss;")
         .replace("#include <normal_fragment_maps>", `vec3 dent=vec3(pressedIn.xy*2.-1.,0.); dent.z=sqrt(max(.05,1.-dot(dent.xy,dent.xy))); normal=normalize(tbn*dent);`);
     };

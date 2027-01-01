@@ -31,6 +31,7 @@ box.onchange = () => { box.blur(); show(); };
 again.onclick = () => {
   again.blur();
   book.classList.add("shut", "shown");
+  void import("./foley").then(({ rustle }) => setTimeout(rustle, 900, "open", .5));
   open();
   clearTimeout(away);
   away = window.setTimeout(() => book.classList.remove("shown"), 5000);
@@ -64,4 +65,6 @@ export function wearBook() {
   show();
   open();
   watch.observe(game, { childList: true });
+  // What the first look into the encyclopedia needs, once the game has loaded.
+  setTimeout(() => { void import("./folio").catch(() => {}); }, 6000);
 }

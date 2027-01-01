@@ -36,6 +36,17 @@ The game reshapes their pitch and timing for each line of dialogue.
 https://github.com/festvox/flite
 https://github.com/festvox/flite/blob/master/COPYING
 
+The pages of the book
+Cut and layered from these CC0 recordings (see tools/book/sounds.py).
+Page turns and book close/open — exterminat
+https://freesound.org/s/164806/
+Book, medium-sized, leather cover — jodybruchon
+https://freesound.org/s/433862/
+Book Drop — SpaceJoe
+https://freesound.org/s/484906/
+Page Turn, Big Book — supaluci
+https://freesound.org/s/726518/
+
 Combat sounds
 Edited and layered from these CC0 recordings and sound effects.
 Kenney — RPG Audio. Cloth, belts, blade, wood and metal.
