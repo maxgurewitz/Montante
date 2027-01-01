@@ -70,12 +70,12 @@ test("a head that is too high for it gets the usual cuts", () => {
   for (const species of ["hyena", "monkey"]) assert.equal(strikeAt(0, .9, { species, settle: 0 }).move, "pommel", species);
 });
 
-test("the rest of the game has no pommel yet", () => {
-  for (const fixture of ["answers", null]) assert.notEqual(strikeAt(0, .9, { fixture, settle: 0 }).move, "pommel");
+test("the whole game has it", () => {
+  for (const fixture of ["answers", null]) assert.equal(strikeAt(0, .9, { fixture, settle: 0 }).move, "pommel");
 });
 
 test("it does what a cut does, to one enemy, and doesn't cut", () => {
-  const cut = strikeAt(0, .9, { fixture: "answers", species: "hyena", health: 9 });
+  const cut = strikeAt(0, 1.6, { fixture: "answers", species: "hyena", health: 9 });
   for (const side of [1, -1]) for (const species of ["hyena", "monkey"]) {
     const blow = strikeAt(0, .9, { side, species, health: 9, more: [[35, 1.3]] });
     assert.equal(blow.names.filter(name => name === "pommel").length, 1, species);
