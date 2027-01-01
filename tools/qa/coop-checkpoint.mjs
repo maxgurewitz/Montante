@@ -9,7 +9,7 @@ const save = { wave: 3, health: 71, kills: 8, owned: ["feather-cloak"], partner:
 const saved = game => stored(game, "montante-pair");
 try {
   const game = await Game.open(browser, server.url + "?fixture=co-op");
-  await game.draw(false); await game.page.click("#action"); await game.step(2);
+  await game.draw(false); await game.step(2);
   assert.deepEqual([await game.page.isVisible("#waiting-companion"), await game.page.isVisible("#waiting-resume")], [true, false], "nothing to go on with yet");
   await game.page.close();
   const run = await Game.resume(browser, server.url, save);
@@ -32,23 +32,21 @@ try {
   }
   await run.reload(); await run.draw(false);
   const again = await run.state();
-  assert.equal(again.mode, "menu");
+  assert.equal(again.mode, "paused");
   assert.deepEqual(fight(again), fight(s), "everything is where it was");
-  assert.equal(await run.page.textContent("#action"), "Continue");
+  assert.equal(await run.page.textContent("#action"), "Resume");
   await run.page.click("#action"); await run.step(60);
   const on = await run.state();
   assert.deepEqual([on.mode, on.wave, on.seed], ["playing", 4, 4242]);
   assert.ok(on.tick > s.tick && on.partner.at.some((x, i) => x !== s.partner.at[i]), "the companion fights on");
 
-  // An address that asks for its own land has the title first. Beginning afresh
-  // replaces the old run only once the new one is under way.
-  await run.page.goto(server.url + "?fixture=co-op&seed=5"); await run.ready(); await run.draw(false);
-  await run.page.click("#action"); await run.step(2);
+  // An address that asks for its own land has the clearing first. Beginning
+  // afresh replaces the old run only once the new one is under way.
+  await run.page.goto(server.url + "?fixture=co-op&seed=5"); await run.ready(); await run.draw(false); await run.step(2);
   assert.match(await run.page.textContent("#waiting-resume"), /Go on with the AI Wave IV, \d+ slain/);
   await run.page.click("#waiting-resume"); await run.step(4);
   assert.deepEqual([(await run.state()).mode, (await run.state()).seed], ["paused", 4242]);
-  await run.page.goto(server.url + "?fixture=co-op&seed=5"); await run.ready(); await run.draw(false);
-  await run.page.click("#action"); await run.step(2);
+  await run.page.goto(server.url + "?fixture=co-op&seed=5"); await run.ready(); await run.draw(false); await run.step(2);
   assert.ok(await saved(run) && await stored(run, "montante-pair-now"));
   await run.page.click("#waiting-companion"); await run.step(2);
   assert.match(await run.page.textContent("#replace-message"), /with the AI on wave IV/);

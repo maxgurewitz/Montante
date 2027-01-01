@@ -1,5 +1,5 @@
 import type { Kept } from "./kept";
-import { addressOf, open, step, type Address, type Can, type Deed, type Happening, type Ux } from "./machine";
+import { addressOf, open, pair, step, type Address, type Can, type Deed, type Happening, type Ux } from "./machine";
 import type { Shelf } from "./shelf";
 
 interface Page {
@@ -42,8 +42,9 @@ export class Desk {
   private rename() {
     const before = this.address, { scene, invite, entry } = this.address = addressOf(this.ux);
     if (scene === before.scene && invite === before.invite && entry === before.entry) return;
+    // To the players it is no fixture.
     const url = new URL(location.href), put = (name: string, value: string | undefined) => { if (value) url.searchParams.set(name, value); else url.searchParams.delete(name); };
-    if (scene !== before.scene) { put("fixture", scene); put("boss", undefined); }
+    if (scene !== before.scene || scene === pair) { put(this.ux.can.pick ? "fixture" : "play", scene); put("boss", undefined); }
     if (invite !== before.invite) put("join", invite);
     if (entry !== before.entry) put("entry", entry);
     history.replaceState(history.state, "", url);

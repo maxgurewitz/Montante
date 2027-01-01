@@ -139,9 +139,7 @@ export class Game {
     await game.draw(false);
     await game.page.evaluate(s => localStorage.setItem("montante-pair", s), JSON.stringify(pairSave(save)));
     await game.reload(); await game.draw(false);
-    // The title already shows the run. It can only be shown exactly as it was
-    // left, so one that only has a checkpoint waits in the clearing.
-    await game.page.click("#action"); await game.step(2);
+    // A run that only has a checkpoint waits in the clearing.
     await game.page.click("#waiting-resume");
     return game;
   }

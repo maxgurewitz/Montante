@@ -6,7 +6,7 @@ import { offered, pair, type Happening, type Mate, type Room, type Scene, type S
 // this, and the checks press exactly these. The words for it are in words.ts.
 
 export type WayId =
-  | "action" | "new-run" | "main-menu" | "encyclopedia-open" | "settings-open" | "sound-toggle"
+  | "action" | "new-run" | "together" | "main-menu" | "encyclopedia-open" | "settings-open" | "sound-toggle"
   | "waiting-back" | "return" | "resume" | "invite" | "find" | "companion" | "code-in" | "accept" | "ready" | "not-yet" | "send" | "retry" | "reload" | "choose"
   | "scene" | "entry" | "done" | "cancel" | "confirm-new";
 // One way on from where the player is. The main one is what most people came
@@ -58,7 +58,11 @@ function menu(ux: Ux, kept: Kept): MenuLook | undefined {
   const { place, scene, can } = ux;
   const go = way("action", { k: "go" }, "main"), leave = way("main-menu", { k: "leave" }), fresh = way("new-run", { k: "new" });
   switch (place.at) {
-    case "title": return place.stopped ? { is: "stopped", ways: [go, fresh] } : offered(ux, kept) ? { is: "checkpoint", ways: [go, fresh] } : { is: "title", ways: [go] };
+    case "title": {
+      // A study that a test page has picked is for one alone.
+      const together = scene ? [] : [way("together", { k: "together" })];
+      return place.stopped ? { is: "stopped", ways: [go, fresh, ...together] } : offered(ux, kept) ? { is: "checkpoint", ways: [go, fresh, ...together] } : { is: "title", ways: [go, ...together] };
+    }
     case "clearing": return undefined;
     case "fight":
       if (place.menu === "closed") return undefined;

@@ -11,7 +11,8 @@ import { seatIn, wayBack, type Kept, type Run, type RunKind, type Seat, type Who
 // sees of a state is in look.ts, and desk.ts carries out what is to be done.
 
 // ---- The state
-// Without a name it is the ordinary game.
+// Without a name it is the ordinary game. A run for two is a scene of its own,
+// in the clearing and after it. The title is never in it.
 export type Scene = string | undefined;
 export const pair = "co-op";
 
@@ -126,7 +127,7 @@ export interface Ux {
 // ---- What can happen
 export type Happening =
   // The player
-  | { readonly k: "go" } | { readonly k: "new" } | { readonly k: "leave" } | { readonly k: "back" }
+  | { readonly k: "go" } | { readonly k: "new" } | { readonly k: "together" } | { readonly k: "leave" } | { readonly k: "back" }
   | { readonly k: "settings" } | { readonly k: "encyclopedia" } | { readonly k: "turn"; readonly entry: string } | { readonly k: "sound" }
   | { readonly k: "pick"; readonly scene: Scene; readonly named?: string } | { readonly k: "replace" } | { readonly k: "close" }
   | { readonly k: "invite" } | { readonly k: "find" } | { readonly k: "companion" } | { readonly k: "resume" } | { readonly k: "return" }
@@ -155,8 +156,9 @@ export type Company = { readonly is: "nobody" } | Exclude<Mate, { is: "nobody" }
 
 // ---- What is to be done, in this order
 export type Deed =
-  // The land around the fighter: another, or the same with nobody on it.
-  | { readonly k: "lay"; readonly land: "new" | "same" }
+  // The land around the fighter: another, the same with nobody on it, or the
+  // one that the checkpoint on the title is from.
+  | { readonly k: "lay"; readonly land: "new" | "same" | "kept" }
   | { readonly k: "begin" } | { readonly k: "night" } | { readonly k: "enlist" }
   // Go on with a kept run: exactly as it was left but stopped, or from its checkpoint.
   | { readonly k: "stand"; readonly kind: RunKind } | { readonly k: "resume"; readonly kind: RunKind }
@@ -228,6 +230,7 @@ export function step(ux: Ux, now: Happening, kept: Kept): Next {
     // The title and the menus
     case "go": return covered ? stay : go(ux, kept);
     case "new": return covered ? stay : askForNew(ux, kept);
+    case "together": return covered || place.at !== "title" || ux.scene ? stay : choose(ux, kept, pair, undefined);
     case "leave":
       if (covered) return stay;
       if (place.at === "fight" && place.room && place.menu === "open") return on(stay, { place: { at: "fight", room: place.room, menu: "leaving" } });
@@ -301,13 +304,22 @@ const without = (kept: Kept, kind: RunKind): Kept => kind === "solo" ? { ...kept
 const alone = (menu: "closed" | "open", night = false): Place => ({ at: "fight", room: undefined, menu, night });
 
 // ---- Starting
-// An invite, or a place in a room, comes before the run that was left here, and
-// leads straight to the clearing.
-function loaded(ux: Ux, kept: Kept): Next {
-  const { scene, entry, can } = ux;
-  if (scene === pair && can.online.is === "yes" && ux.invite) return gather({ ...ux, entry: undefined }, kept);
-  const run = can.pinned || !campaign(scene) ? undefined : scene ? kept.pair : kept.solo, stopped = !!run?.whole;
-  return { ux: { ...ux, place: { at: "title", stopped }, entry: undefined, dialog: entry ? { is: "encyclopedia", entry } : undefined }, kept, does: stopped ? [{ k: "stand", kind: kindOf(scene) }] : [] };
+function loaded(was: Ux, kept: Kept): Next {
+  const { scene, entry, invite, can } = was, ux = { ...was, entry: undefined }, dialog: Dialog | undefined = entry ? { is: "encyclopedia", entry } : undefined;
+  if (scene !== pair) {
+    const stopped = waitsWhole(ux, kept);
+    return { ux: { ...ux, place: { at: "title", stopped }, dialog }, kept, does: stopped ? [{ k: "stand", kind: "solo" }] : [] };
+  }
+  // An invite, or a place in a room, comes before the run that was left here.
+  return !invite && !can.pinned && kept.pair?.whole ? on(resume(ux, kept, "pair"), { dialog }) : gather(ux, kept);
+}
+// The run of the ordinary game can stand behind the title, just as it was left.
+const waitsWhole = ({ scene, can }: Ux, { solo }: Kept) => !scene && !can.pinned && !!solo?.whole;
+// Back to the title of the ordinary game, and to whatever waits there.
+function home(was: Ux, kept: Kept): Next {
+  const ux: Ux = { ...was, scene: undefined, place: { at: "title", stopped: false } };
+  if (waitsWhole(ux, kept)) return { ux: { ...ux, place: { at: "title", stopped: true } }, kept, does: [{ k: "stand", kind: "solo" }] };
+  return { ux, kept, does: [{ k: "lay", land: offered(ux, kept) ? "kept" : "same" }] };
 }
 function go(ux: Ux, kept: Kept): Next {
   const { place, scene, can } = ux;
@@ -326,13 +338,14 @@ function go(ux: Ux, kept: Kept): Next {
   }
 }
 function askForNew(ux: Ux, kept: Kept): Next {
-  return ux.can.pick ? { ux: { ...ux, dialog: { is: "scenes" } }, kept, does: [] } : choose(ux, kept, ux.scene, undefined);
+  return ux.can.pick && ux.scene !== pair ? { ux: { ...ux, dialog: { is: "scenes" } }, kept, does: [] } : choose(ux, kept, ux.scene, undefined);
 }
 function choose(ux: Ux, kept: Kept, scene: Scene, named: string | undefined): Next {
-  // A run with the companion waits in the clearing until another one begins.
-  if (scene === pair && ux.scene === scene) return start(ux, kept, scene);
+  // A run with the companion waits in the clearing until another one begins, and
+  // the one of the ordinary game waits behind the title.
+  const waits = scene === pair && (ux.scene === pair || !ux.scene && !!kept.solo?.whole);
   // The ordinary game has room for a single run, wherever it was left.
-  if (!midway(ux) && (scene || !kept.solo)) return start(ux, kept, scene);
+  if (waits || !midway(ux) && (scene || !kept.solo)) return start(ux, kept, scene);
   return { ux: { ...ux, dialog: { is: "replace", plan: { does: "start", scene, named } } }, kept, does: [] };
 }
 function start(ux: Ux, kept: Kept, scene: Scene): Next {
@@ -374,7 +387,7 @@ function back(ux: Ux, kept: Kept): Next {
     case "clearing":
       if (place.sheet.at === "companion") return choices({ ux, kept, does: [{ k: "lay", land: "same" }] });
       if (place.sheet.at !== "choose") return choices(quit(ux, kept));
-      return { ux: { ...ux, place: { at: "title", stopped: false } }, kept, does: [{ k: "lay", land: "same" }] };
+      return home(ux, kept);
     case "fight": return { ux: { ...ux, place: { ...place, menu: place.menu === "open" ? "closed" : "open" } }, kept, does: [] };
     case "fallen": return place.over && scene === pair ? leave(ux, kept) : { ux, kept, does: [] };
   }

@@ -46,7 +46,7 @@ type Ux = {
   invite?; entry?; hidden; sound;
 };
 type Place =
-  | { at: "title"; stopped: boolean }   // a whole run may stand behind the title
+  | { at: "title"; stopped: boolean }   // never in "co-op". A whole run alone may stand behind it
   | { at: "clearing"; sheet: Sheet }
   | { at: "fight"; menu: "closed" | "open"; night: boolean }             // alone, or with the AI companion
   | { at: "fight"; menu: "closed" | "open" | "leaving"; room: Room }     // beside somebody else
@@ -85,9 +85,10 @@ No other code decides which screen comes next. A view draws what `look` returns,
 ```mermaid
 stateDiagram-v2
   [*] --> title: page loaded
-  [*] --> clearing: page loaded with an invite, or in a room a moment ago
+  [*] --> clearing: page loaded with an invite, or in co-op a moment ago
+  [*] --> fight: page loaded in a run with the AI companion, stopped
   title --> fight: New game, Continue
-  title --> clearing: New game, for two
+  title --> clearing: Co-op
   clearing --> title: Back from the first question
   clearing --> fight: both are ready, or the companion arrives, or a kept run
   fight --> fight: menu, Leave?, Escape
@@ -157,6 +158,7 @@ Each of these is checked in every state that can be reached, in any order of eve
 
 - There is something to press, unless the player is fighting or a fall is still being shown.
 - The title is at most eight presses away, whatever the server does.
+- The title belongs to the ordinary game, and **Co-op** is on it.
 - No dialog lies over a running fight.
 - Nobody is hit while they don't look at the page. A run alone stops. Online, the page hangs up, and the room protects the fighter.
 - Only a run for two ever has a room. Playing alone never calls a server.

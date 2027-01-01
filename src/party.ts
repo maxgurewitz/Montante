@@ -9,7 +9,7 @@ import { Ready, type Seat } from "./rules/schema";
 import { layShared, type Screen, SharedSession } from "./session";
 import { devFixtures, query } from "./study";
 import type { Desk } from "./ux/desk";
-import { asleep, callOf, codeOf, whoOf, type Company, type Device, type Mate, type Online, type Sent, type Ux } from "./ux/machine";
+import { asleep, callOf, codeOf, pair, whoOf, type Company, type Device, type Mate, type Online, type Sent, type Ux } from "./ux/machine";
 import { browserFor } from "./ux/shelf";
 import type { Show } from "./view/show";
 import { type Bytes, type Copy, type FromRoom, type Hello, packCopy, protocol, readDown, unpackCopy } from "./wire";
@@ -26,7 +26,8 @@ const rooms: Host | undefined = (() => {
 })();
 export const host = rooms && speaks(rooms.transport) ? rooms : undefined;
 const link = new URL(location.pathname, location.href);
-link.searchParams.set("fixture", "co-op");
+// The game itself takes an invite for what it is.
+if (devFixtures) link.searchParams.set("fixture", pair);
 if (named) for (const key of ["server", "transport", "cert"]) if (query.has(key)) link.searchParams.set(key, query.get(key)!);
 link.searchParams.set("join", "");
 // What this page can do about a second player.
