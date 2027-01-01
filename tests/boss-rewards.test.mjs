@@ -1146,24 +1146,28 @@ test("every creature and head cycles through its vocal takes, including across r
   const read=async bank=>JSON.parse(await readFile(new URL(`../src/${bank}.json`,import.meta.url)));
   const clips=await read("combat-foley"),recorded=await read("creature-voices");
   const decks=new VoiceDeck(),offsets=new Set();
+  let total=0;
   for(const voice of [...bestiary.map(s=>s.species),"lionHead","ramHead","serpentHead"]){
     const families=voice==="turkey-vulture" ? ["Stalk","Attack","Hurt","Death"] :
       voice==="jackal" ? ["Stalk","Strain","Attack","Stomp","Hurt","Death"] :
-      voice==="bull" ? ["Stalk","Warning","Attack","Charge","Hurt","Death"] :
-      voice.endsWith("Head") ? ["Stalk","Warning","Attack"] : ["Stalk","Attack"];
+      voice==="bull" ? ["Stalk","Snort","Warning","Attack","Gore","Charge","Rush","Hurt","Death"] :
+      voice==="crocodile" ? ["Prowl","Snap","Warning","Lunge"] :
+      voice.endsWith("Head") ? ["Stalk","Warning","Attack"] : ["Stalk","Prowl","Attack"];
     for(const family of families){
+      const count=Object.keys({...clips,...recorded}).filter(key=>key.replace(/\d$/,"")===voice+family).length;
+      assert.ok(count>1,voice+family);total+=count;
       const actors=[{},{}],last=[],picks=[new Set(),new Set()];
-      for(let n=0;n<20;n++){
+      for(let n=0;n<count*4;n++){
         for(const [i,actor] of actors.entries()){
           const cue=decks.pick(actor,voice,family);
           assert.ok(cue.startsWith(voice+family));assert.notEqual(cue in clips,cue in recorded);assert.ok((clips[cue] ?? recorded[cue])[1]>.25);
           assert.notEqual(cue,last[i]);last[i]=cue;picks[i].add(cue);offsets.add(clips[cue]?.[0] ?? `recorded ${recorded[cue][0]}`);
-          if(n%5===4){assert.equal(picks[i].size,5);picks[i].clear();}
+          if(n%count===count-1){assert.equal(picks[i].size,count);picks[i].clear();}
         }
       }
     }
   }
-  assert.equal(offsets.size,bestiary.length*10+20+3*15+10+20);
+  assert.equal(offsets.size,total);
 });
 
 test("ground contact weights follow the same patch when the terrain window moves",()=>{

@@ -9,7 +9,7 @@ export class CreatureAir {
   private readonly absorption: BiquadFilterNode;
   private readonly reflection: GainNode;
 
-  constructor(ctx: BaseAudioContext, source: AudioNode, output: AudioNode) {
+  constructor(ctx: BaseAudioContext, source: AudioNode, output: AudioNode, private readonly bassLoss = 1) {
     this.shelf = ctx.createBiquadFilter();
     this.shelf.type = "lowshelf";
     this.shelf.frequency.value = 285;
@@ -32,7 +32,7 @@ export class CreatureAir {
       if (initial) param.value = value;
       else param.setTargetAtTime(value, now, .055);
     };
-    set(this.shelf.gain, enabled ? -3.4 - 2.8 * range : 0);
+    set(this.shelf.gain, enabled ? this.bassLoss * (-3.4 - 2.8 * range) : 0);
     // Excess path length for a call about 2 m above ground and ears at 1.6 m.
     const extra = Math.hypot(distance, 3.6) - Math.hypot(distance, .4);
     set(this.ground.delayTime, extra / 343);

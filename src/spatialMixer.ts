@@ -3,7 +3,7 @@ import type { Object3D } from "three";
 
 export type SoundPoint = { x: number; z: number };
 export type Emitter = SoundPoint | Object3D;
-export interface SoundPlacement { follow?: Emitter; creature?: boolean; speech?: boolean;
+export interface SoundPlacement { follow?: Emitter; creature?: boolean; speech?: boolean; deep?: boolean;
   // Seconds in which it swells and dies away, and how long it waits to begin.
   swell?: number; fade?: number; after?: number }
 export type SoundGroup = "movement" | "combat" | "threat" | "ambient" | "voice";
@@ -94,7 +94,7 @@ export class SpatialMixer {
     source.playbackRate.value = rate;
     filter.type = "lowpass";
     filter.Q.value = Math.SQRT1_2;
-    const air = placement?.creature ? new CreatureAir(ctx,source,filter) : undefined;
+    const air = placement?.creature ? new CreatureAir(ctx,source,filter,placement.deep ? .5 : 1) : undefined;
     if (!air) source.connect(filter);
     const from = ctx.currentTime + (placement?.after ?? 0), until = from + duration/rate, { swell = 0, fade = 0 } = placement ?? {};
     let ease: GainNode | undefined;
