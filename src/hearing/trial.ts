@@ -229,7 +229,12 @@ button("play-start").onclick = async () => {
   game.src = "./?fixture=co-op";
   game.title = "Montante";
   game.allow = "autoplay; fullscreen";
-  game.onload = () => watchFrames(game.contentWindow!);
+  game.onload = () => {
+    watchFrames(game.contentWindow!);
+    // It pauses when its page loses the focus. Here that is only the buttons
+    // above it, or the browser asking for the microphone.
+    game.contentWindow!.addEventListener("blur", event => event.stopImmediatePropagation(), true);
+  };
   $("play").append(game);
   $("play").hidden = false;
   talking = "in the game";
