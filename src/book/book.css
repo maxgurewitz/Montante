@@ -226,6 +226,22 @@
     }
   }
 
+  /* ---- Printed in a real book (see folio.ts). The words here are only for the
+     pointer, the keys and whoever listens to them. */
+  #encyclopedia[data-folio] {
+    > .folio { display:block; position:fixed; inset:0; z-index:-1; width:100vw; height:100vh; height:100dvh; pointer-events:none; }
+    nav section:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; overflow:visible; }
+  }
+  #encyclopedia[data-binding] { opacity:0; }
+  #encyclopedia[data-press] {
+    background:none; box-shadow:none;
+    :not(.folio), ::before, ::after, ::first-letter {
+      color:#0000 !important; background:none !important; border-color:#0000 !important; text-decoration-color:#0000 !important; text-shadow:none !important; box-shadow:none !important;
+    }
+    :is(h3,.pages,.menu-actions button)::before, :is(.pages,.menu-actions button)::after, .screen > * { opacity:0 !important; }
+    .screen { outline-color:#0000; }
+  }
+
   /* ---- The clearing, and the menu of a run for two: a loose sheet */
   #waiting-sheet, &[data-company] .menu {
     position:absolute; inset:auto 0 0; width:min(500px,100%); height:auto; margin:0 auto; padding:16px max(30px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(30px,env(safe-area-inset-left));

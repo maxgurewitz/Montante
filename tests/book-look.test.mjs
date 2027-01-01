@@ -26,3 +26,12 @@ test("everything the book is drawn with is there", () => {
   assert.ok(files.length > 10);
   for (const file of files) assert.ok(existsSync(new URL(file, folder)), file);
 });
+
+test("the words under the printed ones are invisible, but still there for the keys and for screen readers", () => {
+  const rule = css.match(/#encyclopedia\[data-press\] \{[^]*?\n  \}/)[0];
+  assert.match(rule, /color:#0000 !important/);
+  assert.doesNotMatch(rule, /visibility:hidden|display:none|outline:none/);
+  const folio = readFileSync(new URL("folio.ts", folder), "utf8");
+  assert.match(folio, /setAttribute\("aria-hidden", "true"\)/, "nobody is read the picture as well");
+  assert.match(folio, /webglcontextlost/, "the flat pages come back when the picture is lost");
+});
