@@ -35,7 +35,7 @@ const embers: Partial<Record<number, Ember>> = {
 };
 export const emberOf = (form: number) => embers[form];
 const giant: Ember = { tint: gold(0xff8a22), calm: .45, halo: 2.1 };
-const heads: Partial<Record<number, Ember>> = { [Ram]: { tint: gold(0xffa030), calm: .40, halo: 3 }, [Lion]: { tint: gold(0xffb648), calm: .30, halo: 2.6 } };
+const heads: Partial<Record<number, Ember>> = { [Ram]: { tint: gold(0xffa030), calm: .40, halo: 1.9 }, [Lion]: { tint: gold(0xffb648), calm: .30, halo: 1.6 } };
 export const giantEmber = giant, headEmber = (head: number) => heads[head];
 
 const flare = 1.5, dull = .06;
