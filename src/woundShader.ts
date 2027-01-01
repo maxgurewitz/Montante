@@ -1,10 +1,29 @@
 import { woundCapacity } from "./enemyWounds";
 
+// In the vertex shader: which of the cuts can touch any part of this splat?
+// `across(d)` is how far it reaches along d. The limits are those of shadeWounds.
+export const nearWounds = /* glsl */ `
+  woundNear = 0;
+  for (int i=0; i<${woundCapacity}; i++) {
+    vec4 cut = cutCenters[i], axis = cutAxes[i], width = cutWidths[i];
+    if (cut.w <= 0.) continue;
+    vec3 n = cross(axis.xyz,width.xyz), offset = splatCenter-cut.xyz;
+    if (abs(dot(offset,axis.xyz)) < 1.05*axis.w+across(axis.xyz)
+      && abs(dot(offset,width.xyz)) < 1.81*width.w+across(width.xyz)
+      && abs(dot(offset,n)) < 1.01*max(1.9*cut.w,1.6*width.w)+across(n)) woundNear |= 1<<i;
+  }
+`;
+
 // Cut coordinates are in the skin's rest pose. The splat's inverse axes
 // already include the posed joint or blended spine frame and camera transform.
 export const woundShader = /* glsl */ `
 uniform vec4 cutCenters[${woundCapacity}], cutAxes[${woundCapacity}], cutWidths[${woundCapacity}];
 uniform float cutSlopes[${woundCapacity}];
+#ifdef SOLID_SKIN
+const int woundNear=${(1 << woundCapacity) - 1};
+#else
+flat varying int woundNear;   // the cuts that reach this splat, see nearWounds
+#endif
 
 vec3 woundRotate(vec4 q, vec3 v) {
   return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v);
@@ -49,6 +68,7 @@ void shadeWounds(vec3 surface, vec3 skinLightNormal, vec3 viewDir, vec3 key,
   float furthest = 0., coverage = 0., stain = 0.;
   float pixel = length(fwidth(surface));
   for (int i=0; i<${woundCapacity}; i++) {
+    if ((woundNear>>i&1)==0) continue;
     vec4 cut = cutCenters[i];
     if (cut.w <= 0.) continue;
     vec4 axis = cutAxes[i], width = cutWidths[i];

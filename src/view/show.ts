@@ -69,21 +69,24 @@ export class Show implements Screen {
   constructor(private readonly stage: Stage, private readonly guide: Guide, private readonly hud: Hud, private readonly hands: Hands,
     private readonly controls: Controls, private readonly host: Host) {
     this.views = [new FighterView(stage, 0)];
-    this.tellPicture();
     const { dirt } = this.views[0];
     this.remains = new Remains(stage, dirt, () => this.mourning);
     this.field = new FieldView(stage, this.views, dirt, this.remains, this.sweeps, who => this.isMine(who));
     this.lifts = new LiftView(stage, this.views, guide.dialogue, () => this.me, gift => hands.push({ k: "take", gift }));
+    stage.resolve.bodies = () => this.solid();
   }
   prepareSecond() {
-    if (this.views.length < 2) {
-      this.views.push(new FighterView(this.stage, 1));
-      this.tellPicture();
-    }
+    if (this.views.length < 2) this.views.push(new FighterView(this.stage, 1));
     this.lifts.prepareGhost();
     return this.views[1];
   }
-  private tellPicture() { this.stage.resolve.fighters = this.views.map(({ figure }) => figure.root); }
+  // Everyone who stands or lies in the clearing.
+  private *solid() {
+    for (const { figure } of this.views) yield figure.root;
+    for (const { fig } of this.field.figures) yield fig.root;
+    if (this.field.boss) yield this.field.boss.root;
+    for (const { remains } of this.remains.bodies) yield remains;
+  }
   // This player's own fighter, once the game has them.
   get me(): Entity | undefined { return this.present(this.seat); }
   get mine() { return this.views[this.seat]; }
