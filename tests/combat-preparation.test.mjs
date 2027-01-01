@@ -13,6 +13,7 @@ test("a fresh pack reuses the staged geometry, wound shaders and cut shadows", a
   const { creatureSurfaces, ImpactPrograms } = await server.ssrLoadModule("/src/impactPrograms.ts");
   const { FigureShadows } = await server.ssrLoadModule("/src/shadows.ts");
   const { enableInjury } = await server.ssrLoadModule("/src/enemyWounds.ts");
+  const { CorpseStore } = await server.ssrLoadModule("/src/corpseStore.ts");
   const scene = new Scene();
   const ground = new Mesh();
   ground.name = "ground";
@@ -32,6 +33,9 @@ test("a fresh pack reuses the staged geometry, wound shaders and cut shadows", a
   for (const g of geometry) g.addEventListener("dispose",()=>geometry.delete(g));
   const coats = new Set();
   for (const fig of previews) fig.root.traverse(({name,geometry})=>{ if (name==="hair") coats.add(geometry); });
+  // What a cut leaves behind, as it is seen while loading and then in a fight.
+  const store = new CorpseStore(new Scene()), looks = ({geometry,material}) => JSON.stringify(material.defines)+Object.keys(geometry.attributes).sort(), halves = new Set();
+  for (const half of store.stockSkins(previews.flatMap(fig=>fig.bones.map(({node})=>node.children[0])))) half.traverse(mesh=>halves.add(looks(mesh)));
   for (const fig of previews) fig.dispose();
 
   // No live actor or corpse bridges the gap between preload and first spawn.
@@ -41,6 +45,7 @@ test("a fresh pack reuses the staged geometry, wound shaders and cut shadows", a
       const surface = node.children[0];
       if (surface.geometry.getAttribute("center").count >= 256)
         assert.ok(skinCells(surface.geometry),species+" "+node.name);
+      store.half(surface).half.traverse(mesh=>assert.ok(halves.has(looks(mesh)),species+" "+node.name+" cut "+mesh.name));
       surface.traverse(mesh=>{
         // Hair has a program of its own, and is the same for all of a kind.
         if (mesh.name==="hair") { assert.ok(coats.has(mesh.geometry),species+" "+node.name+" hair"); return; }

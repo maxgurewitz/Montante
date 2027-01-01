@@ -16,7 +16,6 @@ import { bindSculpt, vultureLip, vultureOrbit } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
 import { throwStoneModel } from "./enemyProjectiles";
 import { wearLoose } from "./claySkin";
-import { drawnShape } from "./folkSplats";
 import { folkUniforms, studyRow } from "./folkSurface";
 import { EnemyWounds } from "./enemyWounds";
 import { exposedBone } from "./exposedBone";
@@ -620,13 +619,11 @@ export class DeathFX {
           mesh.getWorldScale(node.scale);
           node.name = (bone.node.name || kind) + (sign < 0 ? "-below-cut" : "-above-cut");
           // Both halves keep the actor's atlases and frozen skin pose.
-          const mat = store.skin(mesh.material as THREE.ShaderMaterial);
+          const { half, skin: mat, eyes } = store.half(mesh);
           mat.uniforms.cutPlane.value.set(...split.plane.normal.toArray(), split.plane.constant).multiplyScalar(sign);
           mat.uniforms.killPulse.value = pulse.value;
           this.skins.push(mat);
-          const half = new THREE.Mesh(drawnShape(mesh), mat);
           if (mat.defines.BEAST_SURFACE) wearCoat(half);
-          const eyes = wearLoose(half);
           if (eyes) this.coats.push(eyes);
           const hair = BeastHair.of(mesh);
           if (hair) this.hair.push(hair.half(half, mat.uniforms.cutPlane.value));

@@ -44,6 +44,8 @@ for (const cell of part.cells) {
 }
 ```
 
+Loading draws every half that a cut can leave, made by the same `CorpseStore.half` that a kill uses. A half is not drawn like the living part: its shape, its shader and the eyes on it can all differ, and one that was missed froze the first cut for a quarter of a second.
+
 The steel is bloody at once. The drops that fly back at the fighter land one frame later, one blow at a time.
 
 ## Measuring without a graphics card

@@ -4,6 +4,8 @@ import { Skeleton } from "./corpseDecay";
 import { enableInjury, injuryDefines, slashes } from "./enemyWounds";
 import { stump, stumps, type Stump } from "./exposedBone";
 import { OrganSpill, type Organ } from "./organSpill";
+import { wearLoose } from "./claySkin";
+import { drawnShape } from "./folkSplats";
 import { capCorners } from "./sever";
 import { frontUniforms } from "./solidFront";
 
@@ -100,6 +102,12 @@ export class CorpseStore {
     skin.uniforms.tealBlood.value = false;
     return skin;
   }
+  // One half of a part, as a body wears it, and what its eyes are drawn with.
+  // The eyes belong to the body, and the skin comes back.
+  half(mesh: T.Mesh) {
+    const skin = this.skin(material(mesh)), half = new T.Mesh(drawnShape(mesh), skin);
+    return { half, skin, eyes: wearLoose(half) };
+  }
   giveSkin(skin: T.ShaderMaterial) {
     const key = this.keys.get(skin)!, waiting = this.skins.get(key);
     if (waiting) waiting.push(skin); else this.skins.set(key, [skin]);
@@ -130,10 +138,11 @@ export class CorpseStore {
     ];
   }
   // The same for the skin of these. Every part can be cut, so each of them
-  // should be seen cut once.
+  // should be seen cut once. Nobody disposes of these eyes, as the next ones
+  // want their shader.
   stockSkins(surfaces: readonly T.Mesh[]): T.Mesh[] {
     const halves: T.Mesh<T.BufferGeometry, T.ShaderMaterial>[] = [], kinds = new Map<string, { mesh: T.Mesh; count: number }>();
-    const halve = (mesh: T.Mesh) => { halves.push(new T.Mesh(mesh.geometry, this.skin(material(mesh)))); };
+    const halve = (mesh: T.Mesh) => { halves.push(this.half(mesh).half); };
     for (const mesh of new Map(surfaces.map(mesh => [mesh.geometry, mesh])).values()) {
       const key = this.key(material(mesh)), kind = kinds.get(key);
       if (kind) kind.count++; else kinds.set(key, { mesh, count: 1 });
