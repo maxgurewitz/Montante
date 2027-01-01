@@ -76,6 +76,18 @@ Which server the page uses is decided when it is built. [The publishing workflow
 
 A link can lead the QA page to another server: `?fixture=co-op&server=name.example:443&transport=websocket`. For a WebTransport server that signed its own certificate, `&cert=` gives the fingerprint. The clearing shows which server a link leads to. Only open links from people you trust, as whoever runs the server sees your address and could spoil your game. The main game ignores such links.
 
+### Speaking to your partner (a trial)
+
+The plan is that a player can speak, and the partner sees the words over the fighter's head and hears them as babble. So far there is only [a page that tries it out](https://montante.maxgurewitz.com/qa/hearing) on a player's own device (`hearing.html`): how fast it listens, what the microphone does to the sound of the game, and whether the game's own babble is taken for words.
+
+```ts
+// src/hearing: the player's voice never leaves the device
+microphone -> ear(worker) -> { k: "heard", text: "Behind you." }    // one thread, beside the game
+play(voiceFrom(takes)("Behind you.", "partner"))                     // src/babble.mjs, the fairy's tongue
+```
+
+The ear is [Moonshine](https://github.com/moonshine-ai/moonshine)'s smallest English model that listens along, under the MIT licence. It is about 60 MB with its engine, in files of their own that no page fetches before its player asks for it. A build gets them from their makers once, and checks them against the hashes in `tools/hearing.mjs`. The engine needs memory that threads share, so the page has to be [cross-origin isolated](https://developer.mozilla.org/docs/Web/API/Window/crossOriginIsolated) (`public/_headers`).
+
 ### How the game is put together
 
 There is one game state and one set of rules. The same state and the same inputs always give the same next state, bit for bit, on any machine.
