@@ -2,13 +2,13 @@ import type { Checkpoint } from "../checkpoint";
 import type { Landing } from "../worldSeed";
 import { type Entity, playing } from "./ecs";
 import { type FixtureId, fixtureIds, fixtureOf, type Foe } from "./fixtures";
-import { everyFighter, healthOf, isHere, maxHealth } from "./fighter";
+import { everyFighter, healthOf, maxHealth } from "./fighter";
 import { beginReward, grant } from "./gifts";
 import { see, type View, viewFrom } from "./input";
-import { giveLuck } from "./luck";
+import { giveLuck, nextGround } from "./luck";
 import { isAttending, stand, walkIn } from "./presence";
-import { arena, AsksAgain, Away, Belongings, BossStory, Clock, Companion, Entering, fighterAt, type GiftId, Health, OwedGift, Position,
-  Ready, Run, Runner, type Seat, seatOf, SpawnBag, Study, Wave } from "./schema";
+import { arena, Away, Belongings, BossStory, Clock, Companion, Entering, fighterAt, type GiftId, Health, OwedGift, Position,
+  Ready, Run, seatOf, SpawnBag, Study, Wave } from "./schema";
 import { now, setTime } from "./time";
 import { nextWave } from "./waves";
 
@@ -21,7 +21,7 @@ export interface Plan {
   fixture?: FixtureId;
   gifts?: readonly GiftId[];
   // What a check may change about its fixture.
-  study?: Partial<{ aimLead: number; smallBlast: boolean; wheel: boolean; rearStep: boolean; answers: boolean; straight: boolean; alone: boolean; still: boolean; handling: boolean; foe: Foe; foeCount: number; gift: GiftId }>;
+  study?: Partial<{ aimLead: number; smallBlast: boolean; wheel: boolean; rearStep: boolean; answers: boolean; straight: boolean; alone: boolean; still: boolean; wits: boolean; foe: Foe; foeCount: number; gift: GiftId }>;
   // The last fighter's sword is still where it fell.
   landing?: Landing;
   // Whoever is there from the start stands where the player already sees them.
@@ -38,7 +38,7 @@ export function layRun({ seed, players, companion, fixture, gifts, study, landin
   Wave.add(arena, { number: scene.wave - 1 });
   BossStory.add(arena);
   SpawnBag.add(arena);
-  Study.add(arena, { fixture, smallBlast: !scene.campaign, handling: !!scene.handling, ...study });
+  Study.add(arena, { fixture, smallBlast: !scene.campaign, wits: !!scene.wits, ...study });
   giveLuck(arena, seed, 0);
   if (landing) {
     // The walk there is a scene of its own. The run begins sword in hand.
@@ -84,22 +84,18 @@ export function begin() {
     beginReward(f);
   }
 }
-// Both fell. One of them asks for another run, unless this one isn't over after all.
-export function askAgain(f: Entity, seed: number) {
-  if (Run.stage.of(arena) === "falling" && Runner.has(f) && !AsksAgain.has(f)) AsksAgain.add(f, { seed });
-}
-// It begins, on new ground, once both have asked. A partner whose line dropped
-// may still come back and ask. One who has left holds nobody up.
-export function startAgain() {
-  if (Run.stage.of(arena) !== "falling") return false;
-  const pair = ([0, 1] as const).map(fighterAt), asking = pair.filter(f => AsksAgain.has(f));
-  if (!asking.length || pair.some(f => (isHere(f) || isAttending(f)) && !AsksAgain.has(f))) return false;
-  const seed = AsksAgain.seed[asking[0]], since = pair.map(f => isAttending(f) ? undefined : Away.has(f) ? 0 : -Infinity);
+// Both have fallen. Their next run begins like the first, in the clearing, on
+// new ground. Until then each browser shows the scene that follows a fall, and
+// there is time to read how far they came.
+export const mourningSeconds = 14;
+export function gatherAgain() {
+  const pair = ([0, 1] as const).map(fighterAt);
+  if (Run.stage.of(arena) !== "falling" || Run.players[arena] < 2 || Companion.has(pair[1]) || now - Run.lostAt[arena] < mourningSeconds) return false;
+  const seed = nextGround(Run.seed[arena], Run.played[arena]), here = pair.map(isAttending);
   playing().clear();
   layRun({ seed, players: 2 });
-  begin();
-  // Wait a while for a line that dropped, and not for somebody who left.
-  for (const [seat, from] of since.entries()) if (from !== undefined) Away.add(fighterAt(seat as Seat), { since: from });
+  // The room decides how long it waits for somebody whose line dropped.
+  for (const [seat, f] of ([0, 1] as const).map(fighterAt).entries()) if (!here[seat]) Away.add(f, { since: 0 });
   return true;
 }
 // After a night in the grass, the partner has to catch up first.

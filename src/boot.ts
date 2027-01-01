@@ -13,10 +13,10 @@ async function start() {
     loadingProgress(3);
     // The models are most of what there is to download.
     fetchModels(done => loadingProgress(3 + 45 * done, 200));
-    const {combatReady} = await import("./main");
+    const { combatReady, shown } = await import("./main");
     await combatReady;
     await paintLoadingProgress(100, 120);
-    delete game.dataset.boot;
+    shown();
   } catch (error) {
     game.dataset.boot = "failed";
     status.textContent = error instanceof Error && error.name === "WebGLStartupError"

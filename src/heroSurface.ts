@@ -556,77 +556,6 @@ export function torso(s: Surface, cut: ArmorCut) {
   if(!cut.articulated)fauld(s,cut);
 }
 
-function cloakHem(w: number) {
-  const tear = (x: number, width: number, depth: number) =>
-    depth * Math.max(0, 1 - Math.abs(w - x) / width);
-  return (
-    1.09 -
-    0.17 * Math.abs(w) +
-    0.064 * Math.sin(w * 9) +
-    0.045 * Math.sin(w * 18.6) -
-    tear(-0.68, 0.055, 0.105) -
-    tear(0.17, 0.09, 0.128) -
-    tear(0.63, 0.06, 0.089)
-  );
-}
-export const cloakSurface: Sheet = (u, t) => {
-  const w = 2 * u - 1,
-    wave = w * 12.4 + t * 0.8 + Math.sin(w * 4.1 + t * 2.5) * 0.85;
-  const width = 0.252 + t * 0.225;
-  const drag = t * t;
-  const yoke = 1 - T.MathUtils.smoothstep(t, 0, .26);
-  return vector(
-    w * width - 0.165 * drag + 0.041 * Math.sin(t * 4.8 + w * 2) * t,
-    0.027 - t * cloakHem(w) - 0.047 * (1 - t) * (1 - w * w)
-      + yoke * (.014 + .108 * (1 - w * w)),
-    0.045 +
-      0.251 * t +
-      0.206 * drag +
-      0.054 * (1 - w * w) +
-      (0.016 + t * 0.051) * Math.cos(wave) +
-      0.035 * t * Math.sin(t * 5 + w * 5) +
-      yoke * (.025 + .037 * (1 - w * w)),
-  );
-};
-
-function cloak(s: Surface) {
-  const sheet = cloakSurface;
-  // Single flowing surface with a scalloped, torn hem and broad woven folds.
-  s.sheet(
-    sheet,
-    49,
-    29,
-    (u, v) => {
-      const wave =
-        (u * 2 - 1) * 12.4 +
-        v * 0.8 +
-        Math.sin((u * 2 - 1) * 4.1 + v * 2.5) * 0.85;
-      const col = new T.Color(0x1d2027).lerp(
-        new T.Color(0x44434c),
-        clamp(0.35 + 0.45 * Math.cos(wave) + 0.12 * v),
-      );
-      return col.getHex();
-    },
-    cloth,
-    0.0027,
-  );
-  for (const edge of [0.006, 0.994])
-    s.seam(
-      lineAt((v) => sheet(edge, v), 30),
-      0.0045,
-      0x554c4d,
-      cloth,
-    );
-  for (let k = 0; k < 10; k++) {
-    const u = (k + 0.54) / 10,
-      a = sheet(u, 0.95),
-      b = sheet(u + 0.016, 0.98),
-      tip = sheet(u + 0.009, 1);
-    tip.y -= 0.025 + 0.032 * Math.sin(k * 2) ** 2;
-    s.sheet((x, y) => a.clone().lerp(b, x).lerp(tip, y), 3, 3, 0x332e35, cloth);
-  }
-}
-
 function hair(s: Surface) {
   // Each ribbon starts beside the sagittal part, rolls over the skull,
   // then falls past the jaw. Adjacent ribbons overlap until their tapered tips.
@@ -1125,9 +1054,6 @@ export function buildHeroPart(kind: HeroPart, side: number): Splat[] {
       break;
     case "foot":
       foot(surface);
-      break;
-    case "cape":
-      cloak(surface);
       break;
     case "weapon":
       greatsword(surface);

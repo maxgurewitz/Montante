@@ -38,7 +38,7 @@ import { Performance } from "/tools/encyclopedia/performer.ts";
       const { study: settings } = study.plan(fixture);
       lay({ gifts, study: { ...settings, alone: true } });
       change(() => { begin(); place(); });
-      ui("playing");
+      desk.tell({ k: "begun" });
     },
     enter() { session.game.enter(); },
     me: () => show.me,

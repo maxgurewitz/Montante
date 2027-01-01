@@ -650,6 +650,12 @@ small {
 #winter-tools #theme-position { width:11rem; }
 #game[data-music] #winter-tools > :not(#season-music, .for-music) { display:none; }
 #game[data-shades] :is(#season-turn, label:has(#season-moment)) { display:none; }
+#weather-tools { flex:1 1 100%; display:flex; flex-wrap:wrap; justify-content:center; gap:.3rem .8rem; padding:.3rem 0 0; }
+#weather-kinds { flex:1 1 100%; display:grid; grid-template-columns:repeat(5,1fr); gap:.4rem; }
+#winter-tools #weather-tools button { min-width:5.5rem; min-height:38px; padding:.1rem .5rem; line-height:1.15; font-variant:small-caps; text-transform:none; }
+#winter-tools #weather-kinds button { min-width:0; }
+#winter-tools #weather-kinds button[aria-pressed=true] { background:#8a5f2f; border-color:#ffdea2; }
+#winter-tools #weather-moment { width:9rem; }
 #game:is([data-winter], [data-fight]) .wave { visibility:hidden; }
 #fight-tools button { min-width:0; }
 @media (min-width:741px) { #fight-tools { gap:.3rem .7rem; } #fight-foe { width:9rem; } }
@@ -661,6 +667,7 @@ small {
   #winter-tools #winter-time { flex:1; }
   #theme-waves { grid-template-columns:repeat(2,1fr); }
   #theme-seasons { gap:.25rem; }
+  #weather-kinds { grid-template-columns:repeat(3,1fr); gap:.25rem; }
   #winter-tools #theme-seasons button { padding:.1rem .2rem; }
 }
 

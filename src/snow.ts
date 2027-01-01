@@ -466,6 +466,7 @@ export class Snow {
       bedShader, { mapCenter: { value: map.center }, groundCover: { value: ground.cover.texture }, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, iceMap: { value: this.ice } });
     this.root.name = "Snow";
     winter.laid = this.laidAt.bind(this);
+    winter.iced = (x, z) => !!this.ponds?.wet(x, z);
     this.material = new T.ShaderMaterial({
       fog: true,
       uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...ground.lampUniforms,
@@ -794,6 +795,8 @@ export class Snow {
     this.bed.paint(renderer, [...columns.map(([x, width]) => [x, 0, width, bedSize] as const), ...rows.map(([y, height]) => [0, y, bedSize, height] as const)]);
     bedAt.copy(center);
   }
+  // From 0, it snows as the region has it, to 1, not at all.
+  hush = 0;
   // Snow that has fallen since, or none at all.
   clear() {
     this.pools.length = 0;
@@ -814,6 +817,7 @@ export class Snow {
     const { uniforms } = this.flakes.material;
     uniforms.focus.value.set(player.x, player.z);
     uniforms.seconds.value = time;
+    uniforms.hush.value = this.hush;
     uniforms.pixels.value = height;
   }
   dispose() {
@@ -841,10 +845,10 @@ function snowfall(shadows: FigureShadows, levels: T.Texture) {
   geometry.setAttribute("position", new T.BufferAttribute(seeds, 3));
   const material = new T.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { ...shadows.receiverUniforms, focus: { value: new T.Vector2() }, seconds: { value: 0 }, pixels: { value: 1 }, snowLevels: { value: levels }, snowCover: winter.cover, seasonTurn: winter.turn },
+    uniforms: { ...shadows.receiverUniforms, focus: { value: new T.Vector2() }, seconds: { value: 0 }, hush: { value: 0 }, pixels: { value: 1 }, snowLevels: { value: levels }, snowCover: winter.cover, seasonTurn: winter.turn },
     vertexShader: daylightShader + cloudShader + seasonShader + /* glsl */`
       uniform vec2 focus, shadowOrigin, shadowSlope;
-      uniform float seconds, pixels, shadowSpan;
+      uniform float seconds, pixels, shadowSpan, hush;
       uniform sampler2D figureMask, snowLevels;
       varying vec4 tint;
       const vec3 room=vec3(26.,9.,26.);
@@ -862,7 +866,7 @@ function snowfall(shadows: FigureShadows, levels: T.Texture) {
         float shade=texture2D(figureMask,(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5).r;
         vec3 light=daylight.ambient*1.35+daylight.direct*.55*cloudSun(p)*(1.-.8*shade);
         // Each region has its own share of them. The last ones are faint.
-        float fall=textureLod(snowLevels,(p.xz/${levelPitch}.+.5)/${levelSize}.,0.).g;
+        float fall=textureLod(snowLevels,(p.xz/${levelPitch}.+.5)/${levelSize}.,0.).g*(1.-hush);
         tint=vec4(min(vec3(.97),light),.85*edge*clamp((fall*${mostFlakes}.-float(gl_VertexID))/60.,0.,1.));
         if(seasonTurn.w!=0.)tint.a*=winterPart(seasonAge(p.xz),vec2(0.,.8),vec2(0.,.8));
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);

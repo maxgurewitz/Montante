@@ -13,12 +13,17 @@ export const pistolStats={holdSeconds:2, holdTolerance:15*Math.PI/180,
   recoilSeconds:.2,
   // The hand finds the grip once the charge has gone on for this long, and the
   // lock is made ready this long before the draw.
-  graspAfter:.2, graspSeconds:.26, releaseSeconds:.2, cockBefore:.22, hurry:1.8, handover:.28, range:16, speed:84, damage:2, hitWidthScale:2} as const;
+  graspAfter:.1, graspSeconds:.26, releaseSeconds:.2, cockBefore:.22, coilSeconds:.3, hurry:1.8, handover:.28, range:16, speed:84, damage:2, hitWidthScale:2} as const;
 type Block=(from:T.Vector3,to:T.Vector3,radius:number)=>number;
 const ease=T.MathUtils.smootherstep;
 const seatedAt=.76;
 const drawnDepth=1.4;
-const {cockBefore}=pistolStats;
+// How far the wound up arm has pulled it off its hook, seen from there.
+const coiled=new T.Vector3(0,.12,.10);
+// The hand that takes hold tips it off his hip, so that the arm has room beside him.
+const tipped=new T.Vector3(-.04,0,.08);
+const offHook=(out:T.Vector3,{coil,tip}:{coil:number;tip:number})=>out.addScaledVector(coiled,coil).addScaledVector(tipped,tip);
+const {cockBefore,coilSeconds}=pistolStats;
 
 // A single camera-facing ribbon, brightest along the bore. Its soft edges
 // spread slightly and fade before the end of the unobstructed shot.
@@ -96,7 +101,7 @@ export interface Wearer {
 export class Holster{
   readonly mount=new T.Group();
   readonly socket=new T.Group();
-  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,free:0,lead:0,lower:0,cock:0,bold:0,knock:0,knockWay:1,slip:0,aim:0,seat:0,sightPitch:-.07,sightHeight:muzzle.z*drawnDepth+.035};
+  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,free:0,lead:0,lower:0,cock:0,coil:0,tip:0,sweep:0,knock:0,knockWay:1,slip:0,aim:0,seat:0,sightPitch:-.07,sightHeight:muzzle.z*drawnDepth+.035};
   private readonly turn=new T.Quaternion();
   private readonly barrelRotation=new T.Quaternion();
   private readonly palm=new T.Vector3();
@@ -133,7 +138,10 @@ export class Holster{
   poseAt(now:number,draw:PistolDraw|undefined,grasp=0){
     this.hang();
     const held=ease(grasp,0,1);
-    this.pose.lower=this.pose.cock=0;
+    // The hand has to be there first. Then it pulls the gun partly out, and the
+    // arm is wound up for the draw.
+    const {sweep}=this.pose, there=ease(sweep,.9,1);
+    this.pose.lower=this.pose.cock=this.pose.coil=this.pose.tip=0;
     if(!draw || !draw.fired && now<draw.drawAt){
       const {pose}=this, left=draw ? draw.drawAt-now : Infinity;
       pose.aim=this.body.root.rotation.y;
@@ -141,8 +149,10 @@ export class Holster{
       pose.draw=held;
       pose.lower=held;
       // The thumb pulls the lock down onto the wheel, and the gun gives a little.
-      pose.cock=held*ease(cockBefore+.05-left,0,.05)*ease(left,.02,cockBefore);
-      this.socket.localToWorld(pose.grip.set(0,.030*pose.cock,-.012*pose.cock));
+      pose.cock=there*held*ease(cockBefore+.05-left,0,.05)*ease(left,.02,cockBefore);
+      pose.coil=there*held*ease(coilSeconds-left,0,.28);
+      pose.tip=held*ease(sweep,.92,1);
+      this.socket.localToWorld(offHook(pose.grip.set(0,.030*pose.cock,-.012*pose.cock),pose));
       return pose;
     }
     const {pose}=this;
@@ -168,14 +178,17 @@ export class Holster{
     pose.draw=Math.max(held,ease(t,0,.15));
     pose.lower=held;
     pose.reach=pose.lead=ease(t,.14,.39);
+    pose.tip=pose.coil=there*held*(1-pose.reach);
+    this.socket.localToWorld(offHook(pose.grip.set(0,0,0),pose));
     return pose;
   }
+  private readonly from=new T.Vector3();
   // Put the gun in the posed hand. True once the bore is level.
   carry(now:number,draw:PistolDraw){
     const {reach,kick,seat,sightPitch}=this.pose, {gun,socket}=this;
     this.body.palm(this.palm);
     const lift=draw.fired ? 1-ease(stowAge(now,draw.fired.at,draw.fired.hurriedAt),.66,seatedAt) : ease(reach,0,.23);
-    socket.worldToLocal(gun.position.copy(this.palm)).multiplyScalar(lift);
+    socket.worldToLocal(gun.position.copy(this.palm)).lerp(offHook(this.from.set(0,0,0),this.pose),1-lift);
     // Scale about the palm, only after the weapon clears the belt. The
     // muzzle transform below also carries the flash and smoke out with it.
     const raised=ease(reach,.06,.85);
@@ -227,15 +240,16 @@ export class Wheellock{
   }
   // Called once the hero has the pose of this moment.
   // `jolt` is what a blow or a slip of the hand did to it.
-  show(now:number,draw:PistolDraw|undefined,block:Block,grasp=0,jolt?:{knockedAt:number;knockOut:number;slip:number}){
+  show(now:number,draw:PistolDraw|undefined,block:Block,grasp:number,jolt:{knockedAt:number;knockOut:number;slip:number;sweep:number}){
+    this.holster.pose.sweep=jolt.sweep;
     this.sight.visible=false;
     if(!this.gun.visible)return;
     if(!draw || now<draw.drawAt){
       this.holster.rest();
-      const {cock}=this.holster.poseAt(now,draw,grasp);
-      this.gun.position.set(0,.030*cock,-.012*cock);
+      const pose=this.holster.poseAt(now,draw,grasp), {cock}=pose;
+      offHook(this.gun.position.set(0,.030*cock,-.012*cock),pose);
       this.gun.rotation.x=-.10*cock;
-      if(jolt)this.dangle(now,jolt);
+      this.dangle(now,jolt);
     }else{
       const {sightPitch}=this.holster.poseAt(now,draw,grasp);
       const level=this.holster.carry(now,draw);

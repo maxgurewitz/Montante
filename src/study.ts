@@ -3,9 +3,10 @@ import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame } from "./frameCost";
 import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearShade } from "./bodyShade";
 import { dayNight, waveHour } from "./dayNight";
+import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
-import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, Study, Wave } from "./rules/schema";
@@ -49,13 +50,15 @@ export class StudyTools {
   private readonly foe = el("fight-foe") as HTMLSelectElement;
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
-  private readonly handling = input("handling-new");
-  private readonly oaks = input("oaks-new");
-  private readonly outlook = el("oaks-view") as HTMLSelectElement;
+  private readonly tempers = input("tempers-new");
+  private readonly newHorns = input("horns-new");
+  private readonly closer = input("horns-close");
+  private readonly still = input("horns-still");
+  private readonly sun = input("horns-hour");
   private readonly liveShade = input("shade-live");
   private readonly bakedShade = input("shade-baked");
   private readonly depth = input("shade-depth");
-  private readonly still = input("shade-still");
+  private readonly shadeStill = input("shade-still");
   private readonly shadeView = el("shade-view") as HTMLSelectElement;
   // How far from its usual hour a fixture plays.
   private hours = 0;
@@ -112,13 +115,15 @@ export class StudyTools {
       return node;
     };
     this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
-    this.handling.onchange = () => { this.handling.blur(); this.tell(); };
-    this.oaks.onchange = () => { this.oaks.blur(); this.growOaks(); };
-    this.outlook.onchange = () => { this.outlook.blur(); this.growOaks(); };
+    for (const box of [this.newHorns, this.closer]) box.onchange = () => { box.blur(); this.lookAtHorns(); };
+    this.still.onchange = () => { this.still.blur(); this.tell(); };
+    this.sun.oninput = () => { this.time.value = String(Math.round(this.sun.valueAsNumber * 60)); this.applyTime(); };
+    this.sun.onpointerup = () => this.sun.blur();
+    this.tempers.onchange = () => { this.tempers.blur(); this.tell(); };
     for (const node of [this.liveShade, this.bakedShade]) node.onchange = () => { node.blur(); this.shadeBodies(); };
     this.depth.oninput = () => this.shadeBodies();
     this.depth.onpointerup = () => this.depth.blur();
-    this.still.onchange = () => { this.still.blur(); this.tell(); };
+    this.shadeStill.onchange = () => { this.shadeStill.blur(); this.tell(); };
     this.shadeView.onchange = () => { this.shadeView.blur(); this.lookOn(); };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
@@ -135,8 +140,10 @@ export class StudyTools {
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
     const { foe, count, point } = this, asks = new URL(location.href);
-    el("fight-many").hidden = isBoss(foe.value as Foe);
-    el("fight-handling").hidden = !this.scene.handling;
+    el("fight-many").hidden = !!this.scene.horns || isBoss(foe.value as Foe);
+    for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
+    el("fight-tempers").hidden = !this.scene.wits;
+    foe.options[0].textContent = this.scene.horns ? "One of each" : this.scene.wits ? "All six with a temper" : "A mix of enemies";
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
@@ -204,6 +211,52 @@ export class StudyTools {
     };
   }
   private showMusic() {}
+  // One button for each kind of weather starts and stops it. It brings its own
+  // season, and the hour at which its light is best.
+  private async openWeather() {
+    const { stage } = this;
+    if (!devFixtures || this.weatherReady) return;
+    this.weatherReady = true;
+    const [{ Weather }, { kinds, kindNames }] = await Promise.all([import("./weather/weather"), import("./weather/course")]);
+    const weather = stage.weather ??= new Weather(stage), moment = input("weather-moment"), hold = button("weather-hold");
+    const begin = (name: (typeof kindNames)[number]) => {
+      const { season, hour } = kinds[name];
+      if (this.picked !== season) { this.season.value = season; this.applySeason(); }
+      this.time.value = String(Math.round(hour * 60));
+      this.applyTime();
+      weather.start(name);
+    };
+    const buttons = kindNames.map(name => {
+      const node = document.createElement("button");
+      node.type = "button";
+      node.textContent = kinds[name].label;
+      node.onclick = () => { node.blur(); if (weather.kind === name) weather.stop(); else begin(name); };
+      return { name, node };
+    });
+    el("weather-kinds").replaceChildren(...buttons.map(({ node }) => node));
+    hold.onclick = () => { hold.blur(); weather.held = !weather.held && weather.running; };
+    moment.oninput = () => weather.hold(moment.valueAsNumber);
+    moment.onpointerup = () => moment.blur();
+    this.showWeather = () => {
+      if (!this.scene.weather) return;
+      const { kind, age, held, seconds } = weather;
+      for (const { name, node } of buttons) {
+        const on = String(name === kind);
+        if (node.getAttribute("aria-pressed") !== on) node.setAttribute("aria-pressed", on);
+      }
+      const label = held ? "Go on" : "Hold", told = kind ? `${Math.floor(age)} s` : "Clear";
+      if (hold.textContent !== label) hold.textContent = label;
+      hold.disabled = moment.disabled = !kind;
+      if (kind) moment.max = String(seconds);
+      if (document.activeElement !== moment) moment.value = String(age);
+      if (el("weather-seconds").textContent !== told) el("weather-seconds").textContent = told;
+    };
+    // The address can ask for one, and for a moment of it that is held.
+    const asked = kindNames.find(name => name === query.get("weather")), at = Number(query.get("moment") ?? NaN);
+    if (asked && this.scene.weather) { begin(asked); if (at >= 0) weather.hold(at); }
+  }
+  private weatherReady = false;
+  showWeather() {}
   private get id(): string { return this.scene.id; }
   private get pistol() { return this.id === "wheellock"; }
   // The comparison switch belongs to fixtures. Everywhere else the guard, the
@@ -216,20 +269,19 @@ export class StudyTools {
   get picked() { return this.studied ? this.season.value as SeasonName : undefined; }
   // The light of a wave, moved to the hour that the address asks for.
   // The slider of the winter study keeps it still.
-  hour(wave: number, progress?: number) { return (this.studied ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
+  hour(wave: number, progress?: number) { return (this.studied || this.scene.horns ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
 
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
-      still: this.still.checked,
-      handling: !!this.scene.handling && this.handling.checked,
+      wits: !!this.scene.wits && this.tempers.checked, still: (this.scene.shades ? this.shadeStill : this.still).checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
     this.scene = fixtureOf(fixture);
     if (this.scene.campaign) return { fixture };
-    const gloves = query.get("gloves") === "1" && (this.pistol || !!this.scene.handling), point = this.picksFoe && this.point.checked;
+    const gloves = query.get("gloves") === "1" && this.pistol, point = this.picksFoe && this.point.checked;
     return { fixture, study: this.settings(), ...((gloves || point) && { gifts: [...this.scene.gifts ?? [], ...gloves ? ["gale-gloves"] as const : [], ...point ? ["grafted-point"] as const : []] }) };
   }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
@@ -238,11 +290,13 @@ export class StudyTools {
   // Before a fixture is laid out, everything goes back to how it starts.
   reset(fixture: FixtureId | undefined) {
     // Nobody disturbs the music until they are asked to.
-    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music && !fixtureOf(fixture).oaks;
+    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.scene = fixtureOf(fixture);
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
+    this.stage.weather?.clear();
+    if (this.scene.weather) void this.openWeather();
     const { scene } = this;
-    const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : start;
+    const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : scene.horns ? hornsHour : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);
     this.time.value = String(Math.round(dayNight.hour * 60) % 1440);
@@ -252,19 +306,15 @@ export class StudyTools {
     this.season.value = begins;
     this.applySnow();
     this.stage.syncLighting();
+    this.sun.value = String(dayNight.hour);
+    this.lookAtHorns();
     this.cameraman.range = devFixtures && this.pistol;
-    this.growOaks();
+    this.lookOn();
     this.shadeBodies();
     if (scene.shades) void this.openShades();
   }
-  // The oaks on trial stand only in their own fixture.
-  private growOaks() {
-    if (!devFixtures) return;
-    this.stage.trees.renew(!!this.scene.oaks && this.oaks.checked);
-    this.lookOn();
-  }
   private lookOn() {
-    const { scene, outlook, shadeView } = this, from = scene.oaks ? outlook.value : scene.shades ? shadeView.value : "";
+    const from = this.scene.shades ? this.shadeView.value : "";
     this.cameraman.outlook = from ? from as keyof typeof outlooks : undefined;
   }
 
@@ -295,7 +345,16 @@ export class StudyTools {
     for (const { figure } of this.show.views) wearShade(figure, this.shade);
     for (const { fig } of this.show.field.figures) wearShade(fig, this.shade);
   }
-  private applySeason() { this.stage.setSeason(this.picked!); }
+  private lookAtHorns() {
+    const { horns } = this.scene;
+    hornShine.value = !horns || this.newHorns.checked ? 1 : 0;
+    this.cameraman.close = horns && this.closer.checked ? hornsYaw : undefined;
+  }
+  private applySeason() {
+    // Each kind of weather belongs to one season.
+    this.stage.weather?.clear();
+    this.stage.setSeason(this.picked!);
+  }
   // The year goes round in its order, out from where the fighter stands.
   private next() {
     const { stage, season, show: { mine: { at } } } = this;
@@ -339,10 +398,12 @@ export class StudyTools {
     game.toggleAttribute("data-winter", this.studied && playing);
     game.toggleAttribute("data-music", !!this.scene.music);
     el("season-music").hidden = !this.scene.music;
+    el("weather-tools").hidden = !this.scene.weather;
+    // There is room for one of the two.
+    this.turnSeason.hidden = this.moment.closest("label")!.hidden = !!this.scene.weather;
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
-    for (const node of document.querySelectorAll<HTMLElement>(".for-oaks")) node.hidden = !this.scene.oaks;
     for (const node of document.querySelectorAll<HTMLElement>(".for-shades")) node.hidden = !this.scene.shades;
     game.toggleAttribute("data-shades", !!this.scene.shades);
   }

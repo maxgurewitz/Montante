@@ -32,7 +32,7 @@ try {
   await o.until("both fairies to say what happened", async () => {
     for (const p of o.pair) words.add(p.name + ": " + await note(p));
     const said = [...words].join("\n");
-    return /They’ve gone quiet/.test(said) && /We’ve lost the connection/.test(said);
+    return /They’ve gone quiet/.test(said) && /I’ve lost contact/.test(said);
   }, 15);
   h = await host.state();
   assert.equal(h.mode, "playing");
@@ -69,7 +69,7 @@ try {
   await o.until("the guest to be let in", async () => back(await o.room(guest)));
   await o.step(4);
   g = await guest.state();
-  if (g.wave === wave && !g.me.here) await o.until("the fairy to say when", async () => /next wave/.test(await note(guest)) || (await guest.state()).me.here, 10);
+  if (g.wave === wave && !g.me.here) await o.until("the fairy to say when", async () => /next pack/.test(await note(guest)) || (await guest.state()).me.here, 10);
   await fight("the guest to join the next wave", 60, s => s.partner.here && s.wave > wave);
   await fight("them to be seen again", 5, s => s.partnerVisible);
   assert.equal((await guest.state()).me.here, true);

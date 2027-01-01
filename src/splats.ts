@@ -1,3 +1,4 @@
+import { frontShader, frontUniforms } from "./solidFront";
 import { baked } from "./baked";
 import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
@@ -7,13 +8,15 @@ import { fairyLight, fairyLightShader } from "./fairyLight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
 import { enemyAtlas } from "./enemyAtlases";
-import { woundShader } from "./woundShader";
+import { woundCapacity } from "./enemyWounds";
+import { nearWounds, woundShader } from "./woundShader";
 import { sleeveBendShader } from "./sleeveBend";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { cyclopsLighting, looseFlesh, cyclopsMaterial } from "./cyclopsSurface";
 import { solidSkinShader, solidVaryings } from "./solidSkin";
 import { folkLighting, folkMaterial } from "./folkSurface";
+import { grainOf, hornAttribute, type HornGrain, hornLighting, hornMaterial, hornShine, hornVertex } from "./hornSurface";
 import { clayShader, clayVaryings } from "./claySkin";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
@@ -55,6 +58,8 @@ export type Splat = {
   clothFootprint?: [number, number];
   parentWeight?: number;
   parentSlope?: [number,number];
+  // Horn, a tooth or a claw: the way it grows, and how near the tip (hornSurface.ts).
+  horn?: HornGrain;
   plate?: {bend: [number, number, number]; edge: [number, number, number]};
   hairGuide?: [number, number];
   // A corner of a closed skin: how open it lies, where it is in the painted
@@ -106,15 +111,18 @@ ${liftLighting}
 #ifdef SWORD_BLADE
 uniform float bladeStretch;
 #endif
-#if defined(PLANAR_SHADOW) && defined(CUT_SECTION)
+#ifdef CUT_SECTION
 uniform vec4 cutPlane;
+#endif
+#if defined(ENEMY_WOUNDS) && !defined(PLANAR_SHADOW)
+uniform vec4 cutCenters[${woundCapacity}], cutAxes[${woundCapacity}], cutWidths[${woundCapacity}];
+flat varying int woundNear;
 #endif
 #ifdef TREE_FLEX
 uniform vec4 treeFlex;
 #endif
 #if defined(TREE_BOTANY) || (defined(PLANAR_SHADOW) && defined(TREE_FLEX))
 ${seasonShader}
-uniform float leafyOaks;
 ${yearShader}
 #endif
 #ifdef TREE_BOTANY
@@ -126,10 +134,6 @@ attribute vec4 treeSurface;
 flat varying vec4 botany;
 flat varying vec2 crownYear;    // spring and autumn in this crown
 flat varying vec2 treeWinter;   // snow along this limb, and how bare the crown is
-#endif
-#ifdef TREE_SHED
-attribute float leafOrder;
-uniform float releasedLeaves;
 #endif
 #ifdef CHIMERA_GAZE
 uniform vec4 eyeRotation[2];
@@ -184,7 +188,12 @@ flat varying vec3 bend, cutEdge;
 #endif
 attribute vec3 pigment;
 attribute vec2 finish;
+${hornAttribute}
 uniform vec3 brazierCenters[4];
+#ifdef FIGHTER_BLOOD
+uniform vec4 bloodMarks[8];
+flat varying int bloodNear; // a bit for each mark that reaches this splat
+#endif
 
 varying vec3 localPlane;
 varying vec3 localRay;
@@ -388,8 +397,8 @@ void main() {
   #if defined(PLANAR_SHADOW) && defined(TREE_FLEX)
     // A bare crown throws the shadow of its twigs only.
     if(snowCover>0. && finish.x<.8) {
-      float bare=seasonTurn.w==0. ? 1. : winterPart(seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.)),vec2(.4,1.1),vec2(1.9,2.9));
-      if(leafyOaks>0. && seasonTurn.w>0.)bare=smoothstep(0.,1.4,leafFallAge(modelMatrix[3].xz)-.9-5.*fract(sin(dot(center,vec3(12.99,78.23,37.72)))*437.585));
+      float bare=seasonTurn.w>0. ? smoothstep(0.,1.4,leafFallAge(modelMatrix[3].xz)-.9-5.*fract(sin(dot(center,vec3(12.99,78.23,37.72)))*437.585))
+        : seasonTurn.w<0. ? winterPart(seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.)),vec2(0.,1.),vec2(1.9,2.9)) : 1.;
       size*=mix(vec3(1.),vec3(.20,1.,.20),bare);
     }
   #endif
@@ -525,62 +534,20 @@ void main() {
   #ifdef TREE_BOTANY
     botany=treeSurface;
     treeWinter=vec2(0.);
-    // One leaf turns before another. A fallen one goes by where it is.
-    float one=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55);
-    if(yearTurn.w>0. || dot(yearTo,vec2(1.))>0.)yearAt(modelMatrix[3].x!=0. ? modelMatrix[3].xz : center.xz,botany.w<0. ? .5*one : 0.);
+    if(yearTurn.w>0. || dot(yearTo,vec2(1.))>0.)yearAt(modelMatrix[3].xz,0.);
     crownYear=yearLook;
-    if(botany.w<0. && yearLook.x+yearLook.y>0.) {
-      // Young leaves in spring, a few trees in blossom. The crowns have
-      // begun to thin in autumn.
-      float tree=fract(sin(dot(floor(modelMatrix[3].xz*4.),vec2(12.99,78.23)))*437.585);
-      botany.y=yearLook.x*step(tree,.24);
-      size*=1.-.24*yearLook.x*(1.-botany.y);
-      // A falling leaf moves, and belongs to no tree.
-      if(modelMatrix[3].x!=0.)size*=1.-yearLook.y*step(one,.30);
-    }
     if(snowCover>0.) {
-      // A change climbs from the trunk out to the twigs.
-      float age=seasonTurn.w==0. ? 0. : seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.));
-      treeWinter=vec2(winterPart(age,vec2(1.,2.),vec2(.1,1.)),winterPart(age,vec2(.4,1.1),vec2(1.9,2.9)));
-      // The new crowns come down first. Then the frost settles on the twigs.
-      if(leafyOaks>0. && seasonTurn.w>0.) {
+      float along=.16*length(center-vec3(0.,.8,0.));
+      if(seasonTurn.w>0.) {
+        // The leaves come down first. Then the frost climbs from the trunk out to
+        // the twigs.
         float fall=leafFallAge(modelMatrix[3].xz);
-        treeWinter=vec2(smoothstep(6.,10.5,fall-.16*length(center-vec3(0.,.8,0.))),smoothstep(1.2,7.,fall));
+        treeWinter=vec2(smoothstep(6.,10.5,fall-along),smoothstep(1.2,7.,fall));
+      } else {
+        float age=seasonTurn.w==0. ? 0. : seasonAge(modelMatrix[3].xz)-along;
+        treeWinter=vec2(winterPart(age,vec2(0.,1.),vec2(.1,1.)),winterPart(age,vec2(0.,1.),vec2(1.9,2.9)));
       }
-      if(botany.w<0.) {
-        // An oak holds on to a few withered sprays all winter, low and close
-        // to the trunk. Everything else has long blown away.
-        float spray=fract(sin(dot(floor(center*1.7),vec3(12.99,78.23,37.72)))*43758.55);
-        float inner=smoothstep(1.2,2.9,length(center-vec3(0.,3.2,0.)));
-        bool clings=spray<=mix(.36,.07,inner);
-        if(clings) botany.x=winterPart(age,vec2(.2,.9),vec2(1.5,2.4));
-        else {
-          float own=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55), t;
-          bool gone=true;
-          if(seasonTurn.w>0.) {
-            // All of them let go at once, wither in the air and are dust
-            // before they land.
-            t=max(0.,age-.25-.55*own);
-            gone=t>1.5;
-            vec3 away=vec3(.32*center.x,.5,.32*center.z)+vec3(cos(own*40.),.5*own,sin(own*40.));
-            posed+=away*.9*(1.-exp(-2.*t));
-            posed.y=max(.03,posed.y-1.1*t*t);
-            size*=1.-smoothstep(.35,1.5,t);
-            botany.x=smoothstep(0.,.55,t);
-          }else if(seasonTurn.w<0.) {
-            float grown=(age-1.8-.5*own)/.8;
-            if(grown>0.) {
-              // They unfold from the trunk outward, a little too large at
-              // first, and shiver until they are still.
-              float u=min(grown,1.)-1.;
-              size*=1.+2.9*u*u*u+1.9*u*u;
-              posed+=.035*exp(-2.2*grown)*vec3(sin(31.*grown+own*40.),cos(27.*grown+own*70.),sin(29.*grown+own*90.));
-              gone=false;
-            }
-          }
-          if(gone) {gl_Position=vec4(2.,2.,2.,1.);return;}
-        }
-      }else if(botany.w==0.) size.xz+=vec2(.007*treeWinter.x);   // snow along the twigs
+      if(botany.w==0.) size.xz+=vec2(.007*treeWinter.x);   // snow along the twigs
     }
     #ifdef TREE_TRANSFER
       // Tree slots and fallen crowns use uniform scale. Carry the visibility
@@ -588,9 +555,6 @@ void main() {
       vec3 lobe=(15.*skyTransfer.rgb-7.)/7.;
       treeExposure=vec4(mat3(modelMatrix)*lobe/length(modelMatrix[0].xyz),skyTransfer.a);
     #endif
-  #endif
-  #ifdef TREE_SHED
-    if(leafOrder>0. && leafOrder<=releasedLeaves){gl_Position=vec4(2.,2.,2.,1.);return;}
   #endif
   #ifdef TREE_FLEX
     float treeHeight=max(0.,center.y-.35)*.17, reach=min(1.25,length(center.xz)*.49);
@@ -906,6 +870,7 @@ void main() {
     }
   }
   materialFinish = finish;
+  ${hornVertex}
   #ifdef FITTED_STEEL
     bend=plateBend; cutEdge=plateEdge;
   #endif
@@ -920,12 +885,45 @@ void main() {
   #ifdef TREE_BOTANY
     splatRadii = size;
   #endif
+  #ifdef FIGHTER_BLOOD
+    bloodNear = 0;
+    float bloodReach = 1.12*max(radii.x,max(radii.y,radii.z));
+    for (int i=0; i<8; i++) {
+      vec4 mark = bloodMarks[i];
+      vec3 apart = center-mark.xyz;
+      #ifdef BLADE_BLOOD
+        apart *= vec3(1.,.45,.58);
+      #endif
+      if (mark.w != 0. && length(apart) < 1.45*abs(mark.w)+bloodReach) bloodNear |= 1<<i;
+    }
+  #endif
   splatRotation = rotation;
   #ifdef CHIMERA_GAZE
     if(finish.x == -6.) splatRotation=posedRotation;
   #endif
   #ifdef GRIZZLY_TONGUE
     splatRotation=posedRotation;
+  #endif
+  #if defined(CUT_SECTION) || defined(ENEMY_WOUNDS)
+    // The fragments of a splat lie within 1.12 of its radii.
+    vec4 turnBack=vec4(-splatRotation.xyz,splatRotation.w);
+    #define across(d) (1.121*length(splatRadii*rotateBy(turnBack,d)))
+  #endif
+  #ifdef CUT_SECTION
+    // Both halves of a cut part have all of its splats. Whatever lies wholly in
+    // the other half is never drawn, and the fragments tell along the cut.
+    if (dot(vec4(splatCenter,1.),cutPlane) < -across(cutPlane.xyz)) { gl_Position=vec4(2.,2.,2.,1.); return; }
+  #endif
+  #ifdef ENEMY_WOUNDS
+    ${nearWounds}
+  #endif
+  #if defined(FRONT_ONLY) && defined(BEAST_SURFACE)
+    // Hair, feathers and eyes are full of gaps, and a wound goes inwards.
+    if ((finish.x<0. && (finish.x>-1.5 || finish.x<-5.5))
+      #ifdef ENEMY_WOUNDS
+        || woundNear!=0
+      #endif
+    ) { gl_Position=vec4(2.,2.,2.,1.); return; }
   #endif
   centerDepth = -c.z;
 
@@ -1119,8 +1117,7 @@ uniform vec3 treeViewer;
 #ifdef TREE_TRANSFER
 flat varying vec4 treeExposure;
 #endif
-uniform sampler2D barkScan, leafScan;
-uniform float snowPowder;
+uniform sampler2D barkScan;
 flat varying vec4 botany;
 flat varying vec2 crownYear;
 flat varying vec2 treeWinter;
@@ -1267,10 +1264,13 @@ ${fairyLightShader}
 uniform FairyLight companion;
 ${chimeraEyeShader}
 ${folkMaterial}
+${hornMaterial}
 ${killGrade}
 ${fighterInjuryShader}
+${frontShader}
 #ifdef FIGHTER_BLOOD
 uniform vec4 bloodMarks[8];
+flat varying int bloodNear;
 #endif
 #ifdef BLADE_BLOOD
 uniform float bladeBloodOpacity;
@@ -1342,6 +1342,9 @@ void main() {
   float surfaceOffset = sqrt(max(0., 1. - rr) / dd);
   float depth = centerDepth + closest - surfaceOffset;
   if (depth <= 0.) discard;
+  #ifdef BEHIND_FRONT
+    if (behindFront(depth)) discard;
+  #endif
   #ifdef TREE_SIGHTLINE
     // Open a small sightline through foreground foliage around the fighter.
     vec3 viewerEye=(viewMatrix*vec4(treeViewer,1.)).xyz;
@@ -1426,11 +1429,51 @@ void main() {
   #ifdef CUT_SECTION
   if (dot(vec4(surface,1.),cutPlane)<0.) discard;
   #endif
+  #ifdef CORPSE_DECAY
+    // A wound moves its surface inwards, and is asked again at the end.
+    vec2 withering=vec2(1.,0.);
+    #if !defined(ENEMY_WOUNDS)
+      bool settled=decay>0.;
+    #elif defined(SOLID_SKIN)
+      bool settled=false;
+    #else
+      bool settled=decay>0. && woundNear==0;
+    #endif
+    if (settled) {
+      withering=witherAt(cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
+      if (withering.x<0.) discard;
+    }
+  #endif
+  #ifdef FRONT_ONLY
+    float frontZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
+    #ifdef BEAST_SURFACE
+      // Skin is solid or not there at all. Leave out all that may yet be
+      // discarded: its rim, and whatever gives way to an eye.
+      #if defined(JACKAL_COAT) || defined(HOUND_SKIN)
+        if (rr > .9) discard;
+      #else
+        if (rr >= 1.) discard;
+      #endif
+      #if defined(CHIMERA_GAZE) || defined(HOUND_SKIN)
+        if (length(orbitSpace(surface)) < 2.4) discard;
+      #endif
+    #else
+      if (opacity < FRONT_SOLID) discard;
+    #endif
+    if (abs(frontZ) > 1.) discard;
+    gl_FragDepth = frontZ * .5 + .5;
+    gl_FragColor = vec4(1.);
+  #else
   // The same brush coordinates span adjacent splats within an articulated part.
   vec3 brush = vec3(surface.x*11. + surface.y*2.2, surface.y*8. - surface.z*1.8, surface.z*10. + surface.x*2.);
   float coarse = paintField(brush);
   float metal = materialFinish.x;
   float roughness = materialFinish.y;
+  #ifdef HORN_GRAIN
+  // The colour of a horn without the light on it, and how much light reaches it.
+  vec3 hornPigment=baseColor;
+  float hornOpen=1.;
+  #endif
   float cloud = cloudSun(cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
   #ifdef BODY_SHADE
     cloud*=bodyLight.x;
@@ -1724,6 +1767,9 @@ void main() {
     }else{
       float enamel=1.-smoothstep(.29,.40,roughness);
       float cavity=mix(.23,1.,exposure)*mix(.84,1.,enamel);
+      #ifdef HORN_GRAIN
+      hornPigment=pigment;hornOpen=cavity;
+      #endif
       vec3 light=daylight.ambient*(.54+.35*max(n.y,0.))+.76*daylight.direct*diffuse
         +emberColor*.28*fireDiffuse;
       lit=pigment*light*cavity*(.91+.14*grain);
@@ -1858,6 +1904,9 @@ void main() {
         vec4 horn=studyView(1.,uv);
         vec3 keratin=mix(vec3(.16,.111,.065),horn.rgb*vec3(.78,.72,.61),.88*horn.a);
         pigment=keratin*(.94+.85*(ramSample.z-2.));
+        #ifdef HORN_GRAIN
+        hornPigment=pigment;
+        #endif
         pigment+=vec3(.027,.024,.019)*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),18.);
       }else{
         vec4 detail=studyView(0.,uv);
@@ -1959,6 +2008,9 @@ void main() {
     #endif
     #ifdef MINOTAUR
       pigment=minotaurHide(pigment,surface+hideOffset,coord,baseColor,roughness,coarse);
+      #ifdef HORN_GRAIN
+      if(plateRow<.5 && roughness<.4)hornPigment=pigment;
+      #endif
     #endif
     #ifdef GRIZZLY_COAT
     // No black pad: the skin of the cheeks runs on around the nose.
@@ -2240,6 +2292,8 @@ void main() {
   ${elderLighting}
   #else
   if (metal > .01) {
+    // Water fills the scratches in steel.
+    roughness*=1.-.42*daylight.wet;
     float small = paintField(brush*2.41 + vec3(12.7,5.1,8.3));
     // Filter fine brush relief when a fragment spans several marks.
     small = mix(small,.5,smoothstep(.55,1.8,length(fwidth(brush))));
@@ -2329,12 +2383,27 @@ void main() {
   ${folkLighting}
   }
   #endif
+  #if defined(HORN_GRAIN) && (defined(CYCLOPS_HIDE) || (defined(BEASTFOLK) && defined(SOLID_SKIN)))
+  // The pores of the skin around it hardly show on horn.
+  hornPigment=mix(litPigment,baseColor*.85,.75);
+  #endif
+  #if defined(HORN_GRAIN) && defined(CLAY_SKIN)
+  hornOpen=mix(.45,1.,openSkin);
+  #endif
+  ${hornLighting}
+  if(daylight.wet>0.){
+    // Cloth, hide and bark darken. A film of water over them catches the sky.
+    float matte=1.-clamp(metal,0.,1.), facing=max(0.,dot(normalWorld,viewDirection));
+    lit*=1.-.24*daylight.wet*matte;
+    lit+=daylight.wet*(.35+.65*matte)*max(0.,.3+.7*normalWorld.y)*(daylight.zenith*.16*pow(1.-facing,3.)
+      +daylight.direct*.16*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),44.));
+  }
   float accent=0.;
   #ifdef FIGHTER_INJURY
     shadeFighterInjury(surface,normalWorld,viewDirection,key,lit,accent);
   #endif
   #ifdef ENEMY_WOUNDS
-    shadeWounds(surface,normalWorld,viewDirection,key,lit,depth,accent);
+    if (woundNear!=0) shadeWounds(surface,normalWorld,viewDirection,key,lit,depth,accent);
   #endif
   #ifdef BLOODIED_BONE
     vec3 fracture=(boneFromPart*vec4(surface,1.)).xyz;
@@ -2355,9 +2424,9 @@ void main() {
     float stain=0.;
     bool tealMark=false;
     float stainTint=1.;
-    for(int i=0;i<8;i++){
+    if(bloodNear!=0)for(int i=0;i<8;i++){
+      if((bloodNear>>i&1)==0)continue;
       vec4 mark=bloodMarks[i];
-      if(mark.w==0.)continue;
       vec3 offset=surface-mark.xyz;
       #ifdef BLADE_BLOOD
         offset*=vec3(1.,.45,.58);
@@ -2568,11 +2637,13 @@ void main() {
   #endif
   if(accent>.001 && killPulse.x>.0001)lit=mix(lit,gradeAccent(lit),clamp(accent,0.,1.));
   #ifdef CORPSE_DECAY
-    if(decay>0.) lit=wither(lit,cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
+    if(settled) lit=wither(lit,withering);
+    else if(decay>0.) lit=wither(lit,cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
   #endif
   gl_FragColor = vec4(lit, opacity);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  #endif
 }
 `;
 
@@ -2697,6 +2768,7 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
     geometry.setAttribute("parentBind", new THREE.InstancedBufferAttribute(
       Float32Array.from(splats.flatMap(s=>[s.parentWeight??0,...(s.parentSlope??[0,0])])),3));
   }
+  if(splats.some(s=>s.horn))geometry.setAttribute("hornGrain",new THREE.InstancedBufferAttribute(Float32Array.from(grainOf(splats)),4));
   if(splats.some(s=>s.plate)){
     geometry.setAttribute("plateBend", new THREE.InstancedBufferAttribute(
       Float32Array.from(splats.flatMap(s=>s.plate?.bend ?? [0,0,0])),3));
@@ -2857,6 +2929,7 @@ function reduceSurface(source: Splat[], spacing: number): Splat[] {
       m: metal / weight,
       rough: roughness / weight,
       skin: members[0].skin,
+      ...members[0].horn && { horn: members[0].horn },
     });
   }
   return result;
@@ -2866,7 +2939,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
   const material = new THREE.ShaderMaterial({
     vertexShader: splatVertexShader,
     fragmentShader,
-    defines: { ...(beast && { BEAST_SURFACE: 1 }), ...(geometry.hasAttribute("plateBend") && { FITTED_STEEL: 1 }) },
+    defines: { ...(beast && { BEAST_SURFACE: 1 }), ...(geometry.hasAttribute("plateBend") && { FITTED_STEEL: 1 }), ...(geometry.hasAttribute("hornGrain") && { HORN_GRAIN: 1 }) },
     fog: true,
     transparent: true,
     depthWrite: true,
@@ -2879,7 +2952,9 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
       // Everything with this shader has to say so, or it takes the last one's.
       ...(beast ? { ...beastTextures(), coatPass: { value: 0 }, paintedLocks: { value: 1 } } : {}),
       ...(geometry.hasAttribute("plateBend") && {steelFinish:plateFinishSampler()}),
+      ...(geometry.hasAttribute("hornGrain") && { hornShine }),
       killFrame: killFlash.frame, killPulse: unaccented,
+      ...frontUniforms(),
       brazierCenters: { value: brazierCenters },
     },
   });

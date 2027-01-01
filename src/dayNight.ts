@@ -69,7 +69,15 @@ export class DayNightCycle {
   readonly uniform = { value: {
     direction:new T.Vector3(), solar:new T.Vector3(), lunar:new T.Vector3(), direct:new T.Color(), ambient:new T.Color(),
     horizon:new T.Color(), zenith:new T.Color(), twilight:0, diffusion:0, shadowStrength:0, fairyGlowScale:1,
+    // What the weather adds, all of it nothing on a clear day: how wet the land
+    // is, how much rain falls, how hard it blows (below zero the air stands
+    // still), and a clock for the drops.
+    wet:0, rain:0, gale:0, seconds:0,
   }};
+  // How the weather dims and tints the light. `stamp` tells that it has changed.
+  readonly mood = { gloom:0, green:0, flash:0, haze:0, stamp:0 };
+  // What that left of the sun and of the sky, for light that was baked before.
+  readonly left = { direct:new T.Color(1,1,1), ambient:new T.Color(1,1,1) };
   readonly fog = new T.FogExp2(0);
   readonly shadowSlope = new T.Vector2();
   private readonly moonKey = new T.Vector3();
@@ -103,6 +111,7 @@ export class DayNightCycle {
     // The distant air catches the horizon glow. The foreground stays clear
     // enough for the low sun and the open sky to light opposite faces.
     this.fog.color.copy(light.horizon).lerp(light.zenith,.25*light.twilight);
+    this.brood();
     light.fairyGlowScale = T.MathUtils.lerp(1, .5, T.MathUtils.smoothstep(altitude, -.20, .35));
     light.solar.set(east,.91*altitude,-.30-.18*altitude).normalize();
     light.lunar.set(-east*.84,-altitude*.69,-.71).normalize();
@@ -113,6 +122,26 @@ export class DayNightCycle {
     const directLuma = .21*light.direct.r+.72*light.direct.g+.07*light.direct.b;
     const fillLuma = .21*light.ambient.r+.72*light.ambient.g+.07*light.ambient.b;
     light.shadowStrength = directLuma/(directLuma+fillLuma)*(.96-.34*light.diffusion);
+  }
+
+  // Clouds take the sun first, and most of the colour. A flash gives light of its own.
+  private brood() {
+    const { mood: { gloom, green, flash, haze }, left, uniform: { value: light }, fog } = this;
+    if (!gloom && !flash && !haze) { left.direct.set(1,1,1); left.ambient.set(1,1,1); return; }
+    const before = [light.direct, light.ambient].map(color => color.clone());
+    const keeps = { direct: 1-.80*gloom, ambient: 1-.10*gloom, horizon: 1-.50*gloom, zenith: 1-.42*gloom };
+    for (const name of lightColors) {
+      const color = light[name], gray = .21*color.r+.72*color.g+.07*color.b, dull = .60*gloom;
+      const shade = (c: number, tint: number, bolt: number) => (c+(gray*(1+(tint-1)*green)-c)*dull)*keeps[name]+flash*bolt*(name === "direct" ? 1.5 : name === "ambient" ? 1.1 : .9);
+      color.setRGB(shade(color.r,.90,.80),shade(color.g,1.12,.94),shade(color.b,.86,1.22));
+    }
+    light.diffusion += (1-light.diffusion)*.8*gloom;
+    fog.density += .012*haze;
+    fog.color.copy(light.horizon).lerp(light.zenith,.35);
+    [left.direct, left.ambient].forEach((share, i) => {
+      const was = before[i], now = [light.direct, light.ambient][i];
+      share.setRGB(now.r/Math.max(.03,was.r),now.g/Math.max(.03,was.g),now.b/Math.max(.03,was.b));
+    });
   }
 
   approachHour(target: number, dt: number) {
@@ -126,11 +155,52 @@ export const daylightShader = /* glsl */`
 struct Daylight {
   vec3 direction, solar, lunar, direct, ambient, horizon, zenith;
   float twilight, diffusion, shadowStrength, fairyGlowScale;
+  float wet, rain, gale, seconds;
 };
 uniform Daylight daylight;
 float skyDiffuse(float ndl) {
   float wrap=.54*daylight.diffusion;
   return clamp((ndl+wrap)/(1.+wrap),0.,1.);
+}
+// By moonlight an eye sees little color, and yellow and pink fade first. Flowers
+// keep more of theirs than is true, for a faint glow of their own. A lamp
+// brings the rest back, so its light is added with the full one.
+float nightFall(){return 1.-smoothstep(-.22,.10,daylight.solar.y);}
+vec3 moonlit(vec3 tone){
+  float night=nightFall();
+  if(night<=0.)return tone;
+  vec3 gray=dot(tone,vec3(.10,.50,.40))*vec3(.84,.97,1.06);
+  return mix(tone,.80*mix(gray,tone,.62),night);
+}
+// Rain darkens a leaf and leaves a film on it that shines along its edges, and
+// drops that flash where they hang toward the sun. Luck is the leaf's own.
+vec3 rained(vec3 lit,vec3 along,vec3 eye,float sun,float open,float luck){
+  float wet=daylight.wet;
+  if(wet<=0.)return lit;
+  float across=dot(along,normalize(eye+daylight.direction)), edge=1.-abs(dot(along,eye));
+  float shine=pow(max(0.,1.-across*across),14.);
+  float drop=step(.90,luck)*pow(max(0.,1.-across*across),5.)*open;
+  return lit*(1.-.26*wet)+wet*open*(daylight.zenith*.085*edge*edge+daylight.direct*sun*(.13*shine+.85*drop));
+}
+vec3 dropHash(vec2 p){
+  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+  q+=dot(q,q.yxz+33.33);
+  return fract((q.xxy+q.yzz)*q.zyx);
+}
+// The rings that falling drops leave on water, as its slope.
+vec2 rainRings(vec2 p){
+  vec2 sum=vec2(0.);
+  for(int i=0;i<3;i++){
+    vec2 q=p*(1.7+.8*float(i))+17.3*float(i), cell=floor(q);
+    float t=daylight.seconds*(.85+.3*float(i))+9.*dropHash(cell).x, turn=floor(t);
+    vec3 own=dropHash(cell+7.31*mod(turn,97.));
+    t-=turn;
+    if(own.z>daylight.rain*1.1)continue;
+    vec2 from=q-cell-.32-.36*own.xy;
+    float far=length(from), off=far-.03-.29*t;
+    sum+=from/max(far,.01)*cos(52.*off)*exp(-420.*off*off)*(1.-t)*(1.-t);
+  }
+  return sum;
 }
 // Only the sunward horizon carries the warm band. Keep the far side cool;
 // the same distribution is visible in grazing reflections off steel and mud.

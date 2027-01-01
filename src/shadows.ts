@@ -18,6 +18,8 @@ export class FigureShadows {
     depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
   });
   private readonly casters = new THREE.Scene();
+  // For what throws a shadow without being a figure. It brings its own materials.
+  readonly others = new THREE.Group();
   private readonly identityView = new THREE.Camera();
   private readonly uniforms = {
     shadowOrigin: { value: new THREE.Vector2() },
@@ -65,13 +67,14 @@ export class FigureShadows {
   constructor(scene: THREE.Scene, trees:readonly TreeSlot[]=[]) {
     for(const slot of trees){
       const timber=this.material();
-      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;timber.uniforms.leafyOaks=winter.leafy;Object.assign(timber.uniforms,yearUniforms);timber.uniforms.treeFlex=slot.canopy.flex;
+      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;Object.assign(timber.uniforms,yearUniforms);timber.uniforms.treeFlex=slot.canopy.flex;
       for(const top of [false,true]){
         const proxy=new THREE.Mesh(slot.shadow,timber);
         proxy.frustumCulled=false;proxy.matrixAutoUpdate=false;
         this.casters.add(proxy);this.treeMasks.push({slot,top,proxy});
       }
     }
+    this.casters.add(this.others);
     this.casters.background = new THREE.Color(0);
     const mesh = scene.getObjectByName("ground") as THREE.Mesh;
     const material = mesh.material as THREE.MeshBasicMaterial;
@@ -125,6 +128,11 @@ export class FigureShadows {
       try { renderer.render(staging,this.identityView); }
       finally { hide(); staging.clear(); renderer.setRenderTarget(previous); }
     }
+    // Small things may stand nowhere near yet.
+    const hide=reveal(this.others), previous=renderer.getRenderTarget();
+    renderer.setRenderTarget(this.mask);
+    try { renderer.render(this.others,this.identityView); }
+    finally { hide(); renderer.setRenderTarget(previous); }
     // The programs stay, but not whatever belonged to the models.
     for (const {material} of this.unseen) (material as THREE.ShaderMaterial).uniforms=this.uniforms;
     this.unseen.length=0;

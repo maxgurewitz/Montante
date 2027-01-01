@@ -53,6 +53,11 @@
         <button id="discard-recording" type="button">Discard</button>
       </div>
       <section id="winter-tools" aria-label="The seasons" hidden>
+        <div id="weather-tools" role="group" aria-label="Weather" hidden>
+          <div id="weather-kinds" role="group" aria-label="Kind"></div>
+          <button id="weather-hold" type="button">Hold</button>
+          <label>Moment <input id="weather-moment" type="range" min="0" step="0.1" value="0"> <output id="weather-seconds" for="weather-moment">0 s</output></label>
+        </div>
         <div id="season-music" role="group" aria-label="Wave themes" hidden>
           <div id="theme-seasons" role="group" aria-label="Season"></div>
           <div id="theme-waves" role="group" aria-label="Theme"></div>
@@ -65,8 +70,6 @@
         <label class="for-music"><input id="winter-enemies" type="checkbox" checked> <span id="enemies-label">Enemies</span></label>
         <button id="season-turn" type="button">Next season</button>
         <label>Change <input id="season-moment" type="range" min="0" max="20" step="0.05"> <output id="season-seconds" for="season-moment"></output></label>
-        <label class="for-oaks"><input id="oaks-new" type="checkbox" checked> New oaks</label>
-        <label class="for-oaks">View <select id="oaks-view"><option value="">In the game</option><option value="near">Closer</option><option value="low">From the grass</option><option value="above">From above</option></select></label>
         <label class="for-shades"><input id="shade-live" type="checkbox" checked> Shadows from others</label>
         <label class="for-shades"><input id="shade-baked" type="checkbox" checked> Own shade (baked)</label>
         <label class="for-shades">Depth <input id="shade-depth" type="range" min="0" max="1" step="0.05" value="0.7"></label>
@@ -78,7 +81,11 @@
         <label>Fight <select id="fight-foe"></select></label>
         <label id="fight-many">How many <select id="fight-count"></select></label>
         <label><input id="fight-point" type="checkbox"> Grafted point</label>
-        <label id="fight-handling"><input id="handling-new" type="checkbox" checked> New moves</label>
+        <label id="fight-tempers"><input id="tempers-new" type="checkbox" checked> New behaviour</label>
+        <label class="for-horns"><input id="horns-new" type="checkbox" checked> New horns and teeth</label>
+        <label class="for-horns"><input id="horns-close" type="checkbox" checked> Look closer</label>
+        <label class="for-horns"><input id="horns-still" type="checkbox" checked> Hold still</label>
+        <label class="for-horns">Hour <input id="horns-hour" type="range" min="6" max="21" step="0.1"></label>
         <button id="fight-again" type="button">Start over</button>
       </section>
       <div id="combat-footer">

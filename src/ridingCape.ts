@@ -213,7 +213,7 @@ class Tassel {
   }
 }
 
-// Takes the place of the cloak on its bone, so that whatever stains or wounds
+// Takes the place of the Feather cloak on its bone, so that whatever stains or wounds
 // that bone, or casts its shadow, finds the cape there.
 export class RidingCape {
   readonly mesh = cut("Riding cape", cape);

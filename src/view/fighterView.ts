@@ -146,6 +146,7 @@ export class FighterView {
     for (const plate of plates) bind(plate);
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
+    this.dirt.stone = (x, z) => stage.wilds?.stone(x, z);
     this.kit = new Kit(figure, stage, this.livery, bind);
     // Cut it while the game loads, not in the first picture.
     this.wearCape(true);
@@ -211,6 +212,7 @@ export class FighterView {
       this.kit.hound?.draw(f, this.houndTrack, moment, this.clock);
     }
     this.figure.injuries!.setHealth(healthOf(f));
+    if (this.cape) this.cape.hang.reaching = Gait.grasp[f] > 0;
     // The Feather cloak needs both shoulders.
     this.wearCape(!owns(f, "feather-cloak") && GiftWalk.gift.of(f) !== "feather-cloak");
     if (!this.dressing(f, moment) && !this.pet(f, moment)) {
@@ -311,7 +313,7 @@ export class FighterView {
     belt.update(dt, now, flying.bombs.list().filter(e => Bomb.by[e] === f).map(e => ({ slot: Bomb.slot[e], from: Bomb.from.at(e),
       target: Bomb.target.at(e), thrownAt: Bomb.thrownAt[e], duration: Bomb.duration[e] })));
     pistol?.show(now, Drawing.has(f) ? drawOf(f) : undefined, wood.projectileContact, Gait.grasp[f],
-      Study.handling[arena] ? { knockedAt: Gait.knockedAt[f], knockOut: Gait.knockOut[f], slip: Gait.slip[f] } : undefined);
+      { knockedAt: Gait.knockedAt[f], knockOut: Gait.knockOut[f], slip: Gait.slip[f], sweep: Gait.sweep[f] });
     pistol?.update(now);
     const wave = Wave.has(f) ? { center: Wave.center.at(f), radius: Wave.radius[f], age: Wave.age[f], strike: Wave.strike[f] } : undefined;
     this.slamWave.show(wave, behind(moment), (center, distance, radius) => this.dirt.waveCrest(center, distance, radius));
@@ -356,7 +358,7 @@ export class FighterView {
       return;
     }
     const boot = dirt.boots[TurnPlant.foot[f]];
-    this.slide.drag(boot, clock, skid);
+    this.slide.drag(boot, clock, skid, stage.wilds?.liftOf(at));
   }
   // Boots leave a trail between their prints wherever they don't clear the snow.
   private plough(f: Entity, dt: number, walking: boolean) {
@@ -452,9 +454,9 @@ export class FighterView {
   step(foot: number, load: number, at: T.Vector3, velocity: T.Vector2) {
     const { stage, dirt, clock } = this, { ponds, sound, footprints } = stage;
     sound.brushGrass(at, stage.press(at, velocity.x, velocity.y, .32, .99), load);
-    if (ponds?.impact(at, .35 + .49 * load, .22 + .12 * load, -velocity.x, -velocity.y)) { sound.splash(at, .2 + .5 * load); return; }
+    if (ponds?.impact(at, .35 + .49 * load, .22 + .12 * load, -velocity.x, -velocity.y)) { sound.splash(at, .2 + .5 * load); stage.wilds?.soak(dirt.boots[foot]); return; }
     sound.step(load, foot, at);
-    footprints.plant(dirt.boots[foot], foot === 1, clock, load);
+    footprints.plant(dirt.boots[foot], foot === 1, clock, load, stage.wilds?.liftOf(this.at));
   }
   rollPlant(at: T.Vector3) { this.dirt.pawContact(at, "step", this.figure.root.rotation.y, 4); }
   takeoff(foot: number, forward: boolean, travel: T.Vector2) {
@@ -464,7 +466,7 @@ export class FighterView {
   }
   landed(travel: T.Vector2) {
     const { stage, dirt, clock, at } = this, { ponds, sound, footprints } = stage;
-    for (const [i, boot] of dirt.boots.entries()) footprints.plant(boot, i === 1, clock, 1);
+    for (const [i, boot] of dirt.boots.entries()) footprints.plant(boot, i === 1, clock, 1, stage.wilds?.liftOf(at));
     stage.press(at, 0, 0, 1.28, 1.14, 1);
     const contact = dirt.land(travel.x, travel.y);
     if (ponds?.impact(contact, 1.24, .73)) sound.splash(contact, 1.23);
@@ -477,9 +479,9 @@ export class FighterView {
     else sound.landed(at, 1);
   }
   blade(heel: T.Vector3, tip: T.Vector3, nextHeel: T.Vector3, nextTip: T.Vector3, spin: number, dt: number) {
-    const { stage: { meadow, ponds, snow, sound }, clock } = this;
+    const { stage: { meadow, ponds, snow, sound, wilds }, clock } = this;
     if (meadow?.root.visible) {
-      const severed = meadow.grid.cut(heel, tip, nextHeel, nextTip, clock, meadow.chaff);
+      const severed = meadow.grid.cut(heel, tip, nextHeel, nextTip, clock, meadow.heads) + (wilds?.cut(heel, tip, nextHeel, nextTip, clock) ?? 0);
       if (severed && clock >= this.nextRustle) {
         sound.cutGrass(nextTip, severed);
         this.nextRustle = clock + .17;
@@ -511,7 +513,7 @@ export class FighterView {
     this.attacker.updateMatrixWorld();
     this.figure.injuries!.setHealth(healthOf(f), this.attacker);
     if (!lost) return;
-    const { ponds, lawn, snow } = stage;
+    const { ponds, lawn, snow, wilds } = stage;
     if (ponds && at.y < .3) ponds.bleed(at, .046, .032);
     stage.spatter(this.mark.copy(at).setY(at.y + 1), travel, healthOf(f) === 0);
     // The fighter's own wounds throw no drops that the lawn or the snow could catch.
@@ -519,6 +521,7 @@ export class FighterView {
       const reach = .2 + 1.1 * Math.random(), side = .7 * (Math.random() - .5);
       lawn.grid.bleed(this.mark.set(at.x + travel.x * reach - travel.z * side, 0, at.z + travel.z * reach + travel.x * side), .02 + .02 * Math.random(), 0, clock);
       if (snow && snowLies(at.x, at.z)) snow.bleed(this.mark, .012 + .016 * Math.random(), 0);
+      wilds?.bleed(this.mark, .012 + .016 * Math.random(), 0);
     }
   }
   woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }

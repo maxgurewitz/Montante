@@ -9,14 +9,15 @@ For whoever works on [the design](online-design.md) next.
 | `src/wire.ts` | Every message and packet. The server has the same in Rust. `tests/wire-examples.json` holds examples that both are tested against. The server's repository keeps a copy, which has to change along with this one. |
 | `src/session.ts` (`SharedSession`) | The verified and the predicted game, replay, pacing, copies. |
 | `src/roomTransport.ts` | The two ways to reach a room, and which server a link names. |
-| `src/roomLink.ts` | Reconnecting, and the ticket for a seat. |
+| `src/roomLink.ts` | The line to a room, which calls back by itself. |
 | `src/roomStore.ts` | The copy and the checkpoint in the browser's storage. |
-| `src/party.ts` | The waiting room, joining, rejoining, and what a browser says it holds. |
+| `src/party.ts` | Calls the room, plays its game, and says what a browser holds. It tells the state machine what it hears. |
+| `src/ux` | What the player sees of all that, and what is remembered of a room. [The state machine around the game](ux-state-machine.md) explains it. |
 | `tests/room.support.mjs` | A small stand-in for the room, to test the browser's half without a server. |
 
 ## Traps
 
-- **Only the room may say** `join`, `begin`, `away`, `back` and `again`. The server drops them from anything a browser sends.
+- **Only the room may say** `join`, `away` and `back`. The server drops them from anything a browser sends.
 - **The room's tick isn't the game's clock.** It counts decisions. The clock starts over with a new run or a resumed checkpoint.
 - **A copy has to include the newcomer.** Someone who joins enters the game with the next tick, so `give` names the first tick after which a copy is any use.
 - **A dead server says no goodbye.** A browser notices after a few seconds of silence. A check that restarts the server has to wait for that.

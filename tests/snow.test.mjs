@@ -110,18 +110,24 @@ test("every land has broad regions of light, steady and heavy snow, laid out by 
 });
 
 test("an oak's shadow tells its leaves from its wood, and a blow in winter brings down snow", async () => {
-  const { growTree } = await server.ssrLoadModule("/src/trees.ts"), { FallingLeaves } = await server.ssrLoadModule("/src/treeCanopy.ts");
-  const { winter } = await server.ssrLoadModule("/src/season.ts"), { Vector3 } = await server.ssrLoadModule("three");
-  const { shadow: { attributes: { finish, radii } }, material } = growTree(305, new Vector3());
+  const { growTree } = await server.ssrLoadModule("/src/trees.ts"), { CanopyMotion, FallingLeaves } = await server.ssrLoadModule("/src/treeCanopy.ts");
+  const { winter } = await server.ssrLoadModule("/src/season.ts"), { Matrix4, Vector3 } = await server.ssrLoadModule("three");
+  const { foliage, shadow: { attributes: { finish, radii } }, material } = growTree(305, new Vector3());
   const leafy = Array.from({ length: finish.count }, (_, i) => i).filter(i => finish.getY(i) < .8);
   assert.ok(leafy.length > 500 && leafy.length < finish.count);
-  assert.ok(leafy.every(i => Math.abs(radii.getZ(i) - .06) < .001));
-  const falling = new FallingLeaves(0).mesh.material.uniforms;
+  assert.ok(leafy.every(i => radii.getX(i) > .055));
   assert.equal(material.uniforms.snowCover, winter.cover);
-  assert.equal(material.uniforms.snowPowder.value, 0);
-  // Each fall of leaves is told whether snow lies on the tree it leaves.
-  assert.equal(falling.snowPowder.value, 0);
-  assert.equal(falling.snowCover.value, 0);
+  // Each fall is told whether snow lies on the tree it comes from.
+  const falling = new FallingLeaves(0), { source } = foliage, motion = new CanopyMotion();
+  assert.equal(falling.powder.material.uniforms.snowCover.value, 0);
+  for (const snowy of [false, true]) {
+    winter.cover.value = Number(snowy); winter.turn.value.w = 0;
+    try { falling.detach(source, 0, new Matrix4(), motion); } finally { winter.cover.value = 0; }
+    falling.update(.1);
+    assert.deepEqual([falling.mesh.visible, falling.powder.visible], [!snowy, snowy]);
+    falling.reset();
+    assert.ok(!falling.mesh.visible && !falling.powder.visible);
+  }
 });
 
 test("a quarter of all runs begin in each season, the year goes round in its order, and only a boss ends a season", async () => {
@@ -140,7 +146,7 @@ test("a quarter of all runs begin in each season, the year goes round in its ord
     if (wave % 5 === 0) assert.equal(seasonOf(seed, wave, true), next);
   }
   // The fixtures have open ground without a year, but for the study of the seasons.
-  assert.deepEqual(fixtures.filter(f => f.seasons).map(f => f.id), ["seasons", "oaks", "season-music", "boss-music"]);
+  assert.deepEqual(fixtures.filter(f => f.seasons).map(f => f.id), ["seasons", "weather", "season-music", "boss-music"]);
   assert.ok(!fixtureOf(undefined).seasons);
 });
 
@@ -329,4 +335,18 @@ test("only the grass that shows above the snow is drawn in winter, and all of it
   winter.turn.value.w = -1;
   assert.equal(drawn(.6), all);
   winter.turn.value.w = winter.cover.value = 0;
+});
+
+test("boots throw up soil from a bare patch and powder only from snow", async () => {
+  const { winter } = await server.ssrLoadModule("/src/season.ts"), { GroundDirt } = await server.ssrLoadModule("/src/groundDirt.ts"), { Group } = await server.ssrLoadModule("three");
+  const { laid, iced } = winter, dirt = new GroundDirt(new Group()), from = dirt.mesh.geometry.getAttribute("v0");
+  // Snow lies to the east only, and ice far in the west.
+  winter.laid = x => x > 0 ? .1 : 0;
+  winter.iced = x => x < -9;
+  try {
+    dirt.powder(-3, 0, 1, 0, .5, 6);
+    dirt.powder(3, 0, 1, 0, .5, 6);
+    dirt.powder(-12, 0, 1, 0, .5, 6);
+    assert.deepEqual(Array.from({ length: 18 }, (_, i) => from.getW(i)), [...Array(6).fill(0), ...Array(12).fill(1)]);
+  } finally { Object.assign(winter, { laid, iced }); }
 });

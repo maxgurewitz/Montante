@@ -46,7 +46,7 @@ export function* shadedParts(fig: Figure): Generator<ShadedPart> {
   for (const { node } of fig.bones) {
     if (node.name === "weapon" || node.name === "cape") continue;
     for (const [i, surface] of node.children.entries()) {
-      if (!(surface instanceof T.Mesh) || fig.bones.some(bone => bone.node === surface)) continue;
+      if (!(surface instanceof T.Mesh) || (fig.bones as readonly { node: T.Object3D }[]).some(bone => bone.node === surface)) continue;
       const group = loose.includes(surface) ? `${node.name}/${i}` : node.name === "hair" || node.name === "jaw" ? "head" : node.name;
       let n = 0;
       const meshes: T.Mesh[] = [];

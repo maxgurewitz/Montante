@@ -1,5 +1,6 @@
 import { Frustum, MathUtils, Matrix4, Sphere, type Triangle, Vector2, Vector3 } from "three";
-import { bestiary, heirOf, hitsBySize, jackalForm, monkeyForm, ramForm, waveSpawnSlot } from "../bestiary";
+import { bestiary, crocForm, heirOf, hitsBySize, jackalForm, monkeyForm, ramForm, waveSpawnSlot } from "../bestiary";
+import { apeFolk, hyenaFolk, ramFolk, wolfFolk } from "../beastfolk";
 import type { BeastRig } from "../beastPose";
 import type { Blow } from "../sever";
 import { enemyDamageScale, enemyPaceBonus } from "../waves";
@@ -10,7 +11,7 @@ import { bodyOf, isPosed, poseEnemies, poseEnemy, spitYawOf } from "./bodies";
 import { push } from "./columns";
 import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
-import { bossKinds, formOf, isBoss } from "./fixtures";
+import { bossKinds, type Foe, formOf, horned, hornsYaw, isBoss } from "./fixtures";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
 import { drawBlood } from "./gifts";
@@ -19,11 +20,13 @@ import { chooseTargets, grantAttackSlots, moveEnemies, sizeUp, slideBack, steer,
 import { nearest } from "./hunt";
 import { cameraOf, viewOf } from "./input";
 import { giveLuck, roll } from "./luck";
-import { Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
-  SpawnBag, Spit, Study, Sword, Velocity, Wave, Wounded, type AttackKind } from "./schema";
+import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
+  SpawnBag, Spit, Study, Sword, Temper, Velocity, Wave, Wounded, type AttackKind } from "./schema";
+import { arrival, stepTempers, witness } from "./temper";
 import type { ShotCues, ShotKind } from "./shots";
 import { now } from "./time";
 import { fixture } from "./waves";
+import { collide } from "./ways";
 import { wood } from "./wood";
 
 // The ordinary enemies: how they come, what they do in a tick, and how they
@@ -46,6 +49,8 @@ export interface Struck {
 // Who has come, who left, who is loading an attack or reeling: all of that is
 // in the rows, and a sound that lasts follows them. These are the moments.
 export interface EnemyCues extends ShotCues, AcidCues {
+  // It does something that is no attack.
+  enemyActs(e: Entity, act: ActKind): void;
   // An attack begins to load, and is let go. A shot is let go by `enemyLooses`.
   enemyWarns(e: Entity, choice: AttackKind, heavy: boolean): void;
   enemyStrikes(e: Entity, choice: AttackKind, heavy: boolean): void;
@@ -68,8 +73,9 @@ export interface EnemyCues extends ShotCues, AcidCues {
 // ---- A tick
 export function stepEnemies(dt: number) {
   // The ranks that a pistol is tried on hold still until they are shaken.
-  if (now >= Wave.ranksHoldUntil[arena] && !(Study.still[arena] && fixture().shades)) {
+  if (now >= Wave.ranksHoldUntil[arena] && !heldStill()) {
     chooseTargets(dt);
+    stepTempers(dt);
     sizeUp(dt);
     grantAttackSlots();
     steer(dt);
@@ -77,6 +83,7 @@ export function stepEnemies(dt: number) {
   }
   slideBack(dt);
   moveEnemies(dt);
+  collide(dt);
   poseEnemies();
   releaseAttacks(dt);
 }
@@ -84,6 +91,7 @@ export function stepEnemies(dt: number) {
 // moved by `dx` and `dz` already. `grasp` bends the body once it has its pose.
 export function leadEnemy(e: Entity, dx: number, dz: number, dt: number, grasp?: (body: BeastRig) => void) {
   dropAttack(e);
+  Acting.remove(e);
   Reeling.remove(e);
   Velocity.at(e).set(dx / dt, 0, dz / dt);
   stepFeet(e, dx, dz, Math.hypot(dx, dz), dt);
@@ -97,25 +105,36 @@ const frusta = [new Frustum(), new Frustum()], projection = new Matrix4();
 const bounds = new Sphere();
 const sizeOf = (e: Entity) => bestiary[Enemy.form[e]].size;
 
+// A bit of everything, for the enemies that have a temper: how likely each is,
+// and how many there can be at once.
+const casts: readonly (readonly [form: number, share: number, most: number])[] =
+  [[0, 2, 1], [crocForm, 1.6, 1], [ramFolk, 3, 2], [apeFolk, 2.4, 2], [wolfFolk, 1.5, 3], [hyenaFolk, 2.4, 9]];
+function packForm(dice: () => number) {
+  const here = living.enemies.list().map(e => Enemy.form[e]), many = (form: number) => here.filter(other => other === form).length;
+  const shares = casts.map(([form, share, most]) => many(form) < most ? share / (1 + many(form)) : 0);
+  let left = dice() * shares.reduce((a, b) => a + b);
+  for (const [i, share] of shares.entries()) if ((left -= share) < 0) return casts[i][0];
+  return hyenaFolk;
+}
 export function spawnEnemy(): boolean {
   const scene = fixture(), dice = () => roll(arena), drill = Wave.number[arena] === scene.wave ? scene.drill : undefined;
   const foe = scene.picks ? Study.foe.of(arena) : undefined, only = foe && !isBoss(foe) ? formOf(foe) : drill;
   const { forms } = SpawnBag, first = arena * forms.room, bag = [...forms.form.subarray(first, first + forms.count[arena])];
   const keepBag = () => { forms.count[arena] = 0; for (const form of bag) push(forms, arena, { form }); };
-  const slot = only === undefined ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
+  const slot = only === undefined && !scene.wits ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
     living.enemies.list().map(e => Enemy.form[e]), dice) : -1;
-  const form = only ?? bag[slot], { size } = bestiary[form];
+  const form = only ?? (scene.wits ? packForm(dice) : undefined) ?? bag[slot], { size } = bestiary[form];
   keepBag();
   bounds.radius = 3.6 * size;
   // Come for any fighter who can still fight, from outside every view.
   const able = living.standing.list();
-  const prey = Position.at(able.length > 1 ? able[Math.floor(dice() * able.length)] : able[0] ?? living.fighters.first);
+  const hunted = able.length > 1 ? able[Math.floor(dice() * able.length)] : able[0] ?? living.fighters.first, prey = Position.at(hunted);
   const views = everyFighter().map((f, i) => {
     const { projectionMatrix, matrixWorldInverse } = cameraOf(seatOf(f));
     return frusta[i].setFromProjectionMatrix(projection.multiplyMatrices(projectionMatrix, matrixWorldInverse));
   });
   for (let attempt = 0; attempt < 32; attempt++) {
-    const bearing = drill !== undefined ? Math.PI : dice() * Math.PI * 2, dx = Math.sin(bearing), dz = Math.cos(bearing);
+    const bearing = drill !== undefined ? Math.PI : arrival(hunted, dice) ?? dice() * Math.PI * 2, dx = Math.sin(bearing), dz = Math.cos(bearing);
     // Walk outwards until this bearing leaves every viewport. Stay
     // inside the 35-unit despawn range even on ultrawide screens.
     for (let distance = 7 + dice() * 2; distance < 32; distance += 1.5) {
@@ -124,7 +143,7 @@ export function spawnEnemy(): boolean {
       if (views.some(view => view.intersectsSphere(bounds))) continue;
       if (living.enemies.list().some(e => Math.hypot(Position.x[e] - x, Position.z[e] - z) < .5 * (size + sizeOf(e)))) continue;
       if (!addEnemy(form, x, z, prey)) return false;
-      if (only === undefined) {
+      if (slot >= 0) {
         bag.splice(slot, 1);
         keepBag();
       }
@@ -156,6 +175,7 @@ export function addEnemy(form: number, x: number, z: number, toward?: Vector3): 
     pace: species.pace + enemyPaceBonus(wave, eased),
   });
   Beast.add(e);
+  Temper.add(e, { round: Enemy.attackSide[e] });
   if (form === jackalForm) Archer.add(e);
   return e;
 }
@@ -185,6 +205,21 @@ export function spawnPistolRanks() {
   Wave.intermission[arena] = 0;
 }
 
+// In the studies of horns and of shadows nobody moves until they are told to.
+export const heldStill = () => Study.still[arena] === 1 && !!(fixture().horns || fixture().shades);
+// One of each kind in an arc, or one kind from the front, the side and behind.
+// Of one too large to come in company there is one.
+export function spawnHorned() {
+  const at = Position.at(fighterAt(0)), foe = Study.foe.of(arena), asked = isBoss(foe) ? undefined : foe;
+  const kind = asked && bestiary[formOf(asked)], many = kind && "liveLimit" in kind ? Math.min(3, kind.liveLimit) : 3;
+  const cast: readonly Foe[] = asked ? Array<Foe>(many).fill(asked) : horned, middle = (cast.length - 1) / 2, away = asked ? 4.6 : 6.2;
+  return cast.filter((kind, i) => {
+    const bearing = hornsYaw - (i - middle) * (asked ? .42 : .33), e = addEnemy(formOf(kind), at.x - away * Math.sin(bearing), at.z - away * Math.cos(bearing));
+    if (e) Facing.yaw[e] += asked && many > 1 ? [.35, Math.PI / 2, Math.PI - .35][i] : .55 * Math.sign(i - middle);
+    return e;
+  }).length;
+}
+
 // ---- Taking a blow
 export function woundEnemies() {
   const { count, who } = Hits;
@@ -204,6 +239,7 @@ function wound(e: Entity, i: number) {
     Run.kills[arena]++;
     drawBlood(by);
     fx.enemyKilled(e, serial(e), by, blow, told);
+    witness(Position.x[e], Position.z[e], e);
     destroy(e);
     return;
   }
@@ -236,6 +272,7 @@ function stagger(e: Entity, direction: Vector2, response: number, lateral: numbe
     interruptedSpit: spitting ? Attacking.cycle[e] : undefined, spitYaw: spitting ? spitYawOf(e) : 0,
   });
   dropAttack(e);
+  Acting.remove(e);
   Enemy.pursuit[e] = 0;
   Enemy.timer[e] = duration + .18;
 }

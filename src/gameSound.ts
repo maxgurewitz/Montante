@@ -3,6 +3,8 @@ import houndClips from "./hound-voice.json";
 import houndStepsURL from "./hound-steps.mp3?url";
 import houndSteps from "./hound-steps.json";
 import { bestiary, crocForm, enemyWindupScale, greatbow, kin, monkeyForm } from "./bestiary";
+import { howlSound, howlTakes } from "./creatureCalls";
+import type { ActKind } from "./rules/schema";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
@@ -51,6 +53,9 @@ const shears=[meadowClips.shear0,meadowClips.shear1,meadowClips.shear2];
 // How loud a step is in each kind of snow, and how much of the ground under it
 // can still be heard. Thin snow crunches over frozen soil, packed snow creaks
 // and a deep drift swallows both.
+// A step in snow is about a fifth louder than one on soil, to the ear. The
+// crunch is bright and long, so it takes less of it than one would think.
+export const snowSteps={thin:1,packed:.74,deep:.80,drag:.80,paw:.73,run:1.16};
 export function snowVoices(depth:number){
   const step=(a:number,b:number)=>{const t=Math.max(0,Math.min(1,(depth-a)/(b-a)));return t*t*(3-2*t);};
   const lies=step(0,.012), firm=step(.045,.085), deep=step(.10,.15);
@@ -171,6 +176,8 @@ export class GameSound {
   private lastSnow = -1;
   private snowDepth?:(x:number,z:number)=>number;
   private onIce?:(x:number,z:number)=>boolean;
+  // How high a stone stands here, and whether snow lies on it.
+  onStone?:(x:number,z:number)=>{high:number;snowy:boolean};
   private snowBank?:AudioBuffer;
   private loadingSnow?:Promise<void>;
   private lastPaw = -1;
@@ -214,7 +221,7 @@ export class GameSound {
     try { localStorage.setItem("montante-volume-"+channel, String(percent)); } catch { /* Optional storage. */ }
   }
 
-  private async decode(url:string) {
+  async decode(url:string) {
     const response = await fetch(url);
     if (!response.ok) throw new Error("Sound bank unavailable");
     const decoder = this.context ?? new OfflineAudioContext(1, 1, 32000);
@@ -407,6 +414,12 @@ export class GameSound {
     this.sprays.clear();
   }
 
+  // Where a sound of the land goes, while anything can be heard.
+  get ambience() {
+    const { context, mixer } = this;
+    return this.scene === "game" && !this.muted && context?.state === "running" && mixer ? { context, out: mixer.input("ambient") } : undefined;
+  }
+
   updateMix() {
     const ctx=this.context, mixer=this.mixer;
     if(this.scene === "silent" || this.muted || ctx?.state!=="running" || !mixer)return;
@@ -479,6 +492,7 @@ export class GameSound {
   }
   private pistolReport?: AudioBuffer;
   private waveAir?: AudioBuffer;
+  private wingAir?: AudioBuffer;
   // Render once at equip time. A dry snap, pressure pulse and turbulent
   // blast arrive together, followed by much darker, scattered returns.
   prepareWheellock(){
@@ -547,7 +561,15 @@ export class GameSound {
 
   private contact(group:SoundGroup, table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
     if(!this.active || this.muted || !this.bank)return;
-    const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, ground=depth ? snowVoices(depth).ground : 1;
+    const ice=this.iceUnder(at), stone=this.onStone?.(at.x,at.z);
+    let depth=this.snowDepth?.(at.x,at.z) ?? 0;
+    // A stone that stands out of the soil or the drift is hard, under the thin
+    // snow that lies on it.
+    if(stone && stone.high>.03 && stone.high>depth){
+      Object.assign(this.mix,{dirt:0,rock:1,grass:0});
+      depth=stone.snowy ? .03 : 0;
+    }
+    const ground=depth ? snowVoices(depth).ground : 1;
     if(ground>.1)for(const surface of surfaces){
       const fraction=this.mix[surface];
       if(fraction>.035)this.play(group, table[surface][index],at,volume*ground*Math.sqrt(fraction),rate,pan);
@@ -558,7 +580,7 @@ export class GameSound {
       this.snowClip(group,blow ? "iceHit" : "iceStep",at,volume*(blow ? .95 : 1.15)*(1-.8*Math.min(1,depth/.05)),rate,pan);
     }
     // What falls into snow presses more of it than a boot does.
-    if(depth)this.crunch(group,at,depth,volume*(table===impacts ? 1.25 : 1),rate*(table===impacts ? .84 : 1),pan);
+    if(depth)this.crunch(group,at,depth,volume*(table===impacts ? 1.25 : 1),rate*(table===impacts ? .84 : 1),pan,table===impacts ? 0 : table===runClips ? snowSteps.run : 1);
   }
 
   // Nothing of the soil is heard through ice.
@@ -579,10 +601,10 @@ export class GameSound {
   // Water sets into ice here, or the ice breaks up.
   iceTurns(at:Point,freezes:boolean){this.snowClip("ambient","iceCrackle",at,.62,freezes ? 1.08 : .80);}
 
-  private crunch(group:SoundGroup, at:Point, depth:number, volume:number, rate:number, pan:number){
+  private crunch(group:SoundGroup, at:Point, depth:number, volume:number, rate:number, pan:number, step=0){
     const voices=snowVoices(depth);
     for(const kind of ["thin","packed","deep"] as const)
-      if(voices[kind]>.12)this.snowClip(group,kind,at,volume*voices[kind],rate,pan);
+      if(voices[kind]>.12)this.snowClip(group,kind,at,volume*voices[kind]*(step ? step*snowSteps[kind] : 1),rate,pan);
   }
   private snowClip(group:SoundGroup, kind:keyof typeof snowClips, at:Point, volume:number, rate:number, pan=0){
     if(!this.active || this.muted || !this.snowBank || this.context?.state!=="running")return;
@@ -591,6 +613,28 @@ export class GameSound {
   }
   // A sheet of snow flies off the blade.
   sweepSnow(at:Point,force:number){this.snowClip("combat","drag",at,.26+.46*force,1.18);}
+
+  // A few small birds burst out of the grass.
+  wings(at:Point,many:number){
+    const ctx=this.context;
+    if(!this.active || this.muted || !this.mixer || ctx?.state!=="running")return;
+    const buffer=this.wingAir ??= this.wingSound(ctx);
+    for(let bird=0;bird<Math.min(4,many);bird++)
+      this.mixer.play("ambient",buffer,0,buffer.duration,at,.20+.05*Math.random(),.86+.34*Math.random(),.24*(Math.random()-.5),{after:.06*bird+.05*Math.random()});
+  }
+  private wingSound(ctx:AudioContext) {
+    const rate=22050, buffer=ctx.createBuffer(1,Math.ceil(rate*1.1),rate), data=buffer.getChannelData(0);
+    let low=0, high=0, beat=0;
+    for(let i=0;i<data.length;i++){
+      const t=i/rate, noise=2*Math.random()-1;
+      // Every beat pushes the air, a little slower as the bird gets away.
+      beat+=(25-7*t)/rate;
+      const push=Math.max(0,Math.sin(2*Math.PI*beat))**1.7;
+      low+=(noise-low)*.24; high+=(low-high)*.045;
+      data[i]=(1-Math.exp(-60*t))*Math.exp(-3.1*t)*(1-t/1.1)*(.10+push)*2.4*(low-high);
+    }
+    return buffer;
+  }
 
   splash(at:Point,force:number,slide=false){
     if(!this.active || this.muted || !this.mixer || this.context?.state!=="running"
@@ -614,7 +658,7 @@ export class GameSound {
       .90 + .18*effort + .10*over,this.lastFoot,foot ? .09 : -.09);
     // The other boot is dragged through after it.
     const deep=this.snowDepth ? snowVoices(this.snowDepth(at.x,at.z)).deep : 0;
-    if(deep>.12)this.snowClip("movement","drag",at,deep*(.10+.13*effort),.78+.20*effort,foot ? -.09 : .09);
+    if(deep>.12)this.snowClip("movement","drag",at,deep*snowSteps.drag*(samples===runClips ? snowSteps.run : 1)*(.10+.13*effort),.78+.20*effort,foot ? -.09 : .09);
   }
 
   private stopSlide() {
@@ -875,6 +919,48 @@ export class GameSound {
     this.mouthCall(actor,head,"lionHead",call,warns ? .92 : 1.05,0,warns ? .56 : .52);
     if (!warns) this.vocal(actor,"crocodile","Attack",actor,head,.9,.62);
   }
+  // What the wolf and the hyena have to say between their attacks. The hyena
+  // laughs in its own voice, and the howl is made in creatureCalls.ts.
+  temper(actor:Point, head:Object3D, act:ActKind) {
+    const say=(species:Voice,call:"Stalk"|"Attack",level:number,rate:number,after=0)=>{
+      if (this.context && this.active && !this.muted) this.play("threat",this.calls.pick(actor,species,call),actor,level,rate,0,{follow:head,creature:true,after});
+    };
+    if (act==="howl") this.howl(actor,head);
+    else if (act==="glare") say("wolf","Attack",.62,.74,.08);
+    else if (act==="feint") say("wolf","Stalk",.60,1.05);
+    // Two breaths of it, the second higher.
+    else if (act==="cackle") { say("hyena","Stalk",.72,1.16,.12); say("hyena","Stalk",.60,1.30,.62); }
+    else if (act==="shy") say("hyena","Attack",.46,1.32);
+    else if (act==="bolt") say("hyena","Attack",.60,1.44);
+    else if (act==="cringe") say("hyena","Stalk",.40,1.42,.15);
+    // The macaque jeers, and screams when it has had enough.
+    else if (act==="taunt") { say("monkey","Stalk",.62,1.22,.15); say("monkey","Attack",.66,1.18,1.12); }
+    else if (act==="clap") { say("monkey","Stalk",.60,1.34,.05); say("monkey","Stalk",.52,1.46,.55); }
+    else if (act==="tantrum") { say("monkey","Attack",.82,1.12,.05); say("monkey","Attack",.78,1.26,.62); }
+    else if (act==="scamper") say("monkey","Attack",.54,1.42);
+    // The ram mutters before it goes, and groans when it has met a tree.
+    else if (act==="paw") { say("goat","Stalk",.64,.78); say("goat","Stalk",.52,.84,.5); this.bullHoof(actor,.3); }
+    else if (act==="charge") say("goat","Attack",.82,.86);
+    else if (act==="daze") say("goat","Stalk",.56,.66,.25);
+    else if (act==="duel") say("goat","Attack",.58,.94);
+    else if (act==="bellow") this.bullCall(actor,head,"Charge");
+    else if (act==="shove") this.bullCall(actor,head,"Attack");
+  }
+  private howls:AudioBuffer[]=[];
+  private howl(actor:Point, head:Object3D) {
+    this.stopMouthCall(actor);
+    const ctx=this.context;
+    if (!ctx || !this.active || this.muted || ctx.state!=="running") return;
+    const take=Math.floor(Math.random()*howlTakes), buffer=this.howls[take]??=howlSound(ctx,take);
+    const source=this.mixer?.play("threat",buffer,0,buffer.duration,actor,.95,.97+.06*Math.random(),0,{follow:head,creature:true,after:.34});
+    if (!source) return;
+    const meter=ctx.createAnalyser();
+    meter.fftSize=this.callSamples.length;
+    source.connect(meter);
+    // A blow cuts it off, like any other cry.
+    this.mouthVoices.set(actor,{source,meter});
+    source.addEventListener("ended",()=>{ if(this.mouthVoices.get(actor)?.source===source)this.mouthVoices.delete(actor); },{once:true});
+  }
   private mouthCall(actor:Point, mouth:Object3D, species:Voice, call:MouthCall, level:number, elapsed=0, rate=1) {
     this.stopMouthCall(actor);
     if (!this.context || !this.active || this.muted) return;
@@ -1109,7 +1195,7 @@ export class GameSound {
     // Never the same step twice running.
     const takes=houndSteps[ground], take=this.lastStep=(this.lastStep+1+Math.floor(Math.random()*(takes.length-1)))%takes.length;
     const [start,duration]=takes[take], weight=(front ? 1 : .86)*(.55+.45*Math.min(1,pace/7))*(.92+.16*Math.random());
-    this.mixer?.play("movement",this.stepBank,start,duration,at,1.16*houndVolume*weight,.97+.06*Math.random());
+    this.mixer?.play("movement",this.stepBank,start,duration,at,1.16*houndVolume*weight*(ground==="snow" ? snowSteps.paw : 1),.97+.06*Math.random());
   }
   // Its jaws clap shut on somebody, and it growls through its teeth.
   houndBite(at:Point,who=0) {

@@ -62,7 +62,7 @@ test("a server on this computer needs no encryption", () => {
 });
 test("a link that can't get through calls again, and hangs up when it is closed", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-  const link = new RoomLink(host, undefined, { hello: () => assert.fail("nobody answered"), message() {}, packet() {}, line() {} });
+  const link = new RoomLink(host, { hello: () => assert.fail("nobody answered"), message() {}, packet() {}, dropped() {} });
   assert.equal(sockets.length, 1);
   sockets[0].onerror();
   for (let i = 0; i < 5; i++) await Promise.resolve();

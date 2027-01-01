@@ -8,7 +8,7 @@ import { groundY } from "./world";
 // The ram's headbutt. One hoof scrapes back, the horns come down, and a few low
 // steps carry them into the blow. The hips stop on the front hoof and the neck
 // finishes the motion.
-const { clamp, lerp, smoothstep } = MathUtils;
+const { clamp, lerp, smoothstep } = MathUtils, { min } = Math;
 
 // A miss leaves nothing to stop it, so it stumbles on for one more step. This
 // begins after the last moment that could still have hit.
@@ -95,13 +95,15 @@ export function poseButt(rig: BeastRig, m: BeastMoment, cycle: number, side: num
   // haunch, and lets go from the hoof upwards. The blow comes back down its spine.
   const own = isFolk(rig.look), wound = own ? load : 0, freed = own ? smoothstep(cycle, .53, .61) * (1 - smoothstep(cycle, .70, .84)) : 0, follow = own ? smoothstep(cycle, .57, .64) * (1 - smoothstep(cycle, .74, .90)) : 0;
   const jar = own ? smoothstep(cycle, .625, .64) * (1 - smoothstep(cycle, .64, .72)) * (butt.missed ? .3 : 1) : 0;
-  const mix = (from: number, to: number) => lerp(from, to, weight);
+  const mix = (from: number, to: number) => lerp(from, to, weight), stood = hip.position.y;
   hip.position.set(mix(hip.position.x, side * (.05 * load + .07 * wound - .08 * freed)), mix(hip.position.y, bestiary[rig.look].hip - at("drop") - .3 * lean - .05 * jar),
     mix(hip.position.z, at("back") + .10 * jar));
   hip.rotation.set(0, mix(hip.rotation.y, side * (-.16 * load - .20 * wound + .30 * freed)), mix(hip.rotation.z, side * (.12 * wound - .12 * freed)));
   spine.rotation.set(mix(spine.rotation.x, at("spine") - lean + .20 * jar), mix(spine.rotation.y, side * (-.12 * load + .42 * wound - .52 * follow) - .14 * shake * Number(own)), mix(spine.rotation.z, .05 * shake + side * (.20 * wound - .24 * follow)));
   head.rotation.set(mix(head.rotation.x, at("head") + .5 * lean), mix(head.rotation.y, side * (.26 * load - .24 * wound + .20 * follow) + .26 * shake), mix(head.rotation.z, .16 * shake + side * (.18 * follow - .14 * wound)));
   if (own) settleBody(rig, m, 24 + 26 * Math.max(freed, jar), 1 - weight);
+  // It may have come to a halt with its legs far apart, and gets up from there.
+  if (m.mood) hip.position.y = min(hip.position.y, lerp(stood, hip.position.y, weight));
   rig.jaw.rotation.x = mix(rig.jaw.rotation.x, -.06 - .22 * smoothstep(cycle, .66, .74));
 
   const pump = .34 * Math.sin(Math.PI * 3 * buttDrive(cycle)) * (1 - smoothstep(cycle, .56, .60));

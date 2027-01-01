@@ -67,10 +67,10 @@ test("whichever got further is the run", () => {
 test("runs alone, with a companion and in a room are kept apart", () => {
   runStore.save("solo", save); runStore.keep("solo", game(1), { seed: -7, played: 9500 });
   runStore.save("pair", pair); runStore.keep("pair", game(2), { seed: 8, played: 9500 });
-  roomStore.keep("BCDFG", { tick: 0, last: [], state: game(4) }, { seed: 3, progress: 700, begun: true });
+  roomStore.keep("BCDFG", { tick: 0, last: [], state: game(4) }, { seed: 3, progress: 700, seat: 0 });
   assert.deepEqual(runStore.best("solo").state, game(1));
   assert.deepEqual(runStore.best("pair").state, game(2));
-  assert.deepEqual(roomStore.best("BCDFG"), { holds: { seed: 3, progress: 700, begun: true }, state: game(4) });
+  assert.deepEqual(roomStore.best("BCDFG"), { holds: { seed: 3, progress: 700, seat: 0 }, state: game(4) });
   assert.equal(roomStore.best("GFDCB"), undefined);
   runStore.forget("solo");
   assert.equal(runStore.best("solo"), undefined);

@@ -1,5 +1,5 @@
 import * as T from "three";
-import { seasonShader, winter } from "./season";
+import { seasonShader, snowCovers, winter } from "./season";
 import { groundY } from "./world";
 import { greatbow } from "./bestiary";
 import { dayNight, daylightShader } from "./dayNight";
@@ -13,14 +13,16 @@ export type PawContact = "step" | "push" | "land";
 
 export class GroundDirt {
   wet?: (x:number,z:number)=>boolean;
+  // How high a stone stands here, and whether snow lies on it.
+  stone?: (x:number,z:number)=>{high:number;snowy:boolean}|undefined;
   readonly mesh: T.Mesh;
   private launch = new T.InstancedBufferAttribute(
     new Float32Array(capacity * 4),
     4,
   ).setUsage(T.DynamicDrawUsage);
   private velocity = new T.InstancedBufferAttribute(
-    new Float32Array(capacity * 3),
-    3,
+    new Float32Array(capacity * 4),
+    4,
   ).setUsage(T.DynamicDrawUsage);
   private shape = new T.InstancedBufferAttribute(
     new Float32Array(capacity * 4),
@@ -64,7 +66,7 @@ export class GroundDirt {
       vertexShader: `
         ${daylightShader}
         ${seasonShader}
-        attribute vec4 launch,shape;attribute vec3 v0;
+        attribute vec4 launch,shape,v0; // v0.w tells whether it came out of snow
         uniform float now,floorY;
         varying vec2 uvD;varying vec3 tone;varying float dust,alpha,eddy;
         void main(){
@@ -91,8 +93,8 @@ export class GroundDirt {
           tone=mix(vec3(.040,.018,.009),vec3(.15,.079,.039),shape.y*.75+.24*dust);
           tone+=abs(shape.w)*vec3(.066,.054,.038)*dust;
           if(shape.z>2.5)tone+=vec3(.132,.096,.058);
-          // Boots throw up powder instead of soil.
-          if(snowCover>0.)tone=mix(tone,mix(vec3(.27,.285,.30),vec3(.34,.375,.42),dust)+.07*shape.y,winterPart(seasonTurn.w==0. ? 0. : seasonAge(launch.xz),vec2(1.6,2.),vec2(.4,.9)));
+          // Where snow lies, boots throw up powder instead of soil.
+          if(snowCover*v0.w>0.)tone=mix(tone,mix(vec3(.27,.285,.30),vec3(.34,.375,.42),dust)+.07*shape.y,winterPart(seasonTurn.w==0. ? 0. : seasonAge(launch.xz),vec2(1.6,2.),vec2(.4,.9)));
           tone*=daylight.ambient+daylight.direct*(.25+.50*daylight.direction.y);
           alpha=(1.-smoothstep(life*.34,life,t))*mix(.98,.42,dust);
           if(shape.z<0.){
@@ -138,7 +140,7 @@ export class GroundDirt {
   }
   private burst(foot: number, dir: T.Vector2, strength: number, skid: boolean) {
     this.bootContact(foot);
-    if (this.toe.y > groundY + 0.22) return false;
+    if (this.toe.y > groundY + 0.22 + (this.stone?.(this.toe.x, this.toe.z)?.high ?? 0)) return false;
     this.stepDust(dir,strength,skid);
     return true;
   }
@@ -360,6 +362,9 @@ export class GroundDirt {
     kind: number,
     curl = 0,
   ) {
+    const stone=this.stone?.(x,z), high=stone?.high ?? 0;
+    // A bare stone gives little but what the sole brought along.
+    if(high>.03 && !stone!.snowy && seed>.3)return;
     const i = this.index;
     this.index = (i + 1) % capacity;
     if(this.wet?.(x,z)){
@@ -367,8 +372,8 @@ export class GroundDirt {
       vy=Math.max(1,vy*1.15);
       kind=-1;
     }
-    this.launch.setXYZW(i, x, groundY + (kind<0 ? .112 : .03), z, this.time);
-    this.velocity.setXYZ(i, vx, vy, vz);
+    this.launch.setXYZW(i, x, groundY + high + (kind<0 ? .112 : .03), z, this.time);
+    this.velocity.setXYZW(i, vx, vy, vz, Number(high>.03 ? stone!.snowy : snowCovers(x, z)));
     this.shape.setXYZW(i, size, seed, kind, curl);
     this.launch.needsUpdate =
       this.velocity.needsUpdate =

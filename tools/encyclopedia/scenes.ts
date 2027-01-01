@@ -140,8 +140,9 @@ export const scenes: Record<string, Scene> = {
     *play() {
       const start = -Math.PI / 2;
       yield* wait(.7, { aim: up });
+      // One circle, and then the stick is only held.
       for (let t = 0; t < 4 * 60; t++) {
-        const angle = start + 2 * Math.PI * 1.7 * t / 60;
+        const angle = start + 2 * Math.PI * Math.min(1.1, 1.7 * t / 60);
         yield { aim: [Math.cos(angle), Math.sin(angle)], attack: true };
       }
       yield* wait(1.1);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Vector3 } from "three";
+import { Vector2, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
 let rules, ringLeft, pistolStats, Wheellock, Figure, skeletons, poseSwordsman, supportPalm, forms;
@@ -198,7 +198,7 @@ class Gun{
   get effects(){return this.drawn.effects;}
   at(now){this.now=now;rules.setTime(now*rules.ticksPerSecond);}
   act(act){rules.perform(this.f,act);}
-  draw(){this.drawn.show(this.now,rules.Drawing.has(this.f) ? rules.drawOf(this.f) : undefined,this.block);}
+  draw(){this.drawn.show(this.now,rules.Drawing.has(this.f) ? rules.drawOf(this.f) : undefined,this.block,0,{knockedAt:-Infinity,knockOut:0,slip:0,sweep:0});}
 
   press(){
     const before=rules.Drawing.has(this.f);
@@ -713,9 +713,10 @@ function rested(){
   return g;
 }
 
-test("the hand goes to the pistol once the swing is over, and the lock clicks once before the draw",()=>{
+test("the hand goes to the pistol, and the lock clicks once before the draw",()=>{
   const g=rested(), {seen,clicks}=charge(g,1.98,()=>[{k:"strike",heading:0}]);
-  assert.ok(seen.some(s=>s.swing) && seen.every(s=>!s.swing || s.grasp===0));
+  // Nobody is near.
+  assert.ok(seen.every(s=>!s.swing));
   assert.ok(seen.findLast(s=>s.at<1.75).grasp===1);
   assert.equal(clicks.length,1);
   assert.ok(clicks[0]>1.7 && clicks[0]<1.85);
@@ -725,27 +726,27 @@ test("the hand goes to the pistol once the swing is over, and the lock clicks on
   assert.ok(!g.holding() && rules.Gait.grasp[g.f]===0);
 });
 
-test("a click never moves the hand, and a sudden turn sends it back",()=>{
+test("a click never moves the hand, and a sudden turn sends the arm back to the front",()=>{
   const g=rested();
   g.tick({k:"press"},g.aim);
   g.tick(g.lift);
   for(let i=0;i<30;i++){g.tick();assert.equal(rules.Gait.grasp[g.f],0);}
   charge(g,1.5);
   assert.equal(rules.Gait.grasp[g.f],1);
+  assert.ok(rules.Gait.sweep[g.f]>.6);
   g.tick({k:"hold",x:0,y:1,heading:Math.PI});
-  g.wait(.15);
-  assert.ok(rules.Gait.grasp[g.f]<.5);
+  g.wait(.35);
+  assert.ok(rules.Gait.sweep[g.f]<.35);
 });
 
-// ---- The new way to handle it, which its own fixture tries out
+// ---- How he handles it
 // Alone in the field, but for whoever is asked for.
-function handled(species,distance=0,{on=1,gifts}={}){
+function handled(species,distance=0,{gifts}={}){
   const g=afterShot(gifts);
   g.tick({k:"lift",fired:false});
   g.wait(.5);
   for(const e of rules.living.enemies.list())rules.destroy(e);
   g.tick();
-  rules.Study.handling[rules.arena]=on;
   const at=rules.Position.at(g.f);
   if(species)g.foe=rules.addEnemy(forms.findIndex(b=>b.species===species),at.x,at.z-distance);
   const place={x:at.x,z:at.z-distance};
@@ -755,7 +756,7 @@ function handled(species,distance=0,{on=1,gifts}={}){
     for(let i=0;i<Math.round(seconds*60);i++){
       if(g.foe)rules.Position.at(g.foe).set(place.x,0,place.z);
       g.tick(...i ? acts.filter(a=>a.k==="hold") : acts);
-      seen.push({swing:g.swinging(),grasp:rules.Gait.grasp[g.f],slip:rules.Gait.slip[g.f],pose:{...rules.pistolPose(g.f)}});
+      seen.push({swing:g.swinging(),phase:rules.Swinging.phase[g.f],grasp:rules.Gait.grasp[g.f],slip:rules.Gait.slip[g.f],pose:{...rules.pistolPose(g.f)}});
     }
     return seen;
   };
@@ -795,14 +796,12 @@ test("how far is near depends on how fast each kind of enemy is",()=>{
   assert.ok(first("bull")>first("folk-crocodile"));
 });
 
-test("with somebody near, the hand leaves the sword as soon as the cut is done",()=>{
-  const reach=on=>{
-    const g=handled("folk-crocodile",5,{on}), seen=g.play(1.9,...g.press);
-    assert.ok(seen[0].swing);
-    return seen.findIndex(t=>t.grasp>0)/60;
-  };
-  const sooner=reach(1), usual=reach(0);
-  assert.ok(sooner<usual-.2 && sooner>.5,`${sooner} ${usual}`);
+test("with somebody near, the hand leaves the sword as soon as the cut is done",async()=>{
+  const {cutEnd}=await rules.load("/src/motion.ts");
+  const g=handled("folk-crocodile",5), seen=g.play(1.9,...g.press), from=seen.findIndex(t=>t.grasp>0);
+  assert.ok(seen[0].swing);
+  // The sword is still coming to rest by then.
+  assert.ok(from>.4*60 && from<.6*60 && seen[from].swing && seen[from].phase>cutEnd,`${from}`);
 });
 
 test("unsteady aim makes the hand slip, and a blow knocks it away",()=>{
@@ -814,6 +813,7 @@ test("unsteady aim makes the hand slip, and a blow knocks it away",()=>{
     g.play(1/60,turned);
     assert.ok(g.play(.12,turned).at(-1).slip>.9);
     assert.ok(g.holding());
+    assert.ok(rules.Gait.sweep[g.f]<.4,"back towards the front");
     const after=g.play(.6,turned).at(-1);
     assert.ok(after.slip===0 && after.grasp===1);
     assert.deepEqual(cues.filter(c=>c.startsWith("pistol")),["pistolSlipped"]);
@@ -834,4 +834,160 @@ test("circling for the gloves goes straight into the spin",()=>{
   assert.equal(rules.Gait.slip[g.f],0);
   g.play(1/60,{k:"whirl",way:1});
   assert.ok(rules.Whirling.has(g.f) && !g.holding());
+});
+
+test("the arm goes round for the whole of the charge, and is on the grip before the draw",()=>{
+  for(const [species,distance] of [[undefined,0],["folk-crocodile",5]]){
+    const g=handled(species,distance), {holdSeconds,coilSeconds}=pistolStats;
+    const sweep=[];
+    let last=new Vector3(), still=0;
+    for(let i=0;i<holdSeconds*60;i++){
+      const [t]=g.play(1/60,...i ? [g.aim] : g.press);
+      sweep.push(rules.Gait.sweep[g.f]);
+      // Whoever was cut at would hit him before the draw.
+      if(g.foe && i>30 && !t.swing){rules.destroy(g.foe);g.foe=undefined;}
+      if(t.grasp===1 && i<(holdSeconds-coilSeconds)*60-1)assert.ok(sweep.at(-1)>sweep.at(-2),`it stops at ${i}`);
+      const palm=supportPalm(rules.rigOf(g.f),new Vector3()).sub(rules.Position.at(g.f)), speed=palm.distanceTo(last)*60;
+      if(i>10 && !t.swing){
+        assert.ok(speed<14,`the hand jumps at ${i}: ${speed.toFixed(1)} m/s`);
+        still=speed<.12 ? still+1 : 0;
+        assert.ok(still<8,`nothing moves at ${i}`);
+      }
+      last=palm;
+    }
+    assert.ok(sweep[Math.round((holdSeconds-coilSeconds)*60)+1]>.97);
+  }
+});
+
+test("while he feels for the grip his elbow stays behind his chest, the way an arm bends",()=>{
+  const g=handled(), rig=rules.rigOf(g.f);
+  let seen=0;
+  for(let i=0;i<150;i++){
+    g.play(1/60,...i ? [g.aim] : g.press);
+    if(rules.Gait.sweep[g.f]<.9 || !rules.Drawing.has(g.f) || rules.Drawing.drawAt[g.f]<=rules.now)continue;
+    rig.root.updateMatrixWorld(true);
+    const own=p=>rig.spine.worldToLocal(p), at=n=>own(n.localToWorld(v()));
+    const elbow=at(rig.forearms[0]), middle=at(rig.arms[0]).add(own(supportPalm(rig,v()))).multiplyScalar(.5);
+    const points=elbow.sub(middle).normalize();
+    assert.ok(points.z>.35,`it points ${points.z.toFixed(2)} back at ${i}`);
+    seen++;
+  }
+  assert.ok(seen>20);
+});
+
+test("the riding cape lies over the arm that reaches back under it, and leaves the forearm in view",async t=>{
+  const {RidingCape}=await rules.load("/src/ridingCape.ts");
+  const g=handled(), rig=rules.rigOf(g.f), hero=new Figure(false,0), {bones}=hero.hero, cape=new RidingCape(hero);
+  t.after(()=>hero.dispose());
+  hero.wearCape(cape);
+  cape.hang.reaching=true;
+  const node=hero.root.getObjectByName("cape"), {center,rewardChart:chart}=cape.mesh.geometry.attributes, p=v(), q=new Vector2();
+  const cell=p=>Math.round(p.x*40)+","+Math.round(p.y*40);
+  // As the camera sees him: from behind and high up.
+  const seen=p=>p.set(p.x,.55*p.y-.835*p.z,.835*p.y+.55*p.z);
+  let met=0, bare=0, hidden=0;
+  for(let i=0;i<150;i++){
+    g.play(1/60,...i ? [g.aim] : g.press);
+    skeletons.writePose(bones,skeletons.readPose(rig.bones,new Float64Array(bones.joints.length*skeletons.poseSize)));
+    hero.root.position.copy(rig.root.position);
+    hero.root.quaternion.copy(rig.root.quaternion);
+    hero.wear();
+    hero.root.updateMatrixWorld(true);
+    cape.hang.update(1+i/60);
+    // Until the hand comes off his hip with the pistol.
+    if(i<102 || i>132 || i%3)continue;
+    const back=new Map();
+    for(let j=0;j<center.count;j+=3){
+      cape.hang.sample(p.fromBufferAttribute(center,j),q.set(chart.getX(j),chart.getY(j)));
+      seen(node.localToWorld(p));
+      back.set(cell(p),Math.max(back.get(cell(p)) ?? -Infinity,p.z));
+    }
+    // Along the arm, as thick as the sleeve is.
+    const joints=[hero.arms[0].node,hero.forearms[0].node].map(n=>n.getWorldPosition(v()));
+    joints.push(hero.forearms[0].node.localToWorld(v(0,-.2,0)));
+    for(const k of [0,1])for(let s=.2;s<1;s+=.1){
+      const at=joints[k].clone().lerp(joints[k+1],s);
+      seen(at);
+      const cloth=back.get(cell(at));
+      if(cloth===undefined)continue;
+      met++;
+      if(cloth<at.z+.07)bare++;
+      if(k && cloth>at.z)hidden++;
+    }
+  }
+  assert.ok(met>40 && bare<.06*met,`${bare} of ${met} places show`);
+  // His elbow is out to the side, so the forearm and the hand stay in view.
+  assert.equal(hidden,0);
+});
+
+test("the arm that is left with the sword bends the same natural way, whatever he did before",()=>{
+  const ends=[];
+  for(const cuts of [0,1,2]){
+    const g=handled(), rig=rules.rigOf(g.f);
+    for(let i=0;i<cuts;i++){g.play(.05,{k:"strike",heading:0});g.play(1.5);}
+    let last, aimed;
+    for(let i=0;i<220;i++){
+      g.play(1/60,...i ? [g.aim] : g.press);
+      const pose=rules.pistolPose(g.f);
+      rig.root.updateMatrixWorld(true);
+      const own=p=>rig.spine.worldToLocal(p), shoulder=own(rig.arms[1].getWorldPosition(v())), hand=own(rig.forearms[1].localToWorld(rig.hold.clone()));
+      const elbow=own(rig.forearms[1].getWorldPosition(v())).sub(shoulder.lerp(hand,.5)).normalize();
+      if(pose?.draw===1 && pose.sweep>.2)assert.ok(elbow.z>-.05,`forwards at ${i}: ${elbow.z.toFixed(2)}`);
+      if(last && pose?.lead>.99){
+        assert.ok(elbow.x>-.10,`into the ribs at ${i}: ${elbow.x.toFixed(2)}`);
+        assert.ok(elbow.distanceTo(last)<.05,`it snaps at ${i}`);
+        aimed=elbow;
+      }
+      last=elbow;
+    }
+    ends.push(aimed);
+  }
+  for(const end of ends)assert.ok(end.distanceTo(ends[0])<.03);
+});
+
+test("his body leans away from the arm that goes round, and his eyes stay on the target",()=>{
+  const g=handled(), rig=rules.rigOf(g.f), up=v(), seen=[];
+  for(let i=0;i<200;i++){
+    g.play(1/60,...i ? [g.aim] : g.press);
+    const pose=rules.pistolPose(g.f);
+    if(!pose)continue;
+    rig.root.updateMatrixWorld(true);
+    up.set(0,1,0).transformDirection(rig.spine.matrixWorld);
+    seen.push({sweep:pose.sweep,lead:pose.lead,side:up.x,ahead:-up.z,height:rig.hip.position.y,level:v(0,1,0).transformDirection(rig.head.matrixWorld).y});
+  }
+  const near=s=>seen.filter(t=>!t.lead && Math.abs(t.sweep-s)<.03), out=near(.22)[0], behind=near(.72)[0], grip=near(1).at(-1), aims=seen.at(-1);
+  assert.ok(out.side>.18 && out.ahead<.25,JSON.stringify(out));
+  assert.ok(behind.side>.15 && behind.ahead>.28,JSON.stringify(behind));
+  assert.ok(grip.height<out.height-.05 && aims.height>grip.height+.02,JSON.stringify([out,grip,aims]));
+  assert.ok(Math.abs(aims.side)<.15);
+  for(const t of seen)assert.ok(t.level>.8,JSON.stringify(t));
+});
+
+test("the arm that takes the pistol stays outside his body, from the reach to the aim",()=>{
+  const hero=new Figure(false,0), widest=new Map();
+  let shape;hero.spine.node.traverse(n=>{shape??=n.geometry?.getAttribute("center");});
+  // How far his trunk goes out, by height and direction.
+  const place=p=>`${Math.round(p.y*25)}:${Math.floor((Math.atan2(p.x,p.z)/Math.PI+1)*12)}`;
+  for(let i=0;i<shape.count;i++){const p=v().fromBufferAttribute(shape,i), k=place(p);widest.set(k,Math.max(widest.get(k)??0,Math.hypot(p.x,p.z)));}
+  hero.dispose();
+  for(const cuts of [0,1]){
+    const g=handled(), rig=rules.rigOf(g.f);
+    for(let i=0;i<cuts;i++){g.play(.05,{k:"strike",heading:0});g.play(1.5);}
+    let met=0;
+    for(let i=0;i<170;i++){
+      g.play(1/60,...i ? [g.aim] : g.press);
+      const pose=rules.pistolPose(g.f);
+      if(!pose || pose.draw<1 || pose.sweep<.6)continue;
+      rig.root.updateMatrixWorld(true);
+      const elbow=rig.forearms[0].getWorldPosition(v()), palm=supportPalm(rig,v());
+      for(const along of [0,.25,.5,.75,1]){
+        const p=rig.spine.worldToLocal(elbow.clone().lerp(palm,along)), trunk=widest.get(place(p));
+        if(trunk===undefined)continue;
+        met++;
+        const room=Math.hypot(p.x,p.z)-trunk;
+        assert.ok(room>.05,`${room.toFixed(3)} at ${i}, ${along} along the forearm, after ${cuts} cuts`);
+      }
+    }
+    assert.ok(met>200,`${met}`);
+  }
 });

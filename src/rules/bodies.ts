@@ -1,18 +1,20 @@
 import { Vector3 } from "three";
-import { advanceMelee, bestiary, crocForm, fightsAs, jackalForm, kin, type JackalMove, oddity, ramForm, strikeBeat } from "../bestiary";
+import { advanceMelee, bestiary, crocForm, fightsAs, gazeOf, headSizeOf, jackalForm, kin, type JackalMove, oddity, ramForm, strikeBeat } from "../bestiary";
 import { type BeastMoment, BeastRig, forgetPose, headCenter, meleePoints, poseBeast, type Recoil } from "../beastPose";
 import { mainBlast } from "../cinderBombs";
 import { heavyAttacks } from "../heavyAttack";
 import { rhythmOf } from "../motion";
 import { skeletonOf } from "../rig";
 import { claimRows, Joints, placeJoints } from "../skeleton";
+import { type Mood } from "../moodPose";
 import { num, readRow, table } from "./columns";
 import type { Entity } from "./ecs";
 import { everyFighter } from "./fighter";
 import { heading, turnTo } from "./footing";
 import { posed } from "./posing";
-import { Archer, Attacking, Backhand, Beast, Bomb, Bow, enemies, Enemy, Facing, flying, living, Melee, Position, Reeling, Spit,
-  Stomp, Throw, Wounded } from "./schema";
+import { Acting, Archer, Attacking, Backhand, Beast, Bomb, Bow, enemies, Enemy, Facing, flying, living, Melee, Position, Reeling, Spit,
+  Stomp, Temper, Throw, Wounded } from "./schema";
+import { actCycle, actOf, actShare, hasWits, throwCycle } from "./temper";
 import { now, pass, step } from "./time";
 
 // The bodies of the enemies: from their columns to the table of joints.
@@ -58,9 +60,9 @@ const moment: BeastMoment = { stride: Beast, archer: Archer, e: 0, time: 0, last
 export function momentOf(e: Entity): BeastMoment {
   moment.e = e;
   moment.time = poseTime(e);
-  moment.cycle = Attacking.has(e) ? Attacking.cycle[e] : -1;
+  moment.cycle = Attacking.has(e) ? Attacking.cycle[e] : actCycle(e);
   moment.side = Enemy.attackSide[e];
-  moment.throwPhase = Throw.has(e) || Spit.has(e) ? Attacking.cycle[e] : -1;
+  moment.throwPhase = Throw.has(e) || Spit.has(e) ? Attacking.cycle[e] : throwCycle(e);
   moment.heavy = isHeavy(e);
   moment.claws = Melee.has(e) && Melee.claws[e] === 1;
   moment.coils = Melee.has(e) && Melee.heavy.of(e) === "coil";
@@ -70,7 +72,20 @@ export function momentOf(e: Entity): BeastMoment {
   moment.aim = Bow.has(e) ? Bow.aim.at(e) : undefined;
   moment.recoil = recoilOf(e);
   moment.butt = Melee.has(e) && kindOf(e) === ramForm ? { distance: Attacking.distance[e], missed: !Attacking.hit[e] } : undefined;
+  moment.headSize = headSizeOf(Enemy.form[e]);
+  moment.gaze = gazeOf(Enemy.form[e]);
+  moment.mood = Temper.has(e) && hasWits() ? moodOf(e) : undefined;
   return moment;
+}
+const mood: Mood = { t: 0, age: 0, look: 0, stalk: 0, fear: 0, way: 1, heat: 0 };
+function moodOf(e: Entity) {
+  mood.act = actOf(e);
+  // On the way to what it wants to smell it does nothing yet.
+  mood.t = mood.act ? actShare(e) : 0;
+  mood.age = mood.act ? Acting.age[e] : 0;
+  mood.way = mood.act ? Acting.way[e] : 1;
+  mood.look = Temper.look[e]; mood.stalk = Temper.stalk[e]; mood.fear = Temper.fear[e]; mood.heat = Temper.heat[e];
+  return mood;
 }
 
 // ---- Posing

@@ -31,7 +31,7 @@ import type { Stage } from "./stage";
 // Everything on the page that a cue can touch.
 type Handlers = { [K in CueName]: (...args: Parameters<Effects[K]>) => Undo | void };
 // These need nothing but the enemies and the ground.
-const fieldCues = ["enemyWarns", "enemyStrikes", "enemyLooses", "enemyStep", "enemyBrakes", "enemyLands", "enemyStomps", "enemyHit",
+const fieldCues = ["enemyActs", "enemyWarns", "enemyStrikes", "enemyLooses", "enemyStep", "enemyBrakes", "enemyLands", "enemyStomps", "enemyHit",
   "enemyWounded", "enemyKilled", "shotLanded", "acidEmitted", "acidSplashed", "chimeraPaw", "chimeraAttack", "chimeraRoar", "chimeraFell",
   "grizzlyPaw", "grizzlyAttack", "grizzlyMaul", "grizzlyQuake", "grizzlyOak", "grizzlyFell",
   "centipedeSound", "centipedeCry", "centipedeDirt", "centipedeCrawl", "centipedeStep", "centipedeSpill", "centipedeSevered",
@@ -73,11 +73,19 @@ export class Show implements Screen {
     this.remains = new Remains(stage, dirt, () => this.mourning);
     this.field = new FieldView(stage, this.views, dirt, this.remains, this.sweeps, who => this.isMine(who));
     this.lifts = new LiftView(stage, this.views, guide.dialogue, () => this.me, gift => hands.push({ k: "take", gift }));
+    stage.resolve.bodies = () => this.solid();
   }
   prepareSecond() {
     if (this.views.length < 2) this.views.push(new FighterView(this.stage, 1));
     this.lifts.prepareGhost();
     return this.views[1];
+  }
+  // Everyone who stands or lies in the clearing.
+  private *solid() {
+    for (const { figure } of this.views) yield figure.root;
+    for (const { fig } of this.field.figures) yield fig.root;
+    if (this.field.boss) yield this.field.boss.root;
+    for (const { remains } of this.remains.bodies) yield remains;
   }
   // This player's own fighter, once the game has them.
   get me(): Entity | undefined { return this.present(this.seat); }

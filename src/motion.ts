@@ -226,9 +226,10 @@ export interface RunPose {
   // "reach" is how far the arm with the pistol is out. The body and the sword
   // hand follow it by "lead", and leave it to that arm alone once "free".
   // The sword is let down by "lower" while the other hand waits at the belt.
-  // "bold" plays it all for a camera far above. A blow flings the hand away by
-  // "knock", backwards or forwards, and by "slip" it hovers beside the belt.
-  pistol?: {bold?:number;knock?:number;knockWay?:number;slip?:number;grip:Vector3;draw:number;reach:number;kick:number;free:number;lead:number;lower:number;aim:number;seat:number;sightPitch:number;sightHeight:number};
+  // A blow flings the hand away by "knock", backwards or forwards, and by "slip"
+  // it hovers beside the belt.
+  // "sweep" takes that arm from the front, round behind him and onto the grip.
+  pistol?: {sweep:number;coil:number;knock:number;knockWay:number;slip:number;grip:Vector3;draw:number;reach:number;kick:number;free:number;lead:number;lower:number;aim:number;seat:number;sightPitch:number;sightHeight:number};
   bombCast?: { draw:number; reach:number; aim:number };
   glide?: number;
   landingReach?: number;

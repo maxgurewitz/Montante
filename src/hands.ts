@@ -25,6 +25,8 @@ const mostActs = 12;
 export class Hands {
   private acts: Act[] = [];
   private readonly circle = new AttackCircle();
+  // Whether the button or the thumb that attacks is down.
+  private down = false;
   private readonly way = new Vector2();
   // A mouse aims from the fighter, wherever the pointer is.
   pointing?: () => Vector2 | undefined;
@@ -52,17 +54,14 @@ export class Hands {
   };
   readonly leap = () => this.push({ k: "leap" });
   // A contact can start at center. Only directional input starts the draw.
-  readonly press = () => { const f = this.me(); if (f && owns(f, "wheellock")) this.push({ k: "press" }); };
+  readonly press = () => { this.down = true; const f = this.me(); if (f && owns(f, "wheellock")) this.push({ k: "press" }); };
   // x and y are how the hand has moved. `aim` is where that points, if his own
   // steps have turned it since.
   readonly trace = (x: number, y: number, time: number, aim = { x, y }) => {
     const f = this.me();
     if (!f) return;
-    // Once a spin starts, all further samples in that hold belong to the gloves.
-    if (Whirling.has(f)) {
-      if (this.circle.sample(x, y, time, -Whirling.direction[f])) this.push({ k: "sustain" });
-      return;
-    }
+    // Once a spin starts, the rest of that hold belongs to the gloves.
+    if (Whirling.has(f)) { this.circle.reset(); return; }
     if (owns(f, "wheellock")) this.push({ k: "hold", x, y, heading: x * x + y * y > .04 ? this.eyes.heading(aim.x, aim.y) : undefined });
     if (!owns(f, "gale-gloves") || pistolAiming(f)) return;
     if (glovesRemaining(Gloves, f, now) > 0 || Leaping.has(f) || Gait.special.of(f) || BombCast.has(f) || isOffBalance(f) || GiftWalk.has(f)) {
@@ -73,17 +72,20 @@ export class Hands {
     if (direction) this.push({ k: "whirl", way: -direction });
   };
   readonly lift = (released: boolean) => {
+    this.down = false;
     this.circle.reset();
     this.push({ k: "lift", fired: released });
   };
   startCircle() { this.circle.reset(); }
-  forget() { this.acts = []; this.circle.reset(); }
+  forget() { this.acts = []; this.down = false; this.circle.reset(); }
 
   // Everything since the last tick.
   read(controls: Controls): Input {
-    const { yaw } = this.eyes, { x, y } = controls.movement(this.way), c = Math.cos(yaw), s = Math.sin(yaw);
+    const { yaw } = this.eyes, { x, y } = controls.movement(this.way), c = Math.cos(yaw), s = Math.sin(yaw), f = this.me();
+    // One circle starts the spin. Holding on is enough to keep it going.
+    if (this.down && f && Whirling.has(f)) this.push({ k: "sustain" });
     // The rest waits for the next tick. A lost lift would leave the thumb down.
-    const acts = this.acts.splice(0, mostActs), score = this.score?.(), f = this.me();
+    const acts = this.acts.splice(0, mostActs), score = this.score?.();
     let sight: number | undefined;
     // The bearing changes with every step, and only a drawn pistol follows it.
     if (f && Drawing.has(f)) {

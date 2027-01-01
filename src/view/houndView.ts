@@ -127,8 +127,9 @@ export class HoundView {
     else if (this.hind > 0 && (this.hind -= dt) <= 0) feet.push(2, 3);
     this.aloft = leaping;
     for (const foot of feet) {
-      const { atX, atZ, atYaw } = gait.feet[foot];
-      this.stage.paw(atX, atZ, atYaw, landed ? 1 : (foot < 2 ? .5 : .3) + .3 * Math.min(1, pace / 6));
+      const sole = gait.feet[foot], { atX, atZ, atYaw } = sole;
+      if (wet) { this.stage.wilds?.soak(sole); continue; }
+      this.stage.paw(atX, atZ, atYaw, landed ? 1 : (foot < 2 ? .5 : .3) + .3 * Math.min(1, pace / 6), sole);
     }
     const beat = this.patter.beat(dt, feet);
     if (wet) this.splash(feet, beat, pace, landed);

@@ -8,6 +8,7 @@ import { bestiary } from "../bestiary";
 import { redirectGuardAt } from "../swingRedirect";
 import { HeroHits } from "./hits";
 import { now } from "./time";
+import { relish } from "./ways";
 import { wood } from "./wood";
 import { readRow } from "./columns";
 import { AcidStream, Away, Downed, Enemy, Facing, Fallen, Gait, Health, HeavySteps, Knocked, Leaping, LeapMemory, Position, Rage,
@@ -42,6 +43,7 @@ function hurt(f: Entity, i: number, heading: Vector2 | undefined, weight: Stagge
   else travel.copy(Position.at(f)).sub(from);
   fx.hurt(f, before - left, !!weight, !!weight?.launch, from, travel.normalize());
   const alive = left > 0, mate = mateOf(f);
+  relish(f);
   if (alive && Rage.has(f)) feedRage(Rage, f, now, before - left);
   // While the partner still stands, or may be back in a moment, a fall is not
   // the end of the run.

@@ -17,12 +17,7 @@ before(async () => {
 after(async () => { await r?.close(); });
 const eye = new Vector3(0, 12.5, 8.4);
 
-test("a new crown grows on the very same trunk", () => {
-  const old = trees.slots.map(({ model }) => model.rings.map(({ center, radius }) => [...center.toArray(), radius]));
-  const places = trees.slots.map(({ mesh }) => mesh.matrix.toArray());
-  trees.renew(true);
-  assert.deepEqual(trees.slots.map(({ model }) => model.rings.map(({ center, radius }) => [...center.toArray(), radius])), old);
-  assert.deepEqual(trees.slots.map(({ mesh }) => mesh.matrix.toArray()), places);
+test("the leaves are solid, and each oak carries its own", () => {
   for (const { leaves, mesh, litter } of trees.slots) {
     assert.equal(leaves.mesh.parent, mesh);
     assert.equal(litter.mesh.parent, scene);
@@ -31,28 +26,34 @@ test("a new crown grows on the very same trunk", () => {
 });
 
 test("a crown is full, and no leaf hangs low enough to hide a fight", () => {
-  for (const { model: { foliage: { sprigs } } } of trees.slots) {
-    assert.ok(sprigs.length > 2500 && sprigs.length < 6000, String(sprigs.length));
-    assert.ok(Math.min(...sprigs.map(s => s.at.y)) > 1.9);
-    for (const { at, turn, normal } of sprigs) assert.ok([...at.toArray(), ...turn.toArray(), ...normal.toArray()].every(Number.isFinite));
+  for (const { model: { foliage: { geometry: { attributes: { at, turn } } } } } of trees.slots) {
+    assert.ok(at.count > 2500 && at.count < 6000, String(at.count));
+    for (let i = 0; i < at.count; i++) assert.ok(at.getY(i) > 1.9);
+    assert.ok([...at.array, ...turn.array].every(Number.isFinite));
   }
 });
 
 test("the sun lights the side it stands on, and the light follows it", () => {
-  const { leaves, model: { foliage: { sprigs } }, mesh } = trees.slots[0], seen = () => leaves.mesh.geometry.getAttribute("sunlight");
+  const { leaves, model: { foliage: { geometry: { attributes: { at } } } }, mesh } = trees.slots[0], seen = () => leaves.mesh.geometry.getAttribute("sunlight");
   const sides = () => {
     leaves.light(true);
     const key = dayNight.uniform.value.direction, sum = [0, 0], n = [0, 0], p = new Vector3(), middle = new Vector3(.2, 4.3, 0).applyMatrix4(mesh.matrixWorld);
-    sprigs.forEach(({ at }, i) => {
-      const side = p.copy(at).applyMatrix4(mesh.matrixWorld).sub(middle).dot(key) > 0 ? 0 : 1;
+    for (let i = 0; i < at.count; i++) {
+      const side = p.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld).sub(middle).dot(key) > 0 ? 0 : 1;
       sum[side] += seen().getX(i); n[side]++;
-    });
+    }
     return sum[0] / n[0] / (sum[1] / n[1]);
   };
   for (const hour of [8, 12, 16]) { dayNight.setHour(hour); assert.ok(sides() > 1.8, `${hour}: ${sides()}`); }
   assert.equal(leaves.light(), false);
+  // It is done in small steps, and they come to the same.
   dayNight.setHour(9);
-  assert.equal(leaves.light(), true);
+  let steps = 0;
+  while (leaves.light()) steps++;
+  assert.ok(steps > 3 && steps < 10, String(steps));
+  const slow = [...seen().array];
+  leaves.light(true);
+  assert.deepEqual([...seen().array], slow);
 });
 
 test("the wind leans on the oaks, and a farther crown is drawn with fewer leaves", () => {
@@ -69,13 +70,13 @@ test("the wind leans on the oaks, and a farther crown is drawn with fewer leaves
 });
 
 test("a bare oak shows all of its twigs, and a full one leaves most of them out", () => {
-  const { model } = trees.slots[0];
+  const { model } = trees.slots[0], all = model.geometry.getAttribute("center").count;
   trees.breathe(5, eye);
   const full = model.geometry.instanceCount;
   winter.cover.value = 1;
   try { trees.breathe(5, eye); } finally { winter.cover.value = 0; }
-  assert.equal(model.geometry.instanceCount, model.leafStart);
-  assert.ok(full < model.leafStart, `${full} of ${model.leafStart}, ${model.twigs} twigs`);
+  assert.equal(model.geometry.instanceCount, all);
+  assert.ok(full < all, `${full} of ${all}, ${model.twigs} twigs`);
 });
 
 test("an oak is bare before the change of season is over, however far off it stands", () => {
@@ -96,7 +97,7 @@ test("an oak is bare before the change of season is over, however far off it sta
   assert.ok(season.fallGust(season.leafFallAge(0, 0)) < .001);
 });
 
-test("the crown comes down with the tree, and the old oaks come back unharmed", () => {
+test("the crown comes down with the tree, and is back in a new run", () => {
   new r.Game().enter();
   r.setInputs([r.idle()]);
   r.layRun({ seed: 7189, players: 1, fixture: "monkey", study: { alone: true } });
@@ -112,13 +113,12 @@ test("the crown comes down with the tree, and the old oaks come back unharmed", 
   assert.ok(slot.leaves.mesh.material.uniforms.cutPlane.value.y > .5);
   assert.equal(slot.litter.mesh.material.uniforms.standing.value, 0);
   trees.tick(.6, .6);
-  const fresh = scene.getObjectByName("Falling new leaves"), old = scene.getObjectByName("Falling leaves");
-  assert.ok(fresh.visible && !old.visible && fresh.geometry.instanceCount > 10);
-
-  trees.renew(false);
-  assert.equal(slot.leaves, undefined);
-  assert.ok(!scene.getObjectByName("Oak leaves") && !scene.getObjectByName("Fallen leaves") && !fresh.visible);
-  trees.show(r.scarred.list().map(e => readRow(r.Scarred, e)));
-  assert.ok(slot.top, "it is still felled");
-  assert.equal(trees.slots.find(s => s !== slot).canopy.flex.value.length(), 0);
+  const falling = scene.getObjectByName("Falling leaves");
+  assert.ok(falling.visible && falling.geometry.instanceCount > 10);
+  trees.reset(r.Run.seed[r.arena], false);
+  trees.update(new Vector3());
+  const again = trees.slots.find(s => s.key === "0,0");
+  assert.equal(again.leaves.mesh.parent, again.mesh);
+  assert.equal(again.litter.mesh.material.uniforms.standing.value, 1);
+  assert.ok(!scene.getObjectByName("Fallen crown") && !falling.visible);
 });

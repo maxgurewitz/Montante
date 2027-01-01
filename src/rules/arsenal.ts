@@ -151,13 +151,13 @@ export function pistolHurry(f: Entity) {
 export function pistolCancel(f: Entity) { Drawing.remove(f); }
 // Something struck him while he was at it.
 export function pistolKnocked(f: Entity, thrown: Vector2) {
-  if (Study.handling[arena] && Drawing.has(f) && !Drawing.fired.on[f] && (Gait.grasp[f] > .3 || pistolAiming(f))) {
+  if (Drawing.has(f) && !Drawing.fired.on[f] && (Gait.grasp[f] > .3 || pistolAiming(f))) {
     const yaw = Facing.yaw[f];
     Gait.knockedAt[f] = now;
     // Backwards, unless it came from behind.
     Gait.knockWay[f] = thrown.x * Math.sin(yaw) + thrown.y * Math.cos(yaw) < -.3 ? -1 : 1;
     Gait.knockOut[f] = Number(pistolAiming(f));
-    Gait.grasp[f] = Gait.slip[f] = 0;
+    Gait.slip[f] = 0;
     fx.pistolLost(f, holsterOf(f).socket.getWorldPosition(contact));
   }
   pistolCancel(f);
@@ -206,7 +206,7 @@ function settleHold(f: Entity, x: number, y: number) {
     }
   }
   // The gloves have their own answer to a hand that goes round fast.
-  if (!waiting && Study.handling[arena] && Gait.grasp[f] > .5 && !(Gloves.has(f) && glovesRemaining(Gloves, f, now) <= 0)) {
+  if (!waiting && Gait.grasp[f] > .5 && !(Gloves.has(f) && glovesRemaining(Gloves, f, now) <= 0)) {
     if (now - Gait.slippedAt[f] > .35) fx.pistolSlipped(f, holsterOf(f).socket.getWorldPosition(contact));
     Gait.slippedAt[f] = now;
   }
@@ -224,26 +224,41 @@ export function pistolLift(f: Entity, fired: boolean) {
   else pistolCancel(f);
 }
 
+// The arm takes all of the charge to come round, and is there this long before
+// the draw. A late start makes it quicker, and a charge that starts over sends
+// it back to the front.
+const { coilSeconds } = pistolStats, wayBack = .34;
+function sweepArm(f: Entity, left: number, dt: number) {
+  const at = Gait.sweep[f];
+  if (!Gait.grasp[f]) Gait.sweep[f] = 0;
+  else if (Drawing.has(f) && !Drawing.fired.on[f] && left < Infinity) {
+    const { holdSeconds } = pistolStats, due = 1 - (left - coilSeconds) / (holdSeconds - coilSeconds);
+    Gait.sweep[f] = at > Math.max(0, due) + .12 ? Math.max(0, at - dt / wayBack) : Math.min(1, at + (1 - at) * Math.min(1, dt / Math.max(dt, left - coilSeconds)));
+  }
+}
+
 // The left hand waits at the belt for the last part of the charge. It leaves
 // the sword only when no stroke needs it, and goes back when the charge is lost.
 export function graspPistol(f: Entity, dt: number) {
   const { holdSeconds, graspAfter, graspSeconds, releaseSeconds, cockBefore } = pistolStats, before = Gait.grasp[f];
-  const handling = Study.handling[arena] === 1;
   // Only the blow needs both hands. One of them can bring the sword back.
-  const cutting = Swinging.has(f) && !(handling && Swinging.phase[f] > cutEnd && !Gait.special.of(f) && !(Wheeling.has(f) && Wheeling.queued.of(f)));
+  const cutting = Swinging.has(f) && !(Swinging.phase[f] > cutEnd && !Gait.special.of(f) && !(Wheeling.has(f) && Wheeling.queued.of(f)));
   // After a slip the hand stays near, and comes down again once the aim is steady.
-  const slipped = handling && Drawing.has(f) && now - Gait.slippedAt[f] < .5;
+  const slipped = Drawing.has(f) && now - Gait.slippedAt[f] < .5;
   Gait.slip[f] = clamp(Gait.slip[f] + (Drawing.has(f) && now - Gait.slippedAt[f] < .2 ? dt / .07 : -dt / .13), 0, 1);
   const busy = cutting || Leaping.has(f) || Knocked.has(f) || Whirling.has(f) || BombCast.has(f) || GiftWalk.has(f);
   // With the thumb still down after a shot, the hand stays where it is.
   const left = Drawing.has(f) ? Drawing.drawAt[f] - now : Infinity;
-  const wanted = Drawing.has(f) && !busy && (Drawing.fired.on[f] ? Drawing.again[f] === 1 && Drawing.fired.hurriedAt[f] === Infinity : slipped && left < Infinity || left < holdSeconds - (handling ? .1 : graspAfter));
+  const wanted = Drawing.has(f) && !busy && (Drawing.fired.on[f] ? Drawing.again[f] === 1 && Drawing.fired.hurriedAt[f] === Infinity : slipped && left < Infinity || left < holdSeconds - graspAfter);
+  sweepArm(f, left, dt);
   const next = Gait.grasp[f] = clamp(before + (wanted ? dt / graspSeconds : -dt / releaseSeconds), 0, 1);
-  if (Drawing.has(f) && !Drawing.fired.on[f] && left <= cockBefore && left + dt > cockBefore && next > .5) fx.cocked(f, holsterOf(f).socket.getWorldPosition(contact));
+  if (Drawing.has(f) && !Drawing.fired.on[f] && left <= cockBefore && left + dt > cockBefore && next > .5 && Gait.sweep[f] > .9) fx.cocked(f, holsterOf(f).socket.getWorldPosition(contact));
 }
-// The camera is high up, so the new way of handling it is played for the back row.
-function act(f: Entity, pose: Holster["pose"]) {
-  pose.bold = Study.handling[arena];
+// The camera is high up, so all of this is played for the back row.
+function act(f: Entity, draw?: PistolDraw) {
+  const holster = holsterOf(f), { pose } = holster;
+  pose.sweep = Gait.sweep[f];
+  holster.poseAt(now, draw, Gait.grasp[f]);
   pose.knock = knockOf(f);
   pose.knockWay = Gait.knockWay[f];
   pose.slip = MathUtils.smoothstep(Gait.slip[f], 0, 1);
@@ -251,12 +266,12 @@ function act(f: Entity, pose: Holster["pose"]) {
 }
 export function pistolPose(f: Entity, sight?: number) {
   if (!Drawing.has(f) || now < Drawing.drawAt[f])
-    return Gait.grasp[f] > 0 || knockOf(f) ? act(f, holsterOf(f).poseAt(now, Drawing.has(f) ? drawOf(f) : undefined, Gait.grasp[f])) : undefined;
+    return Gait.grasp[f] > 0 || knockOf(f) ? act(f, Drawing.has(f) ? drawOf(f) : undefined) : undefined;
   if (pistolStowed(f)) { pistolCancel(f); return; }
   // Camera follow and strafing can change the screen bearing without a new
   // sample. Keep the preview on the same bearing as the release.
   if (sight !== undefined && !Drawing.released[f]) Drawing.yaw[f] = sight;
-  return act(f, holsterOf(f).poseAt(now, drawOf(f), Gait.grasp[f]));
+  return act(f, drawOf(f));
 }
 export function pistolAfterPose(f: Entity) {
   if (!Drawing.has(f) || now < Drawing.drawAt[f]) return;

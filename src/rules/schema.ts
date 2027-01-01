@@ -90,6 +90,8 @@ export const Run = component("Run", group({
   stage: name("waiting", "playing", "falling"),
   // Both are ready, and have been for this many seconds.
   closing: num(),
+  // When the last one fell.
+  lostAt: num(),
   // Ticks of play so far. Of two copies of a run, the one that is further
   // along is the one to go on from.
   played: int(),
@@ -126,13 +128,12 @@ export const Study = component("Study", group({
   straight: flag(true),
   // Whom to fight and how many of them, where that can be picked.
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
-  // The pistol is handled in a new way: bigger poses, no swing at the empty air,
-  // and a sign of what broke off the draw.
-  handling: flag(),
+  // In the study of horns they stand and are looked at.
+  still: flag(true),
+  // The enemies have a temper, and act on it between their attacks.
+  wits: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
-  // They stand where they are, to be looked at.
-  still: flag(),
   // The keeper is sure to bring this one after a boss.
   gift: maybeName(...giftIds),
 }), arenas);
@@ -142,6 +143,8 @@ export const Runner = component("Runner", group({
   velocity: vec2(), motion: vec2(),
   // Where they stood at the start of the tick, and how fast enemies think they run.
   before: vec3(), observed: vec2(),
+  // The way they have been going lately, which a pack goes by.
+  course: num(),
   stride: num(), hurt: num(), lives: int(), struckAt: num(-Infinity), wokeAt: num(-Infinity), invincibleUntil: num(),
   // Leaning on the boss already, so it isn't tripped over again.
   brushing: flag(),
@@ -169,6 +172,9 @@ export const Gait = component("Gait", group({
   knockedAt: num(-Infinity), knockWay: num(1), knockOut: num(),
   // When the hand last slipped because the aim was unsteady, and how far off it is.
   slippedAt: num(-Infinity), slip: num(),
+  // How far that arm has come on its half circle from the front, round and behind
+  // him, to the pistol.
+  sweep: num(),
   // Bent back by two small hands on the forehead.
   pushed: num(),
   special: maybeName("slam", "backSlam"), wheelGuard: flag(), limited: flag(),
@@ -244,8 +250,6 @@ export const Gone = component("Gone", group({ since: num(), returning: flag() })
 // set off (see gathering.ts).
 export const Entering = component("Entering", group({ since: num() }), fighters);
 export const Ready = component("Ready", group({}), fighters);
-// The run is lost, and their player has asked for another one, on this ground.
-export const AsksAgain = component("AsksAgain", group({ seed: int() }), fighters);
 
 // Shut in the fist of the Cyclops. Three strokes open it.
 export const Held = component("Held", group({ strokes: tiny(), readyAt: num() }), fighters);
@@ -311,6 +315,43 @@ export const Enemy = component("Enemy", group({
   // The wolf means to come close enough for its claws, and not to pounce.
   closes: flag(), attackSide: sign(), prey: entity(), lastMove: maybeName("backhand", "stomp"),
 }), enemies);
+
+// What an enemy is like between its attacks. See temper.ts.
+export const actKinds = ["howl", "glare", "feint", "cackle", "shy", "bolt", "sniff", "cringe",
+  // The macaque, the ram, the Minotaur and the crocodile, in ways.ts.
+  "taunt", "clap", "fake", "tantrum", "scamper", "paw", "charge", "skid", "daze", "duel", "shove", "bellow", "lurk"] as const;
+export type ActKind = typeof actKinds[number];
+export const Temper = component("Temper", group({
+  // How far its head is turned to its prey, how low it stalks and how it cowers.
+  look: num(), stalk: num(), fear: num(),
+  // The way that it goes round its prey, its place in the ring, and whether it
+  // has been called in to strike.
+  round: sign(), place: num(), called: flag(),
+  // How long until it may show off, shy away, lose its nerve or howl again, and
+  // how long a howl still drives it on.
+  actIn: num(), shyIn: num(), nerveIn: num(), howlIn: num(), roused: num(),
+  // What it is about to do.
+  pending: maybeName(...actKinds), pendingIn: num(),
+  // How long its prey has stood about.
+  still: num(),
+  // It has just hit somebody, has just feinted, has run from a death and means
+  // to go back there, or knows that it is the last.
+  gloats: flag(), feinted: flag(), fled: flag(), stands: flag(),
+  // Where it means to go: to the dead, or to lie in wait.
+  grave: group({ x: num(), z: num() }),
+  // How often in a row a macaque has missed, how much longer it raves, and behind
+  // whom it hides.
+  misses: tiny(), raves: num(), cover: entity(),
+  // How much a ram resents you, how badly the Minotaur is wounded, and how much
+  // of either shows.
+  grudge: tiny(), rage: tiny(), heat: num(),
+  // The line of a charge, whom it deals with, how long until it does so again,
+  // and whether a crocodile springs up from hiding.
+  aim: num(), rival: entity(), wayIn: num(), springs: flag(),
+}), enemies);
+export const Acting = component("Acting", group({ act: name(...actKinds), age: num(), length: num(1), way: sign(), walked: num(),
+  // Who has been run over already.
+  met: members(enemies.size) }), enemies);
 
 // An enemy that attacks has this, and one of the six below it.
 export const Attacking = component("Attacking", group({
@@ -533,6 +574,8 @@ export const GrizzlyDying = component("GrizzlyDying", group({ ...cutFields, stri
 // ---- Things in the air
 export const Shot = component("Shot", group({
   kind: name("rock", "greatarrow"), damage: num(), turn: quat(), distance: num(),
+  // Who threw it.
+  by: entity(),
 }), shots);
 // An arrow that has come down. It hurts nobody, and nothing waits for it.
 export const Stuck = component("Stuck", group({ left: num(), inSoil: flag() }), shots);

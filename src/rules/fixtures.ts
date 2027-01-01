@@ -21,12 +21,15 @@ export interface Fixture {
   // Who comes, and how many of them, is picked beside the picture. The same
   // fight then comes back each time it is won, without a gift from the keeper.
   picks?: true;
-  // The pistol is handled in the way that is being tried out.
-  handling?: true;
+  // The enemies have a temper of their own. Without a choice it is wolves and hyenas.
+  wits?: true;
+  // A study of horns and teeth. One of each kind stands in an arc, in front of a
+  // low sun, and they can hold still.
+  horns?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
-  // A study of the new oaks, through the same seasons.
-  oaks?: true;
+  // There with the weather of each season, and buttons to start and hold it.
+  weather?: true;
   // A study of the shadows on bodies, with a Minotaur beside the fighter.
   shades?: true;
   // There it is only for the music, of the seasons or of the bosses.
@@ -39,9 +42,8 @@ const besideOak = [7.5, 3] as const;
 export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
-  { id: "pistol-handling", label: "Pistol handling · new moves", wave: 3, gifts: ["wheellock"], picks: true, handling: true },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
-  { id: "oaks", label: "New oaks", wave: 2, repeats: true, seasons: true, oaks: true, ponds: true },
+  { id: "weather", label: "Weather of the seasons", wave: 2, repeats: true, seasons: true, weather: true, ponds: true },
   { id: "body-shadows", label: "Shadows on bodies", wave: 2, repeats: true, seasons: true, shades: true, stand: besideOak },
   { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },
   { id: "boss-music", label: "Music of the bosses", wave: 5, seasons: true, music: "bosses", picks: true },
@@ -57,6 +59,8 @@ export const fixtures = [
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: heirOf(monkeyForm) },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
+  { id: "tempers", label: "Enemy personalities", wave: 3, picks: true, wits: true },
+  { id: "horns", label: "Horns and teeth · new surface", wave: 3, picks: true, horns: true, stand: [15, 10] },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];
@@ -67,6 +71,10 @@ export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const
 type Species = Exclude<typeof bestiary[number]["species"], `folk-${string}`>;
 export const foes = [...bestiary.map(({ species }) => species).filter((name): name is Species => !name.startsWith("folk-")), ...bossKinds] as const;
 export type Foe = typeof foes[number];
+// Who stands in the study of horns and teeth, and which way one looks at them:
+// towards the evening sun.
+export const horned = ["wolf", "goat", "crocodile", "bull", "hyena"] as const satisfies readonly Foe[];
+export const hornsYaw = 1.12, hornsHour = 17.1;
 export const formOf = (foe: Foe) => heirOf(bestiary.findIndex(({ species }) => species === foe));
 export const mostFoes = 9, usualFoes = 3;
 export const isBoss = (foe: Foe | undefined): foe is typeof bossKinds[number] => bossKinds.some(kind => kind === foe);

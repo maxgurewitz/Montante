@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { HeatHaze, pulseRefraction } from "./heatHaze";
 import type { AirWake } from "./airWake";
 import type { Atmosphere } from "./atmosphere";
+import { SolidFront } from "./solidFront";
 import { Pace } from "./pace";
 import { castOf, reveal, understudy } from "./rehearsal";
 
@@ -11,6 +12,9 @@ import { castOf, reveal, understudy } from "./rehearsal";
 export class SplatResolve {
   readonly heat = new HeatHaze();
   readonly pace: Pace;
+  // Every body whose hidden layers are left out of the picture.
+  bodies: () => Iterable<THREE.Object3D> = () => [];
+  private readonly front = new SolidFront();
   private readonly size = new THREE.Vector2();
   private readonly target: THREE.WebGLRenderTarget;
   private readonly screen = new THREE.Scene();
@@ -48,7 +52,8 @@ export class SplatResolve {
         }`,
       fragmentShader: `
         uniform sampler2D colorMap, depthMap;
-        uniform sampler2D shaftMap;
+        uniform sampler2D shaftMap, veilMap;
+        uniform bool veilOn;
         uniform vec3 shaftColor;
         uniform bool shaftsOn;
         // Bilateral upsampling keeps bright air behind a silhouette from
@@ -69,6 +74,20 @@ export class SplatResolve {
         float eyeDepth(vec2 uv) {
           float n = clipRange.x, f = clipRange.y;
           return (n*f) / max(.00001, f - texture2D(depthMap, uv).r * (f-n));
+        }
+        // The same for fog, whose own light is in rgb and what it lets through in
+        // alpha. Each of its pixels was worked out at the depth in its middle.
+        vec4 veil(vec2 uv,float depth) {
+          vec2 size=vec2(textureSize(veilMap,0)), base=floor(uv*size-.5), f=uv*size-.5-base;
+          vec4 sum=vec4(0.);
+          float all=0.;
+          for(int i=0;i<4;i++){
+            vec2 corner=vec2(i%2,i/2), at=(base+corner+.5)/size, w=mix(1.-f,f,corner);
+            float delta=abs(eyeDepth(at)-depth), weight=(w.x*w.y+.01)/(1.+14.*delta*delta);
+            sum+=texture2D(veilMap,at)*weight;
+            all+=weight;
+          }
+          return sum/max(1e-5,all);
         }
         ${pulseRefraction}
         ${killGrade}
@@ -98,6 +117,7 @@ export class SplatResolve {
           }
           color /= coverage;
           color *= 1.-occlusion*.060;
+          if(veilOn){vec4 over=veil(uv,centerZ);color=color*over.a+over.rgb;}
           if(shaftsOn)color+=shaftColor*scattering(uv,centerZ);
           gl_FragColor = vec4(gradeScene(color),1.);
           #include <tonemapping_fragment>
@@ -115,6 +135,9 @@ export class SplatResolve {
     triangle.frustumCulled = false;
     this.screen.add(triangle);
   }
+
+  prepareFront(bodies: readonly THREE.Object3D[], camera: THREE.Camera) { return this.front.prepare(this.renderer, camera, bodies); }
+  rehearseFront(camera: THREE.Camera) { this.front.rehearse(this.renderer, camera); }
 
   // Have the shaders of all these objects built, a few objects at a time. The
   // promise is kept once the card has linked them.
@@ -184,8 +207,9 @@ export class SplatResolve {
     this.target.setSize(this.size.x, this.size.y);
     killFlash.project(this.fighter, camera, this.size);
     this.material.uniforms.clipRange.value.set(camera.near, camera.far);
+    this.front.draw(this.renderer, camera, this.size, this.bodies());
     this.renderer.setRenderTarget(this.target);
-    this.renderer.render(scene, camera);
+    try { this.renderer.render(scene, camera); } finally { this.front.forget(); }
     this.atmosphere.render(this.renderer,camera,this.target.depthTexture!,this.size);
     this.heat.project(camera, this.size);
     this.renderer.setRenderTarget(null);

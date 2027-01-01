@@ -23,7 +23,9 @@ export async function recordWheel() {
   await combatReady;
   const { renderer, camera } = stage;
   renderer.setAnimationLoop(null);
-  startRun("monkey");
+  shown();
+  desk.tell({ k: "new" });
+  desk.tell({ k: "pick", scene: "monkey" });
   // Nobody else comes to this field.
   change(() => {
     Study.alone[arena] = 1;

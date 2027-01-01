@@ -6,7 +6,7 @@ import { gustShader } from "./meadowRender";
 import { fallGust, fallGusts, leafFallAge, seasonShader, winter, yearShader, yearUniforms } from "./season";
 import type { Splat } from "./splats";
 
-// The crowns of the new oaks. Each bough ends in a rounded cloud of foliage, and
+// The crowns of the oaks. Each bough ends in a rounded cloud of foliage, and
 // each cloud is made of sprigs: a few solid leaves around the end of a twig.
 //
 //   bough ──► clump ──► sprigs, close to its skin ──► four leaves each
@@ -16,7 +16,7 @@ import type { Splat } from "./splats";
 
 type Rand = () => number;
 interface Clump { at: T.Vector3; size: T.Vector3; tone: number }
-export interface Sprig { at: T.Vector3; turn: T.Quaternion; size: number; normal: T.Vector3; tone: number; clump: number }
+interface Sprig { at: T.Vector3; turn: T.Quaternion; size: number; normal: T.Vector3; tone: number }
 interface Tools {
   rand: Rand; wood: Splat[]; shadow: Splat[]; scaffolds: readonly T.Curve<T.Vector3>[];
   limb(points: T.Vector3[], base: number, tip: number): T.Curve<T.Vector3>;
@@ -92,7 +92,7 @@ export function growCrown({ rand, wood, shadow, scaffolds, limb, stick }: Tools)
       const axis = normal.clone().addScaledVector(up, y > 0 ? .25 : -.15).add(v(between(-.5, .5), between(-.4, .4), between(-.5, .5))).normalize();
       const x = v(Math.cos(i * 1.7), 0, Math.sin(i * 1.7)); x.addScaledVector(axis, -x.dot(axis)).normalize();
       const turn = new T.Quaternion().setFromRotationMatrix(basis.makeBasis(x, axis, x.clone().cross(axis)));
-      sprigs.push({ at, turn, size: between(.150, .222), normal, tone: clump.tone, clump: c });
+      sprigs.push({ at, turn, size: between(.150, .222), normal, tone: clump.tone });
     }
     // The shadow needs only the lumps, with gaps for the sun to come through.
     for (let i = 0; i < 38; i++) {
@@ -115,14 +115,15 @@ export class Thicket {
   private readonly low = new T.Vector3(Infinity, Infinity, Infinity);
   private readonly count: [number, number, number];
   private readonly grid: Float32Array;
-  constructor(sprigs: readonly Sprig[], wood: T.BufferGeometry) {
+  // `at` holds the place and the size of every sprig.
+  constructor(at: ArrayLike<number>, wood: T.BufferGeometry) {
     const high = new T.Vector3(-Infinity, -Infinity, -Infinity), p = new T.Vector3();
-    for (const { at } of sprigs) { this.low.min(at); high.max(at); }
+    for (let i = 0; i < at.length; i += 4) { p.fromArray(at, i); this.low.min(p); high.max(p); }
     this.low.y = Math.min(this.low.y, 1);
     this.low.subScalar(2 * cell); high.addScalar(3 * cell);
     this.count = high.sub(this.low).toArray().map(n => Math.ceil(n / cell)) as [number, number, number];
     this.grid = new Float32Array(this.count[0] * this.count[1] * this.count[2]);
-    for (const { at, size } of sprigs) this.add(at, .62 * size * size / (cell * cell));
+    for (let i = 0; i < at.length; i += 4) this.add(p.fromArray(at, i), .62 * at[i + 3] ** 2 / (cell * cell));
     const center = wood.getAttribute("center"), radii = wood.getAttribute("radii");
     for (let i = 0; i < center.count; i++) {
       const [, b, c] = [radii.getX(i), radii.getY(i), radii.getZ(i)].sort((a, b) => a - b);
@@ -163,8 +164,8 @@ export class Thicket {
     }
     return to.lengthSq() > 1e-6 ? to.normalize() : to;
   }
-  // The same light for the wood, in the form of the old bake: the way it comes
-  // from in three numbers, and how much in the fourth (see bake_lighting.mjs).
+  // The same light for the wood: the way it comes from in three numbers, and how
+  // much in the fourth.
   transfer(wood: T.BufferGeometry) {
     const center = wood.getAttribute("center"), out = new Uint8Array(4 * center.count), known = new Map<number, readonly number[]>(), p = new T.Vector3();
     const rays = sphere(32);
@@ -182,7 +183,7 @@ export class Thicket {
       }
       out.set(told, 4 * i);
     }
-    return new T.InstancedBufferAttribute(out, 4, true);
+    return new T.InstancedBufferAttribute(out, 4);
   }
 }
 const sphere = (many: number, lowest = -1) => Array.from({ length: many }, (_, i) => {
@@ -218,25 +219,24 @@ function sprigShape() {
   }
   return { position: new T.Float32BufferAttribute(position, 3), normal: new T.Float32BufferAttribute(normal, 3), leaf: new T.Float32BufferAttribute(leaf, 3), index: new T.Uint16BufferAttribute(index, 1) };
 }
-const oneLeaf = () => {
+export const oneLeaf = () => {
   const flat = leafOutline.map(([x, y]) => [x * 1.16, y - .5, .16 * Math.abs(x) - .22 * (y - .5) ** 2]);
   return { position: new T.Float32BufferAttribute(flat.flat(), 3), leaf: new T.Float32BufferAttribute(leafOutline.flatMap(([x, y]) => [x / .25, y, 0]), 3), index: new T.Uint16BufferAttribute(leafFaces, 1) };
 };
-function instanced(shape: Record<string, T.BufferAttribute>) {
+export function instanced(shape: Record<string, T.BufferAttribute>) {
   const geometry = new T.InstancedBufferGeometry(), { index, ...rest } = shape;
   geometry.setIndex(index);
   for (const [name, attribute] of Object.entries(rest)) geometry.setAttribute(name, attribute);
   return geometry;
 }
 
-// One kind of oak, in leaf. `source` tells a falling leaf where it hung.
-export type Foliage = ReturnType<typeof foliage>;
-let shapes: ReturnType<typeof sprigShape> | undefined;
-export function foliage(sprigs: readonly Sprig[], wood: T.BufferGeometry) {
-  const thicket = new Thicket(sprigs, wood), n = sprigs.length, geometry = instanced(shapes ??= sprigShape());
-  const at = new Float32Array(4 * n), turn = new Float32Array(4 * n), soft = new Int8Array(4 * n), tone = new Uint8Array(4 * n);
-  const center = new Float32Array(3 * n), radii = new Float32Array(3 * n), pigment = new Float32Array(3 * n);
-  const sky = sphere(20, .02), away = new T.Vector3(), heart = new T.Vector3(.2, 3.7, 0), out = new T.Vector3();
+// The leaves of one kind of oak as they are kept in the pack, in whole bytes
+// where that is enough. Bark gets its light in `transfer`.
+export type Leafage = ReturnType<typeof leafage>;
+export function leafage(sprigs: readonly Sprig[], wood: T.BufferGeometry) {
+  const n = sprigs.length, at = new Float32Array(4 * n), turn = new Float32Array(4 * n), soft = new Uint8Array(4 * n), tone = new Uint8Array(4 * n);
+  sprigs.forEach(({ at: p, size, turn: q }, i) => { at.set([p.x, p.y, p.z, size], 4 * i); turn.set(q.toArray(), 4 * i); });
+  const thicket = new Thicket(at, wood), sky = sphere(20, .02), away = new T.Vector3(), heart = new T.Vector3(.2, 3.7, 0), out = new T.Vector3();
   let state = 5381;
   const rand = () => (state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296;
   sprigs.forEach((sprig, i) => {
@@ -249,27 +249,35 @@ export function foliage(sprigs: readonly Sprig[], wood: T.BufferGeometry) {
     let open = 0;
     for (const ray of sky) open += thicket.seen(p, ray) * (.35 + ray.y);
     open /= sky.reduce((sum, ray) => sum + .35 + ray.y, 0);
-    at.set([p.x, p.y, p.z, sprig.size], 4 * i);
-    turn.set(sprig.turn.toArray(), 4 * i);
-    soft.set([out.x, out.y, out.z, clamp(open, 0, 1)].map(c => Math.round(127 * c)), 4 * i);
+    soft.set([.5 + .5 * out.x, .5 + .5 * out.y, .5 + .5 * out.z, clamp(open, 0, 1)].map(c => Math.round(255 * c)), 4 * i);
     tone.set([rand(), sprig.tone, smoothstep(p.y, 2.4, 6.2), rand()].map(c => Math.round(255 * c)), 4 * i);
+  });
+  const kept = (values: Float32Array | Uint8Array) => new T.InstancedBufferAttribute(values, 4);
+  return { at: kept(at), turn: kept(turn), soft: kept(soft), tone: kept(tone), transfer: thicket.transfer(wood) };
+}
+// The same, ready to be drawn. `source` tells a falling leaf where it hung.
+export type Foliage = ReturnType<typeof foliage>;
+let shapes: ReturnType<typeof sprigShape> | undefined;
+export function foliage({ at, turn, soft, tone }: Leafage, wood: T.BufferGeometry) {
+  const n = at.count, geometry = instanced({ ...shapes ??= sprigShape(), at, turn, soft, tone });
+  soft.normalized = tone.normalized = true;
+  geometry.instanceCount = n;
+  const box = new T.Box3(), p = new T.Vector3();
+  const center = new Float32Array(3 * n), radii = new Float32Array(3 * n), pigment = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) {
+    box.expandByPoint(p.fromBufferAttribute(at, i));
     center.set(p.toArray(), 3 * i);
     radii.set([.05, .105, .005], 3 * i);
-    pigment.set([tone[4 * i] / 255, sprig.tone, tone[4 * i + 2] / 255], 3 * i);
-  });
-  geometry.setAttribute("at", new T.InstancedBufferAttribute(at, 4));
-  geometry.setAttribute("turn", new T.InstancedBufferAttribute(turn, 4));
-  geometry.setAttribute("soft", new T.InstancedBufferAttribute(soft, 4, true));
-  geometry.setAttribute("tone", new T.InstancedBufferAttribute(tone, 4, true));
-  geometry.instanceCount = n;
-  geometry.boundingSphere = new T.Box3().setFromPoints(sprigs.map(s => s.at)).expandByScalar(.6).getBoundingSphere(new T.Sphere());
-  const source = new T.BufferGeometry();
-  for (const [name, array, size] of [["center", center, 3], ["radii", radii, 3], ["pigment", pigment, 3], ["rotation", turn, 4]] as const) source.setAttribute(name, new T.InstancedBufferAttribute(array, size));
-  return { geometry, thicket, sprigs, source, transfer: thicket.transfer(wood) };
+    pigment.set([tone.getX(i), tone.getY(i), tone.getZ(i)], 3 * i);
+  }
+  geometry.boundingSphere = box.expandByScalar(.6).getBoundingSphere(new T.Sphere());
+  const source = new T.BufferGeometry().setAttribute("rotation", turn);
+  for (const [name, array] of [["center", center], ["radii", radii], ["pigment", pigment]] as const) source.setAttribute(name, new T.InstancedBufferAttribute(array, 3));
+  return { geometry, thicket: new Thicket(at.array, wood), source };
 }
 
 // ---- Color and light
-const leafShader = daylightShader + cloudShader + fairyLightShader + gustShader + seasonShader + yearShader + /* glsl */`
+export const leafShader = daylightShader + cloudShader + fairyLightShader + gustShader + seasonShader + yearShader + /* glsl */`
 #include <fog_pars_vertex>
 uniform float time;
 uniform FairyLight companion;
@@ -289,7 +297,7 @@ vec3 leafPigment(vec3 tone, float tree, vec2 year, bool petal) {
   vec3 leaf=mix(young,old,.25+.6*fract(tree*7.3));
   if(year.x>0.) {
     vec3 lime=mix(vec3(.080,.165,.026),vec3(.270,.370,.080),light);
-    leaf=mix(leaf,petal ? mix(vec3(.46,.24,.30),vec3(.72,.56,.59),smoothstep(.1,.8,light)) : lime,year.x);
+    leaf=mix(leaf,petal ? moonlit(mix(vec3(.46,.24,.30),vec3(.72,.56,.59),smoothstep(.1,.8,light))) : lime,year.x);
   }
   if(year.y>0.) {
     // The top and the outer clumps turn first. Each oak has a color of its
@@ -319,9 +327,10 @@ vec3 leafLight(vec3 pigment, vec3 p, vec3 facing, vec3 volume, float sunSeen, fl
   vec3 sky=daylight.ambient*(.16+1.16*skySeen)*(.70+.34*n.y);
   vec3 bounce=daylight.direct*vec3(.075,.058,.032)*(.5-.5*n.y)*(.4+.6*skySeen);
   vec3 h=normalize(eye+key);
-  float sheen=pow(max(0.,dot(facing,h)),26.)*waxy*(.55+.9*gust);
+  float sheen=pow(max(0.,dot(facing,h)),26.)*waxy*(.55+.9*gust)*(1.+2.6*daylight.wet);
+  pigment*=1.-.20*daylight.wet;
   vec3 lit=pigment*(sky*1.18+bounce+daylight.direct*sun*direct)+glow*daylight.direct*sun
-    +vec3(.95,1.,.86)*(daylight.direct*sun*sheen*.13+daylight.ambient*skySeen*pow(1.-abs(dot(facing,eye)),4.)*.05);
+    +vec3(.95,1.,.86)*(daylight.direct*sun*sheen*.13+daylight.ambient*skySeen*pow(1.-abs(dot(facing,eye)),4.)*(.05+.16*daylight.wet));
   lit+=pigment*(fairyIrradiance(companion.position-p,own)+(companion.amber.y>-900. ? amberIrradiance(companion.amber-p,own) : vec3(0.)));
   return lit;
 }
@@ -472,7 +481,7 @@ void main() {
     world=mix(world,flying,aloft);
     facing=normalize(mix(facing,over,aloft)+vec3(0.,1e-3,0.));
   }
-  vec3 volume=normalize(axes*soft.xyz);
+  vec3 volume=normalize(axes*(soft.xyz*2.-1.));
   if(dot(facing,cameraPosition-world)<0.)facing=-facing;
   vec3 pigment=leafPigment(vec3(own,tone.yz),treeId,yearLook,petal);
   pigment=mix(pigment,witheredLeaf*(.7+.6*own),withered);
@@ -495,37 +504,48 @@ void main() {
 const clock = { value: 0 };
 const common = () => ({ ...T.UniformsUtils.clone(T.UniformsLib.fog), daylight: dayNight.uniform, ...cloudUniforms, companion: fairyLight,
   snowCover: winter.cover, seasonTurn: winter.turn, ...yearUniforms, time: clock });
-const paint = (vertexShader: string, uniforms: Record<string, T.IUniform>) =>
+export const leafPaint = (vertexShader: string, uniforms: Record<string, T.IUniform>) =>
   new T.ShaderMaterial({ vertexShader, fragmentShader: leafFragment, fog: true, side: T.DoubleSide, uniforms: { ...common(), ...uniforms } });
 
 // The leaves of one standing oak. The shapes are shared by all of its kind, and
 // only the sunlight in it is its own, because each is turned another way.
-const whole = new T.Vector4(0, 0, 0, 1);
+const whole = new T.Vector4(0, 0, 0, 1), atOnce = 900;
 export class Canopy {
   readonly mesh: T.Mesh<T.InstancedBufferGeometry, T.ShaderMaterial>;
   private kind?: Foliage;
   private sun?: T.InstancedBufferAttribute;
+  // Where the sun stood when the work began, and the next sprig to be lit.
   private readonly litFrom = new T.Vector3();
+  private next = Infinity;
   private readonly key = new T.Vector3();
   private readonly turn = new T.Quaternion();
   private readonly spot = new T.Vector3();
   private readonly size = new T.Vector3();
   constructor(flex: T.IUniform, released: T.IUniform, viewer: T.Vector3) {
-    this.mesh = new T.Mesh(new T.InstancedBufferGeometry(), paint(sprigVertex, {
+    this.mesh = new T.Mesh(new T.InstancedBufferGeometry(), leafPaint(sprigVertex, {
       treeFlex: flex, releasedLeaves: released, cutPlane: { value: whole.clone() }, treeViewer: { value: viewer }, sprigs: { value: 1 }, keep: { value: 1 } }));
     this.mesh.name = "Oak leaves";
     this.mesh.matrixAutoUpdate = false;
   }
+  // Another oak stands here now, of this kind.
   wear(kind: Foliage) {
+    const { mesh } = this;
+    this.litFrom.set(0, 0, 0);
+    this.next = Infinity;
     if (this.kind === kind) return;
     this.kind = kind;
-    this.mesh.geometry.dispose();
-    const geometry = this.mesh.geometry = instanced({ index: kind.geometry.index!, ...kind.geometry.attributes as Record<string, T.BufferAttribute> });
-    this.sun = new T.InstancedBufferAttribute(new Uint8Array(4 * kind.sprigs.length), 4, true).setUsage(T.DynamicDrawUsage);
+    // All that the old shape shares with other oaks has to stay on the card.
+    const old = mesh.geometry;
+    old.setIndex(null);
+    for (const name of Object.keys(old.attributes)) if (name !== "sunlight") old.deleteAttribute(name);
+    old.dispose();
+    const { index, attributes, boundingSphere, instanceCount } = kind.geometry;
+    const geometry = mesh.geometry = instanced({ index: index!, ...attributes as Record<string, T.BufferAttribute> });
+    this.sun = new T.InstancedBufferAttribute(new Uint8Array(4 * instanceCount), 4, true).setUsage(T.DynamicDrawUsage);
     geometry.setAttribute("sunlight", this.sun);
-    geometry.boundingSphere = kind.geometry.boundingSphere;
-    this.mesh.material.uniforms.sprigs.value = kind.sprigs.length;
-    this.litFrom.set(0, 0, 0);
+    geometry.boundingSphere = boundingSphere;
+    geometry.instanceCount = instanceCount;
+    mesh.material.uniforms.sprigs.value = instanceCount;
   }
   // Where the tree is cut through, all of its leaves go with the upper part.
   cutAt(plane?: T.Plane) { const { value } = this.mesh.material.uniforms.cutPlane; if (plane) value.set(...plane.normal.toArray(), plane.constant); else value.copy(whole); }
@@ -534,21 +554,26 @@ export class Canopy {
     this.mesh.geometry.instanceCount = Math.ceil(keep * uniforms.sprigs.value);
     if (distance < lobedWithin) this.mesh.geometry.setDrawRange(0, lobed); else this.mesh.geometry.setDrawRange(lobed, plain);
   }
-  // Follow the sun through the crown. True when that took some work.
-  light(force = false) {
+  // Follow the sun through the crown, all of it or a small part at a time. True
+  // while there is something to do.
+  light(all = false) {
     const { mesh, key, turn, kind, sun } = this;
     if (!kind || !sun) return false;
-    mesh.updateWorldMatrix(true, false);
-    mesh.matrixWorld.decompose(this.spot, turn, this.size);
-    key.copy(dayNight.uniform.value.direction).applyQuaternion(turn.invert());
-    if (!force && key.distanceToSquared(this.litFrom) < 1e-4) return false;
-    this.litFrom.copy(key);
-    const { sprigs, thicket } = kind, { array } = sun;
-    for (let i = 0; i < sprigs.length; i++) array[4 * i] = 255 * thicket.seen(sprigs[i].at, key);
+    const { at } = kind.geometry.attributes, many = at.count;
+    if (all || this.next >= many) {
+      mesh.updateWorldMatrix(true, false);
+      mesh.matrixWorld.decompose(this.spot, turn, this.size);
+      key.copy(dayNight.uniform.value.direction).applyQuaternion(turn.invert());
+      if (!all && key.distanceToSquared(this.litFrom) < 1e-4) return false;
+      this.litFrom.copy(key);
+      this.next = 0;
+    }
+    const end = all ? many : Math.min(many, this.next + atOnce);
+    sun.addUpdateRange(4 * this.next, 4 * (end - this.next));
+    for (; this.next < end; this.next++) sun.array[4 * this.next] = 255 * kind.thicket.seen(this.spot.fromBufferAttribute(at, this.next), this.litFrom);
     sun.needsUpdate = true;
     return true;
   }
-  dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); }
 }
 export const tellTime = (seconds: number) => { clock.value = seconds; };
 
@@ -578,7 +603,7 @@ export class Litter {
     geometry.setAttribute("from", new T.InstancedBufferAttribute(from, 4));
     geometry.instanceCount = many;
     geometry.boundingSphere = new T.Sphere(new T.Vector3(0, 2, 0), 8);
-    this.mesh = new T.Mesh(geometry, paint(leafShader + /* glsl */`
+    this.mesh = new T.Mesh(geometry, leafPaint(leafShader + /* glsl */`
       attribute vec3 leaf;
       attribute vec4 from;
       uniform float standing;
@@ -636,15 +661,13 @@ export class Litter {
     this.mesh.name = "Fallen leaves";
     this.mesh.matrixAutoUpdate = false;
   }
-  dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); }
 }
 
-// The leaves that a blow brings down, in the look of the new crowns. They read
-// the same places as the old ones, so only the picture differs.
-export function freshFallingLeaves(old: T.InstancedBufferGeometry) {
+// The leaves that a blow brings down. These numbers say where each of them is.
+export function blownLeaves(moving: T.InstancedBufferGeometry) {
   const geometry = instanced(oneLeaf());
-  for (const name of ["center", "radii", "pigment", "rotation"]) geometry.setAttribute(name, old.getAttribute(name));
-  const mesh = new T.Mesh(geometry, paint(leafShader + /* glsl */`
+  for (const name of ["center", "radii", "pigment", "rotation"]) geometry.setAttribute(name, moving.getAttribute(name));
+  const mesh = new T.Mesh(geometry, leafPaint(leafShader + /* glsl */`
     attribute vec3 leaf, center, radii, pigment;
     attribute vec4 rotation;
     void main() {
@@ -658,7 +681,7 @@ export function freshFallingLeaves(old: T.InstancedBufferGeometry) {
       gl_Position=projectionMatrix*mvPosition;
       #include <fog_vertex>
     }`, {}));
-  mesh.name = "Falling new leaves";
+  mesh.name = "Falling leaves";
   mesh.frustumCulled = false;
   return mesh;
 }

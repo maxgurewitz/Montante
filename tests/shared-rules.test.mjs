@@ -283,9 +283,11 @@ test("the fight freezes while the only one standing is away", () => {
   play(game, .5);
   assert.ok(!r.held());
   assert.notDeepEqual(places(), before);
-  // Gone for good, and nobody is left to help the one on the ground.
-  play(game, 1 / 60, [() => act({ k: "away", leaving: true })]);
-  play(game, .1);
+  // A minute later nobody is left to help the one on the ground.
+  play(game, 1 / 60, [() => act({ k: "away" })]);
+  play(game, 59);
+  assert.ok(r.held());
+  play(game, 1.1);
   assert.ok(a && r.Run.stage.of(r.arena) === "falling");
 });
 
@@ -379,58 +381,64 @@ test("no lift comes up on somebody who lies there, or in the way of whoever wake
 });
 
 // Both have fallen, and the run is lost.
-function lost() {
-  const game = midway(), pair = [r.fighterAt(0), r.fighterAt(1)];
+function lost(plan) {
+  const game = lay({ seed: 99, players: 2, ...plan });
+  r.resume(save());
   alone();
+  const pair = [r.fighterAt(0), r.fighterAt(1)];
   for (const f of pair) r.Runner.invincibleUntil[f] = 0;
   for (const f of pair) drop(f);
   play(game, .5);
   assert.equal(r.Run.stage.of(r.arena), "falling");
-  return { game, pair, again: seed => () => act({ k: "again", seed }), fresh: () => r.Run.seed[r.arena] !== 99 };
+  return { game, pair, stage: () => r.Run.stage.of(r.arena) };
 }
 
-test("another run begins only when both players have asked for it", () => {
-  for (const first of [0, 1]) {
-    const { game, pair, again, fresh } = lost(), hands = seat => seat ? [undefined, again(7)] : [again(7)];
-    play(game, 1 / 60, hands(first));
-    assert.ok(r.AsksAgain.has(pair[first]) && !r.AsksAgain.has(pair[1 - first]));
-    assert.ok(!play(game, 90, [], fresh), "one of them can wait as long as they like");
-    play(game, 1 / 60, hands(first));
-    assert.ok(!play(game, 1, [], fresh), "asking twice doesn't count for two");
-    play(game, 1 / 60, hands(1 - first));
-    assert.deepEqual([r.Run.seed[r.arena], r.Run.stage.of(r.arena), r.Clock.tick[r.arena]], [7, "playing", 0]);
-    for (const f of pair) assert.ok(r.isStanding(f) && !r.AsksAgain.has(f) && r.healthOf(f) === 100 && r.Lift.has(r.liftOf(f)));
-  }
+test("after both have fallen they stand in the clearing again, on new ground", () => {
+  const { game, pair, stage } = lost();
+  assert.ok(!play(game, 13, [], () => stage() !== "falling"), "there is time for the scene and the tally");
+  assert.ok(play(game, 1, [], () => stage() === "waiting"));
+  const seed = r.Run.seed[r.arena];
+  assert.notEqual(seed, 99);
+  assert.deepEqual([r.Run.kills[r.arena], r.Wave.number[r.arena], r.Run.players[r.arena]], [0, 1, 2]);
+  play(game, 8);
+  for (const f of pair) assert.ok(r.isStanding(f) && !r.Entering.has(f) && !r.Ready.has(f) && r.healthOf(f) === 100 && !r.ownedBy(f).length);
+  // It takes both of them to set off, as before the first run.
+  play(game, 1 / 60, [() => act({ k: "ready", on: true })]);
+  assert.ok(!play(game, 60, [], () => stage() !== "waiting"));
+  play(game, 1 / 60, [undefined, () => act({ k: "ready", on: true })]);
+  assert.ok(play(game, 3, [], () => stage() === "playing"));
+  assert.ok(pair.every(f => r.Lift.has(r.liftOf(f))));
+  // Two browsers that saw the same fall stand on the same ground.
+  const again = lost();
+  play(again.game, 14, [], () => again.stage() === "waiting");
+  assert.equal(r.Run.seed[r.arena], seed);
 });
 
-test("a partner who dropped out holds up another run for a minute, and one who left doesn't", () => {
-  const away = leaving => [undefined, () => act({ k: "away", leaving })];
-  let { game, pair: [, b], again, fresh } = lost();
-  play(game, 1 / 60, away(false));
-  play(game, 1 / 60, [again(7)]);
-  assert.ok(!play(game, 55, [], fresh), "their line may come back");
-  assert.ok(play(game, 6, [], fresh));
-  play(game, .1);
-  assert.ok(!r.isHere(b) && !r.Lift.has(r.liftOf(b)), "the new run doesn't wait for them as well");
-
-  ({ game, pair: [, b], again, fresh } = lost());
-  play(game, 1 / 60, [again(7)]);
-  assert.ok(!play(game, 2, [], fresh));
-  play(game, 1 / 60, away(true));
-  assert.ok(play(game, 1, [], fresh));
-
-  // Out of the fight, but back in time to be asked.
-  ({ game, pair: [, b], again, fresh } = lost());
-  play(game, 1 / 60, away(true));
-  play(game, 1);
-  assert.ok(r.Gone.has(b));
+test("whoever is off the line when both have fallen has a place in the clearing all the same", () => {
+  const { game, pair: [a, b], stage } = lost();
+  play(game, 1 / 60, [undefined, () => act({ k: "away" })]);
+  play(game, 14, [], () => stage() === "waiting");
+  assert.ok(r.isHere(b) && r.Away.has(b) && !r.Away.has(a));
+  play(game, 1 / 60, [() => act({ k: "ready", on: true })]);
+  assert.ok(!play(game, 90, [], () => stage() !== "waiting"), "the run waits for them");
   play(game, 1 / 60, [undefined, () => act({ k: "back" })]);
-  play(game, 1 / 60, [again(7)]);
-  assert.ok(!play(game, 90, [], fresh));
-  play(game, 1 / 60, [undefined, again(8)]);
-  assert.ok(fresh());
-  play(game, .1);
-  assert.ok(r.isStanding(b) && !r.Away.has(b), "and they are in it from the start");
+  play(game, 1 / 60, [undefined, () => act({ k: "ready", on: true })]);
+  assert.ok(play(game, 12, [], () => stage() === "playing"));
+
+  // Someone who was out of the fight, and came back in time.
+  const later = lost(), late = later.pair[1];
+  play(later.game, 1 / 60, [undefined, () => act({ k: "away" })]);
+  r.Away.since[late] = r.now - 60;
+  play(later.game, .1);
+  assert.ok(r.Gone.has(late));
+  play(later.game, 1 / 60, [undefined, () => act({ k: "back" })]);
+  play(later.game, 14, [], () => later.stage() === "waiting");
+  assert.ok(r.isStanding(late) && !r.Gone.has(late));
+});
+
+test("a run alone, or with the companion, ends with the fall", () => {
+  const { game, stage } = lost({ companion: true });
+  assert.ok(!play(game, 30, [], () => stage() !== "falling"));
 });
 
 test("the moccasins quicken a fighter who is aiming the pistol by the same share as one who is running", () => {

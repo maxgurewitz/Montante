@@ -17,6 +17,7 @@ import { Rig } from "./rig";
 import { type Columns, missing } from "./rules/columns";
 import type { archerBow, beastStride } from "./rules/schema";
 import type { Joint, JointTable } from "./skeleton";
+import { type Mood, moodArms, moodGaze, moodTail, moodTrunk } from "./moodPose";
 import { mantleWing, vultureToeJoint } from "./turkeyVulture";
 import { groundY } from "./world";
 
@@ -81,6 +82,8 @@ export interface BeastMemory {
   readonly stride: Columns<typeof beastStride>;
   readonly archer: Columns<typeof archerBow>;
   e: number;
+  // It runs as fast as it can, and is not in the middle of a leap.
+  runs?: boolean;
 }
 export interface Recoil {
   readonly x: number;
@@ -113,6 +116,12 @@ export interface BeastMoment extends BeastMemory {
   recoil?: Recoil;
   // How far a ram runs with its horns down, and whether it has missed so far.
   butt?: Butt;
+  // How large its head is, next to how it was made.
+  headSize?: number;
+  // What it feels and does between its attacks.
+  mood?: Mood;
+  // How far above level it looks between its blows, so that its face is seen.
+  gaze?: number;
 }
 // With opposite feet half a stride apart, each integer is a new plant.
 export const stepCount = ({ stride, e }: BeastMemory, rhythm: number) => Math.floor(2 * stride.step[e] + rhythm / Math.PI);
@@ -121,6 +130,22 @@ export const stepCount = ({ stride, e }: BeastMemory, rhythm: number) => Math.fl
 const weighs = (look: number) => look === ramFolk || look === wolfFolk || look === hyenaFolk;
 const inPlace: Butt = { distance: 0, missed: false };
 export function poseBeast(rig: BeastRig, m: BeastMoment) {
+  strikePose(rig, m);
+  if (m.gaze) lookUp(rig, m, m.gaze * moodGaze(m.mood));
+  // It grows out of the neck, with all that hangs from it.
+  if (m.headSize) rig.head.scale.multiplyScalar(m.headSize);
+}
+// The camera is high up, and sees little but the skull of a head held level. A
+// strike has its own use for the head, and so has a blow that it takes.
+const ahead = new Vector3(), facing = new Quaternion();
+function lookUp({ head, form }: BeastRig, { cycle, throwPhase, recoil }: BeastMoment, gaze: number) {
+  const { phase } = strikeBeat(form, Math.max(cycle, throwPhase, 0)), begins = form === ramForm ? 0 : .12;
+  const calm = 1 - smooth(phase, begins, begins + .2) * (1 - smooth(phase, .82, 1)), hurt = recoil ? smooth(recoil.phase, 0, .15) * (1 - smooth(recoil.phase, .65, 1)) : 0;
+  const level = Math.asin(clamp(ahead.set(0, 0, -1).applyQuaternion(head.getWorldQuaternion(facing)).y, -1, 1));
+  // It still nods as it walks.
+  head.rotateX(.8 * Math.max(0, gaze - level) * calm * (1 - hurt));
+}
+function strikePose(rig: BeastRig, m: BeastMoment) {
   const { stride, e, time, throwPhase: throwing } = m, { bow, handStone } = rig;
   m.last = stride.posedAt[e];
   stride.posedAt[e] = time;
@@ -694,6 +719,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     rig.head.rotation.y -= hit.x * 0.3 * flinch;
     rig.head.rotation.x += hit.z * 0.17 * flinch;
   }
+  if (m.mood) moodTrunk(rig, m, m.mood);
   // The ram's headbutt has its own, in ramButt.ts.
   if (weighs(rig.look) && !(rig.form === ramForm && m.cycle > 0)) settleBody(rig, m, 21 + (hyena ? 28 : 22) * Math.max(release, pack ? stride.lope[e] : 0, flinch) + (hyena ? 20 : 8) * wind, 1 - smooth(m.cycle, 0, .08));
   poseTail(rig, m, time,beat,gait,arc,g ? g.tension+g.knee : wind,
@@ -993,6 +1019,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
       fore.quaternion.slerp(lower,1-weight);
     }
   }
+  if (m.mood) moodArms(rig, m, m.mood, phase);
   if (hyena && own) flingArms(rig, m, .45);
   if (long) {
     poseCrocArms(rig, long, chestLean);
@@ -1173,6 +1200,7 @@ function poseTail(
       pitch = 0.9 + 0.13 * t - 0.43 * gait - 0.5 * load;
       yaw = 0.19 * stride - 0.32 * strike;
     }
+    if (m.mood) { const held = moodTail(rig, m, m.mood, t); pitch += held.pitch; yaw += held.yaw; }
     yaw -= side[e] * gait * (croc ? 0.31 : 0.18);
     yaw -=
       (recoil?.x ?? 0) *

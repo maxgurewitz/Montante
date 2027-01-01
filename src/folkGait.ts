@@ -38,7 +38,7 @@ const ways: Record<number, Way> = {
 };
 const legOf = (look: number) => folkBuild[look].thigh + folkBuild[look].shin;
 
-type Walk = Pick<BeastMemory, "stride" | "e">;
+type Walk = Pick<BeastMemory, "stride" | "e" | "runs">;
 // A step is short at a slow walk, and grows once a lunge outruns the usual pace.
 function strideOf(look: number, { stride, e }: Walk) {
   const { pace, stride: usual } = bestiary[look], share = stride.speed[e] / pace;
@@ -75,7 +75,7 @@ export function advanceFolk(rig: BeastRig, m: Walk, distance: number, dt: number
   stride.weight[e] = damp(stride.weight[e], clamp(speed / 2.6, 0, 1), 8, dt);
   // The wolf drops onto its hands once it runs straight ahead. A leap is quicker than that.
   const share = stride.speed[e] / bestiary[look].pace;
-  if (look === wolfFolk) stride.lope[e] = damp(stride.lope[e], smooth(share, .78, .94) * (1 - smooth(share, 1.3, 1.6)) * smooth(stride.forward[e], .5, .85), 5, dt);
+  if (look === wolfFolk) stride.lope[e] = damp(stride.lope[e], smooth(share, .78, .94) * (m.runs ? 1 : 1 - smooth(share, 1.3, 1.6)) * smooth(stride.forward[e], .5, .85), 5, dt);
   const travelled = distance / (2 * strideOf(look, m) * rig.size), stands = standing(look, m), phase = stride.step[e] + rhythm / (2 * PI);
   rig.root.updateMatrixWorld();
   const parts = [partOf(phase, 0, stride.lope[e]), partOf(phase, 1, stride.lope[e])], aloft = parts.some(t => t >= stands), far = max(strayed(rig, m, 0), strayed(rig, m, 1));
@@ -169,10 +169,13 @@ export function standFolk(rig: BeastRig, m: BeastMoment, phase: number, brace: n
   let top = Infinity;
   for (const [i, aim] of aims.entries()) {
     const sign = i ? 1 : -1, x = aim.x - hip.position.x - sign * folkBuild[look].pelvis, z = aim.z - hip.position.z, reach = .955 * leg;
-    top = min(top, aim.y + .02 + sqrt(max(.09 * leg * leg, reach * reach - x * x - z * z)));
+    const t = partOf(phase, i, stride.lope[e]), lets = !m.mood || leap || pivot ? 0 : t < stands ? smooth(t, .5 * stands, .95 * stands) : 1 - smooth((t - stands) / (1 - stands), .2, .8);
+    top = min(top, aim.y + .02 + sqrt(max(.09 * leg * leg, reach * reach - x * x - z * z)) + .6 * leg * lets);
   }
-  const over = hip.position.y - top, soft = .09 * leg;
-  hip.position.y -= over > soft ? over : over > -soft ? (over + soft) ** 2 / (4 * soft) : 0;
+  const over = hip.position.y - top, soft = .09 * leg, sinks = over > soft ? over : over > -soft ? (over + soft) ** 2 / (4 * soft) : 0;
+  // Whoever has somewhere to be runs faster than these legs can stride. The foot
+  // behind comes off the ground then, and the hips stay up.
+  hip.position.y -= m.mood && !leap ? .22 * leg * Math.tanh(sinks / (.22 * leg)) : sinks;
   const inverse = hip.quaternion.clone().invert();
   for (const [i, aim] of aims.entries()) {
     const foot = rig.feet[i], thigh = rig.thighs[i], shin = rig.shins[i];

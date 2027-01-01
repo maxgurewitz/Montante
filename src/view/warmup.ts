@@ -23,6 +23,8 @@ export async function prepareShaders(stage: Stage, show: Show) {
   await paintLoadingProgress(60);
   const thaw = stage.rehearseWinter();
   mine.kit.rehearse();
+  // Fill in what stands around here, so that its shapes come along too.
+  stage.wilds?.update(0, stage.clock, camera, [mine.at], []);
   await pace.breathe();
   const wake = new AirWake([0, 1]);
   const programs: Promise<unknown>[] = [
@@ -54,8 +56,10 @@ export async function prepareShaders(stage: Stage, show: Show) {
   wearNewCoats(worn);
   // The rules' own skeletons share the shapes that were just built.
   for (const _ of buildRigs()) await pace.breathe();
-  const actors = [lion.root, elder.root, giant.root, bear.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
+  // The Feather cloak hangs nowhere while he wears the other one.
+  const actors = [mine.figure.cloak!.surface, lion.root, elder.root, giant.root, bear.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
   programs.push(resolve.prepare(scene, scene, camera), resolve.prepare(group, scene, camera),
+    resolve.prepareFront([mine.figure.root, mine.figure.cloak!.surface, ...surfaces], camera),
     impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
     shadows.prepareCreatures(renderer, mine.kit.hound ? [mine.kit.hound.model.mesh] : [], false));
   let prepared = 0;
@@ -67,6 +71,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   group.remove(...actors);
   const inspect = () => inspectPrograms(stage);
   await inspect();
+  resolve.rehearseFront(camera);
   // Bring the buffers of every surface along, near and far.
   const bodies = [...new Set(surfaces.map(({ geometry }) => geometry))].map(geometry => {
     const { material } = surfaces.find(surface => surface.geometry === geometry)!;

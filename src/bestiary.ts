@@ -415,3 +415,19 @@ export function attackTravel(form: number, cycle: number) {
   }
   return (beat + drive) / count;
 }
+
+// ---- Faces that can be read from above
+// Made to scale, the faces of these four were only a few dots wide. With these
+// sizes the heads of the ram and the wolf are as long as the jackal's. Everyone
+// else has the head they were made with.
+const headSizes: Partial<Record<typeof bestiary[number]["species"], number>> = {
+  "folk-goat": 1.55, "folk-wolf": 1.45, "folk-monkey": 1.3, "folk-hyena": 1.18,
+};
+export const headSizeOf = (form: number) => headSizes[bestiary[form].species] ?? 1;
+// How far above level each of them looks, in radians. The small ones look up at
+// the fighter anyway. The jackal shows its face as it is, and so does the
+// crocodile, whose long snout is seen from above.
+const gazes: Partial<Record<typeof bestiary[number]["species"], number>> = {
+  "folk-goat": .42, "folk-wolf": .60, "folk-monkey": .50, "folk-hyena": .65, bull: .30, "turkey-vulture": .25,
+};
+export const gazeOf = (form: number) => gazes[bestiary[form].species] ?? 0;
