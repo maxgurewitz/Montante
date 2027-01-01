@@ -41,6 +41,8 @@
   :is(.menu,.game-dialog) .menu-actions button:is(:hover,:focus-visible):enabled::before, :is(.menu,.game-dialog) .menu-actions button:is(:hover,:focus-visible):enabled::after { opacity:1; }
   :is(.menu,.game-dialog) :is(.menu-actions,.menu-preferences) button:hover:enabled { background:none; color:var(--red); }
   :is(.menu,.game-dialog,#waiting-room) :is(button,a,input):focus-visible { outline:1.5px solid var(--red); outline-offset:-2px; }
+  /* It marks where the keyboard is. A finger needs none. */
+  &[data-controls="touch"] :is(.menu,.game-dialog,#waiting-room) :is(button,a):focus-visible { outline:0; }
   .menu-actions button[hidden] { display:none; }
   .ornament { display:none; }
 
