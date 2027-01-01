@@ -10,13 +10,15 @@ function skinPoints(mesh, stride) {
   return points;
 }
 
-test("the jackal carries, draws and lowers its greatbow clear of its moving body", async t => {
+for (const kind of ["wood", "horn"]) test(`the jackal carries, draws and lowers its greatbow of ${kind} clear of its moving body`, async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   t.after(() => server.close());
   const { Figure } = await server.ssrLoadModule("/src/figures.ts");
   const { greatbow, jackalForm, jackalMelee } = await server.ssrLoadModule("/src/bestiary.ts");
   const { groundY } = await server.ssrLoadModule("/src/world.ts");
+  const { hornBow } = await server.ssrLoadModule("/src/greatbow.ts");
+  hornBow.value = kind === "horn";
   const f = new Figure(true, jackalForm);
   t.after(() => f.dispose());
 

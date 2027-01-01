@@ -1,5 +1,6 @@
 import * as T from "three";
 import { greatbow } from "./bestiary";
+import { hornBowPart } from "./hornBow";
 import { arcHeightAfter, type LeapArc } from "./leapArc";
 import { cloud, type Splat } from "./splats";
 
@@ -61,20 +62,47 @@ function limb(outer:boolean) {
     if(i%7<2 || (outer && i>=17))
       pieces.push(strut(at(t),end,width*1.07,width*.80,0xc2924f,.65));
   }
-  return cloud(pieces);
+  return pieces;
 }
+const woodenGrip=():Splat[]=>Array.from({length:15},(_,i)=>({p:[0,(i-7)*.019,0],s:[.078,.023,.064],c:i%3===0?0xa77c45:0x3e2a24}));
+const woodenPart={bow:woodenGrip,"bow-limb":()=>limb(false),"bow-tip":()=>limb(true)};
 
-const bowTemplates:{inner?:T.Mesh;outer?:T.Mesh;cord?:T.Mesh;grip?:T.Mesh}={};
-// What hangs on the joints of a jackal's bow.
-export function bowModel(joint: string) {
-  switch (joint) {
-    case "bow": return (bowTemplates.grip??=cloud(Array.from({length:15},(_,i)=>({p:[0,(i-7)*.019,0],s:[.078,.023,.064],c:i%3===0?0xa77c45:0x3e2a24})))).clone();
-    case "bow-limb": return (bowTemplates.inner??=limb(false)).clone();
-    case "bow-tip": return (bowTemplates.outer??=limb(true)).clone();
-    case "bow-string": return (bowTemplates.cord??=cloud([{p:[0,0,0],s:[.012,.52,.012],c:0xd5bd8f}])).clone();
-    case "nocked": return greatArrowModel();
+// Whether the jackals carry their bow of horn, or the old one of wood. Only their
+// fixture has the new one for now.
+export const hornBow={value:false};
+// What both bows are made of. They share a material, so that one can be had for the
+// other at any time.
+type Part=keyof typeof hornBowPart;
+const shapes:Partial<Record<Part,{wood:T.Mesh;horn:T.Mesh}>>={};
+const shapeOf=(part:Part)=>shapes[part]??={wood:cloud(woodenPart[part]().map(s=>({...s,horn:[0,0,0,0]}))),horn:cloud(hornBowPart[part]())};
+let cordTemplate:T.Mesh|undefined;
+// How one jackal's bow looks.
+export class BowLook {
+  private readonly parts:[Part,T.Mesh][]=[];
+  private readonly heat={value:0};
+  // What hangs on this joint, if anything does.
+  make(joint:string) {
+    if(joint==="bow-string")return (cordTemplate??=cloud([{p:[0,0,0],s:[.012,.52,.012],c:0xd5bd8f}])).clone();
+    if(joint==="nocked")return greatArrowModel();
+    if(!(joint in hornBowPart))return;
+    const part=joint as Part, {wood}=shapeOf(part), mesh=wood.clone(), source=wood.material as T.ShaderMaterial, material=source.clone();
+    // The tips of each bow grow warm by themselves. The rest is the same for all.
+    material.uniforms={...source.uniforms,hornHeat:this.heat};
+    mesh.material=material;
+    this.parts.push([part,mesh]);
+    this.dress();
+    return mesh;
+  }
+  get materials() { return this.parts.map(([,mesh])=>mesh.material as T.ShaderMaterial); }
+  private dress() { for(const [part,mesh] of this.parts)mesh.geometry=shapeOf(part)[hornBow.value ? "horn" : "wood"].geometry; }
+  // `strain` is how far it is drawn, from 0 to 1, and `dark` how much of a glow shows
+  // at this hour. It warms as the string comes back and is out once the arrow leaves.
+  update(strain:number,dark:number) {
+    this.dress();
+    this.heat.value=tipGlow*dark*Math.max(0,strain)**1.6;
   }
 }
+const tipGlow=9;
 
 // Scale flight time and gravity together so slowing the arrow preserves its arc.
 const arrowFlightRate = .8 * .7;

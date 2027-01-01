@@ -21,7 +21,7 @@ import { EnemyWounds } from "./enemyWounds";
 import { exposedBone } from "./exposedBone";
 import { FighterInjuries } from "./fighterInjuries";
 import { FurSpring } from "./fur";
-import { bowModel } from "./greatbow";
+import { BowLook } from "./greatbow";
 import { bladeLength } from "./greatsword";
 import { wearCoat } from "./coatLayer";
 import { HairDynamics } from "./hair";
@@ -128,6 +128,7 @@ export class Figure {
   // A bloodied material can be installed before or after the point is fitted.
   pointCaster?: { root: THREE.Group; bones: { node: THREE.Mesh }[] };
   private readonly cuttingLength = { value: bladeLength };
+  private readonly bow?: BowLook;
   private readonly bladeStretch = { value: 1 };
   private readonly graftRust = { value: 0 };
   private rustyPoint?: THREE.ShaderMaterial;
@@ -143,11 +144,12 @@ export class Figure {
       this.memory = { stride: table(group(beastStride), 1), archer: table(group(archerBow), 1), e: 0 };
     } else this.hero = new HeroRig();
 
+    const bow = this.bow = this.animal?.bow && new BowLook();
     for (const shape of shapes) {
       const parent = this.nodes[shape.parent] as THREE.Group | undefined;
       if (!parent) { this.nodes.push(this.root); continue; }
       const node = shape instanceof BoneShape ? new THREE.Group()
-        : (shape.name === "hand-stone" ? throwStoneModel() : bowModel(shape.name)) ?? new THREE.Object3D();
+        : (shape.name === "hand-stone" ? throwStoneModel() : bow?.make(shape.name)) ?? new THREE.Object3D();
       node.name = shape.name;
       this.nodes.push(node);
       parent.add(node);
@@ -160,6 +162,7 @@ export class Figure {
       this.bones.push(bone);
       if (beast) this.dressBeast(bone, shape);
     }
+    this.ownedMaterials.push(...bow?.materials ?? []);
     const one = (name: string) => this.bones.find(({ node }) => node.name === name)!;
     const pair = (kind: string) => [one(kind + "-left"), one(kind + "-right")];
     const joint = (name: string) => this.nodes.find(node => node.name === name);
@@ -292,6 +295,7 @@ export class Figure {
   get voiceHead() { return this.head.node; }
   // Whether this is the archer, with a bow that sounds when it is drawn.
   get archer() { return !!this.animal?.bow; }
+  strainBow(strain: number, dark: number) { this.bow?.update(strain, dark); }
   get restingBladeLength() { return this.cuttingLength.value; }
   supportPalm(out: THREE.Vector3) { return this.palmAt(0, out); }
   palmAt(i: number, out: THREE.Vector3) { return this.forearms[i].node.localToWorld(out.copy(this.hero!.hold)); }

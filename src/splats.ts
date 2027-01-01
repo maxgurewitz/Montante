@@ -2098,6 +2098,8 @@ void main() {
       float mark=abs(abs(surface.x)-.102+.059*(surface.y-.12)+.016*(streak-.5));
       float mask=(1.-smoothstep(.015,.057,mark))*smoothstep(.02,.17,-surface.z)
         *smoothstep(-.01,.095,surface.y)*(1.-smoothstep(.17,.25,surface.y));
+      // They leave out the person's own skin around the eyes (see humanSkin.ts).
+      mask*=smoothstep(1.7,2.9,length(orbitSpace(surface).xy));
       skin*=1.-.69*mask;
     #endif
     vec3 sheen=normalize(viewDirection+key);
@@ -2115,7 +2117,7 @@ void main() {
     lit=eyeball(unitSurface,eyeNormal,viewDirection,key,sky,emberLight);
   }else if(metal==-7.){
     float crease=1.-smoothstep(.04,.22,abs(roughness-.69));
-    vec3 lid=mix(vec3(.047,.017,.014),vec3(.156,.088,.061),smoothstep(.61,.93,roughness));
+    vec3 lid=mix(vec3(.10,.040,.031),vec3(.285,.158,.104),smoothstep(.61,.93,roughness));
     lit=lid*illumination*(1.-.38*crease)*(.5+coarse);
   }else
   #endif
