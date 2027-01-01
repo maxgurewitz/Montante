@@ -4,7 +4,7 @@ import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
 import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
-import { drillAgain } from "./rules/drill";
+import { drillAgain, inReach } from "./rules/drill";
 import { destroy } from "./rules/ecs";
 import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { swingOf } from "./rules/fighter";
@@ -165,12 +165,12 @@ export class StudyTools {
     const { foe, count, point } = this, asks = new URL(location.href);
     for (const node of document.querySelectorAll<HTMLElement>(".for-pommel")) node.hidden = !this.scene.pommel;
     this.auto.closest("label")!.hidden = !this.shows;
-    // Only somebody his own size gets shown.
-    for (const option of foe.querySelectorAll("option")) option.disabled = option.hidden = this.shows && isBoss(option.value as Foe);
-    if (this.shows && isBoss(foe.value as Foe)) foe.value = "";
+    // Only somebody whose head he can get at is shown.
+    for (const option of foe.querySelectorAll("option")) option.disabled = option.hidden = this.shows && !!option.value && !inReach(option.value as Foe);
+    if (this.shows && !inReach(foe.value as Foe)) foe.value = "";
     el("fight-many").hidden = !!this.scene.horns || this.shows || isBoss(foe.value as Foe);
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
-    foe.options[0].textContent = this.shows ? "Ram" : this.scene.horns ? "One of each" : "A mix of enemies";
+    foe.options[0].textContent = this.shows ? "Hyena" : this.scene.horns ? "One of each" : "A mix of enemies";
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["demo", this.scene.pommel && !this.demo.checked ? "0" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }

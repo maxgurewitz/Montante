@@ -1,10 +1,10 @@
 import { rageEffort, takeRageCue } from "../motion";
 import { verticalAim } from "../verticalAim";
-import { aimWheelHeight, pullSearch, pullWheel, wheelAimHeading, wheelDriving, wheelPreparingCut, wheelPulling, wheelPulls } from "../wheelingStroke";
+import { aimPommel, aimWheelHeight, pullSearch, pullWheel, wheelAimHeading, wheelDriving, wheelPommel, wheelPreparingCut, wheelPulling, wheelPulls } from "../wheelingStroke";
 import { stepAcid } from "./acid";
 import { stepBombs, stepRounds, stepSlamWaves } from "./arsenal";
 import { skullHeight } from "./bodies";
-import { longestStep, targetAlong, exposeBosses } from "./situation";
+import { skullInReach, longestStep, targetAlong, exposeBosses } from "./situation";
 import { buryCentipede, recallCentipede, showCentipede, stepCentipede, woundCentipede } from "./centipede";
 import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
@@ -157,11 +157,13 @@ function observe(dt: number) {
 function aimWheels(dt: number) {
   for (const f of everyFighter()) {
     if (!Wheeling.has(f)) continue;
+    const skull = wheelPommel(Wheeling, f) && Wheeling.phase[f] < .5 ? skullInReach(f, wheelAimHeading(Wheeling, f), 1.8) : undefined;
+    if (skull) aimPommel(Wheeling, f, skull.height, skull.away);
     if (wheelPulling(Wheeling, f)) {
       const { toward, within } = pullSearch(Wheeling, f);
-      pullWheel(Wheeling, f, Position.at(f), wheelPulls(Wheeling, f) ? targetAlong(f, toward, within) : undefined, dt);
+      pullWheel(Wheeling, f, Position.at(f), wheelPommel(Wheeling, f) ? skull : wheelPulls(Wheeling, f) ? targetAlong(f, toward, within) : undefined, dt);
     }
-    if (!wheelPreparingCut(Wheeling, f)) continue;
+    if (wheelPommel(Wheeling, f) || !wheelPreparingCut(Wheeling, f)) continue;
     // A driving cut is for someone out of reach, and its step brings him there.
     const reach = rigOf(f).restingBladeLength + 1.35 + (wheelDriving(Wheeling, f) ? longestStep : 0);
     aimWheelHeight(Wheeling, f, verticalAim(Position.at(f), wheelAimHeading(Wheeling, f), reach, living.enemies, e => Position.at(e), skullHeight), dt);

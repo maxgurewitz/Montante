@@ -290,7 +290,7 @@ export class Show implements Screen {
       this.stage.shakeBy(.13);
     },
     pommel: (who, into, at, past) => {
-      this.field.carried(into, past, 3.4);
+      this.field.carried(into, past, 1.4);
       this.stage.sound.pommel(at);
       if (!this.isMine(who)) return;
       this.stage.shakeBy(.10);

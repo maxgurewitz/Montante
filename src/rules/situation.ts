@@ -5,10 +5,11 @@ import { closestDive, lungeStance, shortestDive } from "../slashSteps";
 import { pommelAim, type Situation } from "../wheelingStroke";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
+import { skullOf } from "./bodies";
 import { bossesSeen } from "./companionSenses";
 import { cyclopsAimPoint } from "./cyclops";
 import type { Entity } from "./ecs";
-import { owns } from "./fighter";
+import { owns, swingOf } from "./fighter";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { grizzlyAimPoint } from "./grizzlyWounds";
 import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study } from "./schema";
@@ -40,10 +41,12 @@ export const pointReach = 3.3, longestLunge = 2.2;
 // The same for the cut from overhead. It takes whoever is a step away, and the
 // lunge whoever is further off.
 const overheadReach = 3.35, longestDive = 1.4, stepAway = 4.5;
-// Nearer than this there is no room for the blade, if they are in front of him.
-export const upClose = 1.5;
-// How far the pommel gets without a step.
-const pommelReach = 1.0, longestPush = .42;
+// With a head nearer than this there is no room for the blade, if it is in front
+// of him. The pommel has to come down on it, so it can't be higher than his own.
+// Whoever is taller than that still gets it while they duck.
+export const upClose = 1.2, overTheirHead = 1.7;
+// How far in front of him the pommel comes down without a step.
+const pommelReach = .8, longestPush = .42;
 // How far off to the side they are still the answer. Within reach any cut gets
 // there, so only close to straight ahead. A step away they have the front, and
 // the cut with a driving step has both sides. Past that nothing else reaches.
@@ -153,7 +156,7 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const situation: Situation =
     target?.open && gap <= sure ? "open"
     : speed > 1 && closing(f, toward) < -.4 * speed ? "yielding"
-    : Study.pommel[arena] && target && !target.boss && target.gap < upClose && aside < pommelAim ? "tight"
+    : Study.pommel[arena] && aside < (swingOf(f) > 0 ? turnsInto : pommelAim) && skullInReach(f, toward) ? "tight"
     // His distance at the press decides between the two, however fast he is met.
     : straight && target!.gap > sure && target!.gap <= step ? "near"
     : straight && target!.gap > step && gap < pointReach + longestLunge + extra ? "lone"
@@ -192,9 +195,26 @@ export function stepNeeded(f: Entity, toward: number) {
   return Math.min(longestStep + .1, Math.max(closing(f, toward) > jogging ? .05 : .6, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - sureReach + .4)) + lower;
 }
 // A short shove of the whole body, as far as it takes to get to them.
+// The higher the head, the closer he has to be.
 export function pushNeeded(f: Entity, toward: number) {
-  const target = targetOf(f, toward);
-  return MathUtils.clamp((target ? gapAtContact(f, toward, target.gap) : 0) - pommelReach, .12, longestPush);
+  const skull = skullInReach(f, toward);
+  return MathUtils.clamp((skull ? gapAtContact(f, toward, skull.away) : 0) - pommelReach + (skull ? .25 * MathUtils.clamp((skull.height - 1.5) / .4, 0, 1) : 0), .04, longestPush);
+}
+// In the middle of a combination he is turning already, and has the whole way up
+// to come round to them.
+const turnsInto = MathUtils.degToRad(85);
+// The head that the pommel can come down on: the nearest one in front of him.
+export function skullInReach(f: Entity, toward: number, reach = upClose): { x: number; z: number; height: number; away: number } | undefined {
+  const at = Position.at(f);
+  let best = reach, found: ReturnType<typeof skullInReach>;
+  for (const e of living.enemies) {
+    if (Math.hypot(Position.x[e] - at.x, Position.z[e] - at.z) > reach + 2.2) continue;
+    const { x, y, z } = skullOf(e), away = Math.hypot(x - at.x, z - at.z), height = y - at.y;
+    if (away >= best || height > overTheirHead || Math.abs(turnTo(toward, heading(x - at.x, z - at.z))) > pommelAim) continue;
+    best = away;
+    found = { x, z, height, away };
+  }
+  return found;
 }
 export function diveNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);

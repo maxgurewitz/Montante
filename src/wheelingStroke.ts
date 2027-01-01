@@ -101,12 +101,13 @@ const overheadCut = {
   yaw: [0, 2.72, 2.94, 3.04, Math.PI, Math.PI, 2.74, 1.90],
   pitch: [0, .84, .55, .45, 2.30, 3.40, 3.56, 3.20],
 };
-// For somebody right up against him, where a blade this long is no use. The hands
-// draw the hilt back to the shoulder, with the blade over it, and drive the
-// pommel out into the face. Then the blade comes over the top into the guard.
-const pommelDrive = {
-  yaw: [0, 1.90, 2.20, 2.28, 2.35, 2.35, 1.60, .10],
-  pitch: [0, .80, .66, .52, .40, .42, .86, .95],
+// For somebody right up against him, where a blade this long is no use. Both hands
+// go up over the crown with the blade hanging down behind him, and bring the butt
+// of the pommel down on the skull like a hammer. The blade stands up from it at
+// that moment. Its pitch is counted from behind, as above.
+const pommelHammer = {
+  yaw: [0, 2.72, 2.94, 3.04, 3.04, 3.04, 2.86, 2.10],
+  pitch: [0, .92, -.28, .05, 1.02, 1.0, 1.75, 2.60],
 };
 // What follows a kill. Written like the cuts, for one that goes from his right to
 // his left. The sword has just come round, and what it has left goes into the next.
@@ -138,7 +139,7 @@ export const goesOn = (attack: Attack | undefined) => attack === "carryOn" || at
 // Round to someone behind on two steps, as in the spin. The turn is over sooner.
 // The sword stays close to him on the way, held high, and comes straight down as
 // he arrives. Only a crowd gets a sword that goes round.
-const profiles = { ...flowing, pommel: pommelDrive, about: overheadCut, stab, overhead: overheadCut, rising, falling, spinning, highCross, lowCross, risingDrive, fallingDrive, highYield, lowYield };
+const profiles = { ...flowing, pommel: pommelHammer, about: overheadCut, stab, overhead: overheadCut, rising, falling, spinning, highCross, lowCross, risingDrive, fallingDrive, highYield, lowYield };
 
 // All paths arrive at each guard with the same tangent. A late input can
 // choose either return without changing the end of the current animation.
@@ -174,7 +175,7 @@ const composed = {
   highYield: { normal: [-.10, 1, .08], palms: [[.20,.36,-.32], [.23,.36,-.36], [.16,.38,-.50], [.03,.40,-.62], [-.10,.36,-.56], [-.20,.24,-.41], [-.19,.16,-.33]] },
   lowYield: { normal: [.22, 1, -.28], palms: [[.20,.34,-.32], [.23,.26,-.36], [.16,.20,-.50], [.03,.17,-.60], [-.10,.20,-.55], [-.20,.20,-.41], [-.19,.16,-.33]] },
   stab: { normal: [0, 1, 0], palms: [[.26,.20,-.27], [.29,.13,-.17], [.25,.15,-.17], [.12,.38,-.62], [.15,.40,-.66], [.06,.30,-.52], [-.15,.17,-.35]] },
-  pommel: { normal: [1, 0, 0], palms: [[.19,.42,-.32], [.23,.53,-.26], [.23,.55,-.24], [.19,.70,-.55], [.18,.70,-.60], [.16,.60,-.52], [-.06,.36,-.44]] },
+  pommel: { normal: [1, 0, 0], palms: [[.12,.62,-.32], [.07,.96,-.22], [.05,1.06,-.16], [.04,1.18,-.58], [.04,1.18,-.56], [0,.98,-.50], [-.10,.40,-.42]] },
   overhead: { normal: [1, 0, 0], palms: [[.13,.60,-.30], [.06,.94,-.19], [.02,1.0,-.20], [0,.74,-.52], [0,.27,-.60], [-.09,.14,-.45], [-.17,.15,-.32]] },
   carryOn: { normal: [-.45, 1, .10], palms: [[-.12,.60,-.36], [-.02,.92,-.26], [.08,.96,-.20], [.15,.74,-.32], [.01,.38,-.58], [-.13,.16,-.42], [-.17,.14,-.31]] },
   rollOver: { normal: [1, .25, .10], palms: [[.14,.60,-.32], [.08,.94,-.21], [.03,1.0,-.20], [.02,.76,-.50], [-.05,.30,-.60], [-.14,.14,-.44], [-.18,.14,-.32]] },
@@ -297,6 +298,8 @@ export const wheelingStroke = {
   // How much bigger than usual what follows a kill is, and how much more of the
   // speed waits for the moment of contact. Both from 0 to 1.
   size: num(), snap: num(),
+  // Where the pommel has to come down: how high, and how far in front of him.
+  skullHeight: num(1.5), skullAway: num(.8),
 };
 export type WheelingStroke = Columns<typeof wheelingStroke>;
 
@@ -416,8 +419,9 @@ const tempos: Partial<Record<Attack, Tempo>> = {
   walkThrough: [[0, 0], [.16, .20], [.27, .25], [.40, .50], [.455, .535], [.60, .715], [1, 1]],
   shoulder: [[0, 0], [.34, .62], [.42, .70], [.86, .78], [1, 1]],
   salute: [[0, 0], [.34, .46], [.44, .62], [.54, .72], [.62, .78], [.88, .84], [1, 1]],
-  // Back in no time, a moment of nothing, and out.
-  pommel: [[0, 0], [.20, .30], [.31, .365], [.40, .53], [.50, .625], [.76, .80], [1, 1]],
+  // Up in no time and a long moment of nothing. Then down in three ticks, and it
+  // stops dead on the skull.
+  pommel: [[0, 0], [.19, .29], [.385, .37], [.437, .52], [.58, .58], [.80, .79], [1, 1]],
   stab: [[0, 0], [.16, .20], [.25, .25], [.40, .50], [.455, .535], [.60, .715], [1, 1]],
 };
 // How many of these fit into a stroke of the usual length.
@@ -447,6 +451,13 @@ export function poseWheelGrip(wheel: WheelingStroke, e: number, wrist: Vector3, 
     : (side > 0 ? fromRight : fromLeft)[strokeOf(wheel, e)].palms;
   path.getPoint((1 + wheel.phase[e] * (path.points.length - 3)) / (path.points.length - 1), center);
   center.y -= .085 * wheelLowCut(wheel, e);
+  if (wheelPommel(wheel, e)) {
+    const on = wheelHammer(wheel, e);
+    const above = wheel.skullHeight[e] - pommelFalls.height;
+    // He bends down for a low one, which brings the hands most of the way.
+    center.y += on * above * (above > 0 ? 1.4 : .6);
+    center.z -= on * (wheel.skullAway[e] - pommelFalls.away);
+  }
   if (wheel.size[e]) {
     // Looser: the hands go further out from the shoulders.
     const more = .16 * wheel.size[e] * Math.sin(Math.PI * wheel.phase[e]);
@@ -677,16 +688,18 @@ function aimBlade(out: Vector3, yaw: number, pitch: number) {
 }
 export function wheelBlade(wheel: WheelingStroke, e: number, out: Vector3, side: number, rightYaw: number, rightPitch: number) {
   const keys = wheelSpinning(wheel, e) && wheelPassing(wheel, e) ? stepThrough : profiles[wheel.attack.of(e)];
-  const over = wheelDownright(wheel, e) || wheel.attack.of(e) === "rollOver";
+  const over = wheelDownright(wheel, e) || wheel.attack.of(e) === "rollOver" || wheelPommel(wheel, e);
   const on = wheelGoesOn(wheel, e);
   const yaw = sampleArc(keys, "yaw", wheel.phase[e], side, rightYaw, leftBladeGuard.yaw, over, on);
   const loopPitch = sampleArc(keys, "pitch", wheel.phase[e], side, rightPitch, leftBladeGuard.pitch, over, on);
-  if (over || wheelThrusting(wheel, e) || wheelPommel(wheel, e) || wheelFlowing(wheel, e)) {
+  if (over || wheelThrusting(wheel, e) || wheelFlowing(wheel, e)) {
+    // Square to where it lands: the crown of somebody small, and the brow of somebody tall.
+    const steep = wheelPommel(wheel, e) ? wheelHammer(wheel, e) * .5 * MathUtils.clamp(pommelFalls.height - wheel.skullHeight[e], -.5, .5) : 0;
     // These keep to their own line. No plane tilts them on the way through.
     const front = (over ? -1 : 1) * MathUtils.smoothstep(Math.cos(yaw) * Math.cos(loopPitch), 0, .75);
     // The point goes for the chest, and rises to that of someone tall.
     const rise = wheelThrusting(wheel, e) && wheel.high[e] ? .07 * MathUtils.smootherstep(wheel.phase[e], .30, .50) * (1 - MathUtils.smootherstep(wheel.phase[e], .66, .85)) : 0;
-    return aimBlade(out, yaw - wheelChestAim(wheel, e), loopPitch + rise - .36 * wheelLowCut(wheel, e) * front);
+    return aimBlade(out, yaw - wheelChestAim(wheel, e), loopPitch + rise + steep - .36 * wheelLowCut(wheel, e) * front);
   }
   const normal = (side > 0 ? fromRight : fromLeft)[strokeOf(wheel, e)].normal;
   const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
@@ -766,12 +779,30 @@ export function wheelTip(wheel: WheelingStroke, e: number) {
 }
 export function wheelReach(wheel: WheelingStroke, e: number) { return Math.sin(Math.PI * wheel.phase[e]) ** 2; }
 
-// How far the body has gone in behind the pommel. First it leans away a little.
+// Where the pommel comes down if nobody says otherwise, and how much it goes by
+// where the skull is.
+const pommelFalls = { height: 1.5, away: .8 };
+export function wheelHammer(wheel: WheelingStroke, e: number) {
+  return MathUtils.smootherstep(wheel.phase[e], .37, .49) * (1 - MathUtils.smootherstep(wheel.phase[e], .66, .88));
+}
+export function aimPommel(wheel: WheelingStroke, e: number, height: number, away: number) {
+  wheel.skullHeight[e] = MathUtils.clamp(height, .95, 2.05);
+  wheel.skullAway[e] = MathUtils.clamp(away, .55, .95);
+}
+// How far the body has gone down behind the pommel, and before that how far it
+// has stretched up. For somebody small he goes down deeper.
 export function wheelShove(wheel: WheelingStroke, e: number) {
   if (!wheelPommel(wheel, e)) return 0;
-  const a = wheel.phase[e], out = MathUtils.smootherstep(a, .36, .53);
-  return out * (1 - MathUtils.smootherstep(a, .63, .92)) - .45 * MathUtils.smootherstep(a, .06, .30) * (1 - out);
+  const a = wheel.phase[e], out = MathUtils.smootherstep(a, .38, .50);
+  return out * (1 - MathUtils.smootherstep(a, .66, .94)) - .5 * MathUtils.smootherstep(a, .06, .30) * (1 - out);
 }
+// For somebody tall he stays up on his toes instead, and leans in over them.
+export function wheelTiptoe(wheel: WheelingStroke, e: number) { return Math.max(0, wheelShove(wheel, e)) * MathUtils.clamp((wheel.skullHeight[e] - 1.5) / .4, 0, 1); }
+// How far he has stretched up and back under the sword before it falls.
+export function wheelCoil(wheel: WheelingStroke, e: number) {
+  return wheelPommel(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .08, .33) * (1 - MathUtils.smootherstep(wheel.phase[e], .375, .48)) : 0;
+}
+export function wheelStoop(wheel: WheelingStroke, e: number) { return Math.max(0, wheelShove(wheel, e)) * MathUtils.clamp((1.5 - wheel.skullHeight[e]) / .5, 0, 1); }
 
 // Behind the last of them he stands up straight.
 export function wheelTall(wheel: WheelingStroke, e: number) {

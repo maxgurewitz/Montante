@@ -30,7 +30,7 @@ export interface FighterCues {
   flourish(who: Entity, move: FlowMove, side: number): void;
   // He cut into an attack of `into`, or of a boss. It goes on past him this way.
   cutInto(who: Entity, into: Entity, past: Vector2): void;
-  // The pommel went into somebody here, who goes back this way.
+  // The pommel came down on a head here, and its owner goes back this way.
   pommel(who: Entity, into: Entity, at: Vector3, past: Vector2): void;
   // The blade crossed this much air in `dt`: its heel and tip before and after.
   blade(who: Entity, heel: Vector3, tip: Vector3, nextHeel: Vector3, nextTip: Vector3, spin: number, dt: number): void;

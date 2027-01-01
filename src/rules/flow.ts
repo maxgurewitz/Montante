@@ -101,6 +101,8 @@ export function followKill(f: Entity) {
   const wheel = Wheeling.has(f);
   if (Flow.owed[f]) {
     if (now - Flow.felledAt[f] > answerWithin) Flow.owed[f] = 0;
+    // Somebody right up against him gets the pommel, whoever fell before that.
+    else if (wheel && swingOf(f) >= answerFrom && Wheeling.queued.of(f) === "pommel") Flow.owed[f] = 0;
     else if (wheel ? !isUnwinding(f) && !queuesFlow(f) && swingOf(f) >= answerFrom : idle(f)) {
       const pressed = wheel && Wheeling.queued.of(f) ? Wheeling.inputHeading[f] : undefined;
       const chosen = pressed === undefined && !Flow.spare[f] ? chooseRest(f) : chooseCut(f, pressed) ?? (pressed === undefined ? chooseRest(f) : undefined);
