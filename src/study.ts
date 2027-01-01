@@ -1,6 +1,6 @@
 import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
-import { measureFrame } from "./frameCost";
+import { measureFrame, measureSwitches } from "./frameCost";
 import { bodyShade, castOnBodies, type ShadeBake, unpackShade, wearShade } from "./bodyShade";
 import { dayNight, waveHour } from "./dayNight";
 import { hornShine } from "./hornSurface";
@@ -96,7 +96,7 @@ export class StudyTools {
     on(cost, () => {
       costs.textContent = "Measuring…";
       // Let the words appear first.
-      setTimeout(() => { costs.textContent = measureFrame(stage, this.scene.shades && { "shadows on bodies": () => { this.shadeBodies(false); return () => this.shadeBodies(); } }); }, 60);
+      setTimeout(() => { costs.textContent = this.scene.shades ? this.measureShades() : measureFrame(stage); }, 60);
     });
     this.moment.oninput = () => {
       const { season } = stage, seconds = this.moment.valueAsNumber;
@@ -340,6 +340,15 @@ export class StudyTools {
     look.live = Number(on && this.liveShade.checked);
     look.baked = Number(on && this.bakedShade.checked);
     look.depth = this.depth.valueAsNumber;
+  }
+  // Both are on while they are measured, whatever the switches say.
+  private measureShades() {
+    const look = bodyShade.value, full = () => { look.live = look.baked = 1; };
+    const off = (...parts: ("live" | "baked")[]) => () => { for (const part of parts) look[part] = 0; return full; };
+    full();
+    try {
+      return measureSwitches(this.stage, { "both kinds of shadow": off("live", "baked"), "shadows from others": off("live"), "own shade": off("baked") });
+    } finally { this.shadeBodies(); }
   }
   private async openShades() {
     if (!devFixtures) return;

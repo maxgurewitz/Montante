@@ -17,7 +17,7 @@ const median = values => values.toSorted((a, b) => a - b)[values.length >> 1] ??
 
 // The splats of a mesh in the space of `frame`. Light goes through loose hair
 // and feathers, so those stand in nobody's way. Nor do eyes, which have to be seen.
-function solid({ mesh, frame }) {
+function solid({ mesh, frame, key = "" }) {
   const { center, radii, rotation, finish } = mesh.geometry.attributes, { count } = center, turn = frame.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
   const at = new Float64Array(3 * count), axes = new Float64Array(9 * count), q = new Quaternion(), v = new Vector3();
   for (let i = 0; i < count; i++) {
@@ -29,7 +29,9 @@ function solid({ mesh, frame }) {
     }
   }
   const loose = Uint8Array.from({ length: count }, (_, i) => [-1, -6].includes(finish.getX(i)) || finish.getX(i) < -8.5 ? 1 : 0);
-  return { at, axes, loose, count, turn: turn.elements };
+  // The locks of a fighter. Their faces and their hair are told apart like this.
+  const locks = Uint8Array.from({ length: count }, (_, i) => key.startsWith("fighter/hair/") || key.startsWith("fighter/head/") && finish.getY(i) > .9 ? 1 : 0);
+  return { at, axes, loose, locks, count, turn: turn.elements };
 }
 
 // `solids` stand in the way, and `receivers` get shaded. All are in one space.
@@ -54,11 +56,11 @@ function shadeGroup({ readFacing, writeFacing, across, shadeSides }, solids, rec
       if (c < .45 * Math.min(a, b)) for (let k = 0; k < 3; k++) r.flat[3 * i + k] = r.axes[9 * i + 6 + k] / c;
     }
   }
-  const draw = () => directions.forEach((d, look) => {
+  const draw = (bald = false) => directions.forEach((d, look) => {
     across(d, u, w);
     front.fill(-Infinity); back.fill(Infinity);
-    for (const { at, axes, loose, count } of solids) for (let i = 0; i < count; i++) {
-      if (loose[i]) continue;
+    for (const { at, axes, loose, locks, count } of solids) for (let i = 0; i < count; i++) {
+      if (loose[i] || bald && locks[i]) continue;
       const x = at[3 * i] - middle.x, y = at[3 * i + 1] - middle.y, z = at[3 * i + 2] - middle.z;
       let uu = 0, uw = 0, ww = 0, du = 0, dw = 0;
       for (let k = 9 * i; k < 9 * i + 9; k += 3) {
@@ -122,7 +124,7 @@ function shadeGroup({ readFacing, writeFacing, across, shadeSides }, solids, rec
   draw();
 
   const n = new Vector3(), a = new Vector3(), b = new Vector3(), d = new Vector3();
-  return receivers.map(r => {
+  const horizons = r => {
     const sides = new Uint8Array(shadeSides * r.count), local = directions.map(dir => dir.clone().transformDirection(r.back));
     const rises = new Float64Array(looks), turns = new Float64Array(looks), lit = new Float64Array(looks);
     for (let i = 0; i < r.count; i++) {
@@ -151,6 +153,21 @@ function shadeGroup({ readFacing, writeFacing, across, shadeSides }, solids, rec
         sides[i * shadeSides + side] = Math.round(255 * Math.min(1, best));
       }
     }
+    return sides;
+  };
+  const shade = receivers.map(horizons);
+  // Locks that hang over a face are no brim of a helmet. Under one as dense as
+  // that the brow is dark and the mouth bright, as if the light came from below.
+  if (solids.some(({ locks }) => locks.includes(1))) {
+    for (const r of receivers) r.seen.fill(0);
+    draw(true);
+    receivers.forEach((r, which) => {
+      const bare = horizons(r), sides = shade[which];
+      for (let i = 0; i < r.count; i++) if (!r.locks[i]) for (let k = i * shadeSides; k < (i + 1) * shadeSides; k++) sides[k] = Math.round(bare[k] + .3 * Math.max(0, sides[k] - bare[k]));
+    });
+  }
+  return receivers.map((r, which) => {
+    const sides = shade[which];
     // Some sunlight always comes through hair.
     for (let i = 0; i < r.count; i++) if (r.loose[i]) for (let k = 0; k < shadeSides; k++) sides[i * shadeSides + k] *= .6;
     lift(r, sides, shadeSides, Math.max(.004, 2.5 * Math.min(grain, .02)));
@@ -203,10 +220,10 @@ export async function bakeFigure(module, fig) {
     groups.get(part.group).push(part);
   }
   for (const parts of groups.values()) {
-    const frame = parts[0].mesh.parent, solids = parts.filter(({ near }) => near).map(({ mesh }) => solid({ mesh, frame }));
+    const frame = parts[0].mesh.parent, solids = parts.filter(({ near }) => near).map(({ mesh, key }) => solid({ mesh, frame, key }));
     // One shape can be listed twice, as itself and as its own near level.
     const seen = new Set(), fresh = parts.filter(({ mesh: { geometry } }) => !seen.has(geometry) && seen.add(geometry));
-    jobs.push({ keys: fresh.map(({ key }) => key), solids, receivers: fresh.map(({ mesh }) => solid({ mesh, frame })) });
+    jobs.push({ keys: fresh.map(({ key }) => key), solids, receivers: fresh.map(({ mesh, key }) => solid({ mesh, frame, key })) });
   }
   const work = ({ solids, receivers }) => solids.concat(receivers).reduce((sum, { count }) => sum + count, 0);
   jobs.sort((a, b) => work(b) - work(a));

@@ -1563,6 +1563,10 @@ void main() {
     // Warm earth fills a shadow on a body as much as the blue sky does.
     vec3 shadowTint=bodyLight.y*mix(vec3(1.),dot(ambientLight,vec3(.28,.56,.16))*vec3(1.10,.96,.86)/max(ambientLight,vec3(.001)),.5*max(0.,1.-bodyLight.x));
     ambientLight*=shadowTint; skyHere*=shadowTint; sunHere*=min(1.,bodyLight.x);
+    #ifdef FINE_FACE
+      // Blue light alone makes brown skin gray. Blood and the lit ground keep it warm in the shade.
+      if(roughness>.5 && roughness<.9)ambientLight=mix(ambientLight,dot(ambientLight,vec3(.28,.56,.16))*vec3(1.34,.96,.74),.8);
+    #endif
   #endif
   vec3 fillLight = ambientLight*(.59+.68*sky);
   vec3 illumination = fillLight + sunlight*directLight;
