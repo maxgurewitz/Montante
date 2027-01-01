@@ -80,6 +80,9 @@ export class DawnReturn {
   elapsed=0;
   get hour(){return returnHour(this.from,this.elapsed);}
   get faded(){return ease(this.elapsed,.38,firstLight-.82);}
+  // Whatever was grafted on the blade goes to rust in the same night, and the
+  // last of it is gone when the next fighter comes.
+  get rusted(){return MathUtils.clamp((this.elapsed-.35)/(firstLight-.85),0,1);}
   get walking(){return this.elapsed>=firstLight;}
   // The old picture has faded away over the new land.
   get blended(){return this.changed && this.elapsed>=this.changeAt+dissolveTime;}

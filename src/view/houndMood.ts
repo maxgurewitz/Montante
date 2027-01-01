@@ -164,7 +164,9 @@ export class HoundMood {
   }
   private fret(over: boolean, still: boolean) {
     if (this.act && this.act !== "howl") this.stop();
-    if (!still || this.act) return;
+    if (this.act) return;
+    // It cries after them as they are dragged away.
+    if (!still) { if (over && this.often("cry", 2.2)) this.say("whine", .9); return; }
     if (over && this.often("howl", 7)) this.play("howl");
     else if (this.often("fret", 2.4)) this.say(this.random() < .6 ? "whine" : "talk", 1);
   }

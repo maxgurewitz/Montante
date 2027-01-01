@@ -13,6 +13,7 @@ import { sleeveBendShader } from "./sleeveBend";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { cyclopsLighting, looseFlesh, cyclopsMaterial } from "./cyclopsSurface";
+import { folkSplatAttributes, folkSplatVaryings, folkSplatVertex } from "./folkSplats";
 import { solidSkinShader, solidVaryings } from "./solidSkin";
 import { folkLighting, folkMaterial } from "./folkSurface";
 import { grainOf, hornAttribute, type HornGrain, hornLighting, hornMaterial, hornShine, hornVertex } from "./hornSurface";
@@ -23,7 +24,7 @@ import { seasonShader, yearShader } from "./season";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
-import { greatsword } from "./greatsword";
+import { greatsword, swordPoint } from "./greatsword";
 import steelFinishUrl from "./steel-finish.webp?url";
 
 let ironSampler: THREE.IUniform<THREE.Texture> | undefined;
@@ -151,6 +152,7 @@ flat varying vec4 hairUV;
 #endif
 attribute vec3 center;
 attribute vec3 radii;
+${folkSplatAttributes}
 #ifdef PARENT_HINGE
 attribute vec3 parentBind;
 #endif
@@ -220,7 +222,7 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE) || defined(GRIZZLY_TONGUE) || defined(BENDING_BACK)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE) || defined(GRIZZLY_TONGUE) || defined(BENDING_BACK) || defined(FOLK_SPLAT)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
@@ -404,8 +406,17 @@ void main() {
   #ifdef PARENT_HINGE
     vec4 undo=vec4(-garmentTurn.xyz,garmentTurn.w);
     float follow=parentBind.x;
+    #ifdef FOLK_SPLAT
+      // Halfway around the joint, rather than straight across it.
+      if(undo.w<0.)undo=-undo;
+      vec4 partTurn=normalize(mix(vec4(0.,0.,0.,1.),undo,follow));
+      posed=rotateBy(partTurn,center);
+      vec3 parentDelta=100.*(rotateBy(normalize(mix(vec4(0.,0.,0.,1.),undo,follow+.01)),center)-posed);
+      posedRotation=followedBy(rotation,partTurn);
+    #else
     vec3 parentDelta=rotateBy(undo,center)-center;
     posed+=follow*parentDelta;
+    #endif
   #endif
   #ifdef CYCLOPS_HIDE
     // Skin near a joint takes a share of its turn, about the joint itself.
@@ -802,8 +813,17 @@ void main() {
   #ifdef PARENT_HINGE
     if(follow>0. || any(notEqual(parentBind.yz,vec2(0.)))){
       vec3 tx=rotateBy(rotation,vec3(1.,0.,0.)),ty=rotateBy(rotation,vec3(0.,1.,0.));
+      #ifdef FOLK_SPLAT
+      tx=rotateBy(partTurn,tx)+parentDelta*parentBind.y;
+      ty=rotateBy(partTurn,ty)+parentDelta*parentBind.z;
+      // A body that lies folded pulls the skin into slivers. The spare rim with
+      // which they overlap is pulled along, and would stand off the body.
+      float pulled=max(length(tx),length(ty)), trim=min(1.,mix(1.,.93,smoothstep(1.5,3.5,pulled))*min(1.,10./pulled));
+      tx*=trim; ty*=trim;
+      #else
       tx=mix(tx,rotateBy(undo,tx),follow)+parentDelta*parentBind.y;
       ty=mix(ty,rotateBy(undo,ty),follow)+parentDelta*parentBind.z;
+      #endif
       axes=modelView*mat3(tx*size.x,ty*size.y,normalize(cross(tx,ty))*size.z);
     }
   #endif
@@ -834,6 +854,11 @@ void main() {
     // out. Hair that stands up along the outline stays.
     if(finish.y>.3 && (finish.x>=0. || finish.x==-1. || finish.x==-2. || finish.x==-3.)
       && dot(axes[2],c) > (finish.x==-1. ? .5 : .2)*length(axes[2])*length(c)) { gl_Position=vec4(2.,2.,2.,1.); return; }
+  #endif
+  #ifdef FOLK_SPLAT
+    // The skin is closed, so nobody sees the far side of it.
+    if(dot(axes[2],c) > .05*length(axes[2])*length(c)) { gl_Position=vec4(2.,2.,2.,1.); return; }
+    ${folkSplatVertex}
   #endif
   inverseAxes = inverse(axes);
   baseColor = pigment;
@@ -960,6 +985,9 @@ void main() {
     // Then nothing is shaded where a nearer splat has been drawn already.
     if (d > sqrt(zz) + .001) {
       vec3 sight = normalize(c), plane = finish.x >= 0. && finish.y < .3 ? sight : normalize(axes[2]);
+      #ifdef FOLK_SPLAT
+        plane = normalize(axes[2]);
+      #endif
       if (dot(plane, sight) < 0.) plane = -plane;
       plane = normalize(plane + sight*max(0., .25 - dot(plane, sight)));
       float inverseDepth = clamp(dot(vec3(slope, -1.), plane)/dot(c, plane), 1./(d + 1.3*sqrt(zz) + .01), 1./max(.001, d - 1.3*sqrt(zz) - .01));
@@ -1043,6 +1071,8 @@ ${rewardLampShader}
 #endif
 #ifdef SWORD_BLADE
 uniform float cuttingLength;
+// How far the steel that was added to the blade has rusted away.
+uniform float graftRust;
 #endif
 #ifdef SWORD_AMETHYST
 uniform float amethystPulse;
@@ -1084,6 +1114,7 @@ flat varying vec3 splatCenter;
 #ifdef REWARD_SURFACE
 flat varying vec3 textile;
 #endif
+${folkSplatVaryings}
 #ifndef SOLID_SKIN
 flat varying vec3 splatRadii;
 flat varying vec4 splatRotation;
@@ -1323,7 +1354,7 @@ void main() {
       if (rr > 1.06) discard;
       opacity = 1.;
     }
-  #elif defined(CHARTED_CLOTH) || defined(FINE_FACE)
+  #elif defined(CHARTED_CLOTH) || defined(FINE_FACE) || defined(FOLK_SPLAT)
     // Nor should the hollows of a cape's folds show the ground, or the skin of
     // a face what is behind it.
     if (rr > 1.06) discard;
@@ -1387,8 +1418,21 @@ void main() {
   }
   #endif
   vec3 surface = splatRadii * unitSurface;
+  #ifdef FOLK_SPLAT
+  // Which way the skin faces here, and how light it is, change across it.
+  vec2 patchAt=surface.xy;
+  vec3 restNormal=vec3(dot(bendOfSkin.xy,patchAt),dot(bendOfSkin.yz,patchAt),1.);
+  normal=normalize(transpose(inverseAxes)*(restNormal*splatRadii));
+  restNormal=normalize(restNormal+2.*cross(splatRotation.xyz,cross(splatRotation.xyz,restNormal)+splatRotation.w*restNormal));
+  float openSkin=clamp(bendOfSkin.w+dot(toneOfSkin.zw,patchAt),0.,1.);
+  #endif
   surface = splatCenter + surface + 2. * cross(splatRotation.xyz,
     cross(splatRotation.xyz,surface) + splatRotation.w*surface);
+  #ifdef FOLK_SPLAT
+  vec4 studySpot=vec4(clamp(spotOfStudy.xyz+driftOfStudy*(surface-splatCenter),0.,1.),spotOfStudy.w);
+  vec3 tintOfSkin=baseColor*clamp(1.+dot(toneOfSkin.xy,patchAt),.35,1.65);
+  #define baseColor tintOfSkin
+  #endif
   #endif
   vec3 viewDirection = transpose(mat3(viewMatrix)) * normalize(vec3(-cameraSlope, 1.));
   vec3 key = daylight.direction;
@@ -1417,6 +1461,20 @@ void main() {
     }
   #endif
   vec3 normalWorld = transpose(mat3(viewMatrix)) * normal;
+  #ifdef SWORD_BLADE
+    float rusty=0., flake=0.;
+    if(graftRust>0.){
+      // It spreads from pits until all of it is brown, and only then gives way,
+      // the thin tip first and the sleeve at last.
+      float pit=paintField(surface*vec3(95.,31.,95.)+4.3);
+      flake=paintField(surface*vec3(310.,170.,310.)+9.1);
+      float left=${(1/(swordPoint.tip-swordPoint.socket)).toFixed(5)}*(${swordPoint.tip.toFixed(5)}-surface.y);
+      float holds=.64*clamp(left,0.,1.)+.25*pit+.11*flake;
+      float eaten=1.04*smoothstep(.34,1.,graftRust)-.02;
+      if(holds<eaten)discard;
+      rusty=max(smoothstep(0.,.3,graftRust*5.2-.85*pit-.35*flake-.25*clamp(left,0.,1.)),step(0.,eaten)*(1.-smoothstep(0.,.10,holds-eaten)));
+    }
+  #endif
   #ifdef CUT_SECTION
   if (dot(vec4(surface,1.),cutPlane)<0.) discard;
   #endif
@@ -2060,7 +2118,7 @@ void main() {
     lit=lid*illumination*(1.-.38*crease)*(.5+coarse);
   }else
   #endif
-  #if defined(BEASTFOLK) && defined(CHIMERA_GAZE) && !defined(SOLID_SKIN)
+  #if defined(BEASTFOLK) && defined(CHIMERA_GAZE) && !defined(SOLID_SKIN) && !defined(FOLK_SPLAT)
   if(metal==-6.){
     if(rr>=1.)discard;
     lit=eyeball(unitSurface,normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*unitSurface),viewDirection,key,sky,emberLight);
@@ -2362,17 +2420,17 @@ void main() {
   ${cyclopsLighting}
   }
   #endif
-  #if defined(BEASTFOLK) && defined(SOLID_SKIN)
+  #if defined(BEASTFOLK) && (defined(SOLID_SKIN) || defined(FOLK_SPLAT))
   vec3 litPigment=baseColor;
   {
   ${folkLighting}
   }
   #endif
-  #if defined(HORN_GRAIN) && (defined(CYCLOPS_HIDE) || (defined(BEASTFOLK) && defined(SOLID_SKIN)))
+  #if defined(HORN_GRAIN) && (defined(CYCLOPS_HIDE) || (defined(BEASTFOLK) && (defined(SOLID_SKIN) || defined(FOLK_SPLAT))))
   // The pores of the skin around it hardly show on horn.
   hornPigment=mix(litPigment,baseColor*.85,.75);
   #endif
-  #if defined(HORN_GRAIN) && defined(CLAY_SKIN)
+  #if defined(HORN_GRAIN) && (defined(CLAY_SKIN) || defined(FOLK_SPLAT))
   hornOpen=mix(.45,1.,openSkin);
   #endif
   ${hornLighting}
@@ -2560,7 +2618,7 @@ void main() {
   #ifdef GRIZZLY_COAT
     diffusePigment=hidePigment;
   #endif
-  #if defined(CYCLOPS_HIDE) || (defined(BEASTFOLK) && defined(SOLID_SKIN))
+  #if defined(CYCLOPS_HIDE) || (defined(BEASTFOLK) && (defined(SOLID_SKIN) || defined(FOLK_SPLAT)))
     diffusePigment=litPigment;
   #endif
   #ifdef FIGHTER_BLOOD
@@ -2611,6 +2669,8 @@ void main() {
     accent=1.;
   #endif
   #ifdef SWORD_BLADE
+    // Rust is dull. It only takes the light that falls on it.
+    lit=mix(lit,mix(vec3(.085,.026,.011),vec3(.33,.125,.036),flake)*illumination,.96*rusty);
     if(surface.y>=${greatsword.heel} && killPulse.x>.0001){
       float along=(surface.y-${greatsword.heel})/cuttingLength + surface.x*.34;
       float band=(along-mix(-.13,1.15,killPulse.y))/.081;

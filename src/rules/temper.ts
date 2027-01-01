@@ -29,7 +29,7 @@ const { clamp, damp, smoothstep } = MathUtils, { atan2, cos, floor, hypot, max, 
 export const hasWits = () => Study.wits[arena] === 1;
 // How many seconds each act takes. A hyena first has to walk to what it smells.
 export const actSeconds: Record<ActKind, number> = { howl: 1.8, glare: 1, feint: .78, cackle: 1.25, shy: .44, bolt: 1.2, sniff: 2.1, cringe: 1.2,
-  taunt: 1.9, clap: 1.3, fake: 1.1, tantrum: 1.5, scamper: 1.0, paw: 1.25, charge: 1.45, skid: .75, daze: 2.4, duel: 1.9, shove: .7, bellow: 1.5, lurk: 9 };
+  taunt: 1.9, clap: 1.3, fake: 1.1, tantrum: 1.5, scamper: 1.0, paw: 1.25, charge: 2.6, skid: .75, daze: 2.4, duel: 1.9, shove: .7, bellow: 1.5, lurk: 9 };
 const isWolf = (e: Entity) => Enemy.form[e] === wolfFolk, isHyena = (e: Entity) => Enemy.form[e] === hyenaFolk;
 export const hasTemper = (e: Entity) => isWolf(e) || isHyena(e);
 export const actOf = (e: Entity) => Acting.has(e) ? Acting.act.of(e) : undefined;
@@ -280,7 +280,7 @@ export function planMove(e: Entity, prey: Entity, range: number): Move | undefin
   const wide = smoothstep(Math.abs(Temper.place[e]), .5, 1.6), ahead = comes ? .3 : (.25 + .95 * wide) * smoothstep(d, 2, 6);
   const lx = Position.x[e] - Position.x[prey] - ahead * observed.x[prey], lz = Position.z[e] - Position.z[prey] - ahead * observed.y[prey], far = max(.05, hypot(lx, lz));
   const beat = now / 1.02 + .37 * (Enemy.variant[e] % 17), prowls = .30 * sin(.9 * now + 1.7 * (Enemy.variant[e] % 11));
-  const hold = wolf ? 4.5 : hyena ? 3.9 : isRam(e) ? 6.4 : range + 1.6, off = turnTo(atan2(lz, lx), Runner.course[prey] + PI + Temper.place[e] + prowls * (1 - chased));
+  const hold = wolf ? 4.5 : hyena ? 3.9 : isRam(e) ? 7.6 : range + 1.6, off = turnTo(atan2(lz, lx), Runner.course[prey] + PI + Temper.place[e] + prowls * (1 - chased));
   // It comes straight in from its own side, and goes round in a wide arc to reach another.
   const at = comes ? (wolf ? .78 : .8) * range : hold + 1.1 * min(1, Math.abs(off) / 1.6), round = comes ? .3 * clamp(off, -.8, .8) : clamp(1.5 * off, -1.25, 1.25);
   const radial = clamp((far - at) * .8, -1, 1), rx = lx / far, rz = lz / far;

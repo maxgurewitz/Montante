@@ -168,14 +168,14 @@ A run and every other fixture use the same strikes. The same moment always gets 
 2. You back away: a wide cut at full reach.
 3. The target is ahead, a step away, and nobody else is within 2.5 m in front or to the side, or within 1.2 m of the target: a cut straight down from overhead. He dives past his front foot behind it, and the rear foot swings through to catch him.
 4. The same, but further off than a step: a stab with a long lunge, which lands sooner than a cut.
-5. The target is just out of reach: a step that drives into the cut.
+5. The target is just out of reach when you press, from 3.4 to 4.9 m away: a step that drives into the cut, even if you are already running in. If the run alone takes you to someone upright, it stays an ordinary cut.
 6. The target is well off to the side, and two or more are within 5 m: the overhead crossing again. The sword only goes round him for a crowd, or for a boss that stands open.
 7. You stand beside a boss's body: a level cut.
 8. The part of a boss that you aim at is high: a rising cut.
 9. The target is straight ahead within reach, and alone: the cut from overhead again, with no more than an ordinary step.
 10. Anything else: the usual cuts.
 
-How far to the side the overhead cut and the stab still answer depends on the distance. Within reach any cut gets there, so the aim has to be within 7.5° of straight ahead. From 3.4 m on that widens, to 45° at 4.5 m and 75° at 4.9 m, where no other cut reaches.
+How far to the side the overhead cut and the stab still answer depends on the distance. Within reach any cut gets there, so the aim has to be within 7.5° of straight ahead. From 3.4 to 4.9 m they have the 20° on either side of it, and the cut with the driving step has the rest, as far round as 125°. Further off it is 75°, since nothing but the stab reaches.
 
 The cut from overhead, the stab and the turn about only take who is on their line, so he helps the aim a little sideways, as every cut already does in height. He turns part of the way to whoever is closest to the aim, and ahead of them if they move. An aim more than 12° off gets less of this, and at 25° there is none. It is settled about a quarter of the way into the strike, so a late step aside still gets away. A drag still steers, and wide cuts go exactly where you point.
 

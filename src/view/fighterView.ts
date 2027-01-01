@@ -246,6 +246,13 @@ export class FighterView {
     if (on) figure.injuries!.cover(figure.root.getObjectByName("cape")!);
     this.blood.dress();
   }
+  // The dog alone, where it is at this very moment. The rest of them lies still.
+  drawHound(f: Entity, moment: Moment) {
+    const { hound } = this.kit;
+    if (!hound?.root.visible || !Hound.has(f)) return;
+    this.houndTrack.take(f);
+    hound.draw(f, this.houndTrack, moment, this.clock);
+  }
   // The cloak and the hair have a life of their own. The rules know nothing of it.
   settleCloth(speed: number, glide?: number, roll?: number) {
     const { figure, clock } = this;

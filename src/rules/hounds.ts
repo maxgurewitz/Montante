@@ -124,6 +124,30 @@ export function stepHounds(dt: number) {
     else hunt(f, prey, dt);
   }
 }
+// The run is over. One stays with a fighter who is left where they fell. Where
+// a pack drags them off, `along` which way, it goes after them, close behind
+// their head, and when they are `gone` out of the picture so is it.
+const behindThem = 1.75, besideThem = .28;
+export function mournHounds(dt: number, taken?: Entity, along?: Vector3, gone = false) {
+  for (const f of everyFighter()) {
+    if (!Hound.has(f)) continue;
+    if (Hound.state.of(f) === "leap") { leap(f, dt); continue; }
+    Hound.state.set(f, "heel");
+    if (f === taken && along) trail(f, along, gone, dt); else heel(f, dt);
+  }
+}
+function trail(f: Entity, { x, z }: Vector3, gone: boolean, dt: number) {
+  const at = Hound.at.at(f), master = Position.at(f), dx = at.x - master.x, dz = at.z - master.z;
+  if (gone) { run(f, at.x + x * 4, at.z + z * 4, 6.4, dt); return; }
+  const ahead = dx * x + dz * z, side = dx * z - dz * x < 0 ? -1 : 1;
+  // Whoever has them by the boot is at the other end. It goes round, not over them.
+  const round = ahead > -.9, back = round ? 1.25 : behindThem, out = side * (round ? 1.35 : besideThem);
+  const toX = master.x - x * back + z * out, toZ = master.z - z * back - x * out, distance = Math.hypot(toX - at.x, toZ - at.z);
+  if (round || distance > (Hound.velocity.at(f).length() > .4 ? .2 : .55)) { run(f, toX, toZ, Math.min(houndStats.speed, 1.5 + 3.4 * distance), dt); return; }
+  Hound.velocity.at(f).multiplyScalar(Math.exp(-dt * 9));
+  coast(f, dt);
+  steer(f, heading(-dx, -dz), dt);
+}
 // It stands guard over a fallen fighter, but starts nothing for one who is away,
 // and leaves a pack in peace that only waits for the keeper to go.
 const mayBite = (f: Entity) => Run.stage.of(arena) === "playing" && !sharingGifts() && (isStanding(f) || Downed.has(f));
