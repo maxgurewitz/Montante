@@ -200,7 +200,7 @@ export function releaseAttacks(dt: number) {
     const first = acidReleased(Attacking.before[e]), end = acidReleased(Attacking.cycle[e]);
     if (end > first) bodyOf(e).acidMouth!.getWorldPosition(origin);
     for (let i = first; i < end; i++) emitDrop(Spit.stream[e], origin, Spit.aim.at(e), i);
-    if (Attacking.cycle[e] >= 1) finish(e, (1.25 + roll(e) * .65) * 1.3);
+    if (Attacking.cycle[e] >= 1) finish(e, (1.25 + roll(e) * .65) * 1.625);
   }
   for (const e of bows) {
     if (passed(e, greatbow.release)) {

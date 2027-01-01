@@ -339,7 +339,7 @@ export const Enemy = component("Enemy", group({
 // What an enemy is like between its attacks. See temper.ts.
 export const actKinds = ["howl", "glare", "feint", "cackle", "shy", "bolt", "sniff", "cringe",
   // The macaque, the ram, the Minotaur and the crocodile, in ways.ts.
-  "taunt", "clap", "fake", "tantrum", "scamper", "paw", "charge", "skid", "daze", "duel", "shove", "bellow", "lurk"] as const;
+  "taunt", "clap", "fake", "tantrum", "scamper", "paw", "charge", "skid", "daze", "stumble", "duel", "shove", "bellow", "lurk"] as const;
 export type ActKind = typeof actKinds[number];
 export const Temper = component("Temper", group({
   // How far its head is turned to its prey, how low it stalks and how it cowers.

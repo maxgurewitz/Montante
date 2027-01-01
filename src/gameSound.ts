@@ -948,6 +948,7 @@ export class GameSound {
     else if (act==="paw") { say("goat","Stalk",.64,.78); say("goat","Stalk",.52,.84,.5); this.bullHoof(actor,.3); }
     else if (act==="charge") say("goat","Attack",.82,.86);
     else if (act==="daze") say("goat","Stalk",.56,.66,.25);
+    else if (act==="stumble") say("goat","Stalk",.46,.72);
     else if (act==="duel") say("goat","Attack",.58,.94);
     else if (act==="bellow") this.bullCall(actor,head,"Charge");
     else if (act==="shove") this.bullCall(actor,head,"Attack");

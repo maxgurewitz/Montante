@@ -12,9 +12,9 @@ import { MeshoptDecoder } from "meshoptimizer/decoder";
 // The rounding is the same either way, to the last bit. The rules measure these
 // shapes, so two players would drift apart over any difference.
 export function baked<T>(name: string, build: () => T): T {
-  const known = pack?.models[name];
-  if (known !== undefined) return thaw(known, pack!) as T;
-  if (pack) console.warn(`The model "${name}" is not in the pack.`);
+  const pack = packs?.find(({ models }) => name in models);
+  if (pack) return thaw(pack.models[name], pack) as T;
+  if (packs) console.warn(`The model "${name}" is not in the packs.`);
   const model = build();
   freeze(model, column => column);
   recorder?.(name, model);
@@ -31,9 +31,9 @@ const kinds = { Float32Array, Uint8Array, Uint16Array, Uint32Array };
 // How many bits each kind of number gets, and 11 for all others. A place is good
 // to a small part of a millimetre.
 const digits: Record<string, number> = { center: 13, position: 14, hideAt: 13, plateBend: 13, plateEdge: 12, pulling: 13, parentBind: 13, rest: 12, root: 12, rotation: 10, map: 10, pigment: 9, dye: 9, lie: 9, outward: 9, tuft: 9 };
-export interface Column { values: Numbers; size: number; low: number[]; places: number[] }
+export interface Column { values: Numbers; size: number; low: number[]; places: number[]; turns: boolean }
 
-function round(values: Float32Array, size: number, name: string): Omit<Column, "values" | "size"> {
+function round(values: Float32Array, size: number, name: string): Pick<Column, "low" | "places"> {
   const low: number[] = [], places: number[] = [];
   for (let c = 0; c < size; c++) {
     let from = Infinity, to = -Infinity, whole = true;
@@ -55,6 +55,64 @@ function round(values: Float32Array, size: number, name: string): Omit<Column, "
   }
   return { low, places };
 }
+
+// A turn is four numbers whose squares make one, so the largest follows from the
+// other three. Those are kept in steps of 1/724, which reaches just far enough:
+// none of them can be more than the root of a half. Beside them stands which one
+// is missing, and its sign.
+const most = 511, step = 724;
+function packTurns(values: Float32Array) {
+  const rows = new Uint16Array(values.length), k = [0, 0, 0, 0], back = new Float32Array(4);
+  for (let i = 0; i < values.length; i += 4) {
+    const write = (left: number, length: number) => {
+      let sum = 0;
+      for (let c = 0; c < 4; c++) {
+        k[c] = c === left ? 0 : Math.max(-most, Math.min(most, Math.round(values[i + c] / length * step))) + 0;
+        sum += k[c] * k[c];
+        back[c] = k[c] / step;
+      }
+      back[left] = (values[i + left] < 0 ? -1 : 1) * Math.sqrt(Math.max(0, 1 - sum / (step * step)));
+    };
+    // What has been rounded before must not change again.
+    let left = 0, same = false;
+    for (; left < 4 && !same; left++) {
+      write(left, 1);
+      same = back.every((x, c) => x === values[i + c]);
+    }
+    if (same) left--;
+    else {
+      const length = Math.sqrt(values[i] * values[i] + values[i + 1] * values[i + 1] + values[i + 2] * values[i + 2] + values[i + 3] * values[i + 3]);
+      left = 0;
+      for (let c = 1; c < 4; c++) if (Math.abs(values[i + c]) > Math.abs(values[i + left])) left = c;
+      write(left, length);
+      values.set(back, i);
+    }
+    for (let c = 0, to = i; c < 4; c++) if (c !== left) rows[to++] = k[c] + 512;
+    rows[i + 3] = left + (values[i + left] < 0 ? 4 : 0);
+  }
+  return rows;
+}
+function unpackTurns(rows: Uint16Array) {
+  const values = new Float32Array(rows.length);
+  for (let i = 0; i < rows.length; i += 4) {
+    const left = rows[i + 3] & 3;
+    let sum = 0;
+    for (let c = 0, from = i; c < 4; c++) {
+      if (c === left) continue;
+      const k = rows[from++] - 512;
+      sum += k * k;
+      values[i + c] = k / step;
+    }
+    values[i + left] = (rows[i + 3] > 3 ? -1 : 1) * Math.sqrt(Math.max(0, 1 - sum / (step * step)));
+  }
+  return values;
+}
+const areTurns = (values: Numbers, size: number, name: string): values is Float32Array<ArrayBuffer> => {
+  if (name !== "rotation" || size !== 4 || !(values instanceof Float32Array)) return false;
+  for (let i = 0; i < values.length; i += 4)
+    if (!(Math.abs(values[i] * values[i] + values[i + 1] * values[i + 1] + values[i + 2] * values[i + 2] + values[i + 3] * values[i + 3] - 1) < .01)) return false;
+  return true;
+};
 
 // ---- Shapes
 // A geometry or an attribute that is used twice is kept once.
@@ -93,28 +151,32 @@ function attribute(from: BufferAttribute, name: string, keep: (column: Column) =
   const { array, itemSize: size } = from, values = array as Numbers;
   if (!(from instanceof BufferAttribute) || from.normalized || !(values.constructor.name in kinds))
     throw Error(`"${name}" is of a kind that can't be baked.`);
+  const column = (at: unknown): Kept => ({ $: "column", id, instanced: from instanceof InstancedBufferAttribute, at: at as number });
+  if (areTurns(values, size, name)) return column(keep({ values: packTurns(values), size, low: [], places: [], turns: true }));
   const { low, places } = values instanceof Float32Array ? round(values, size, name) : { low: [], places: [] };
-  return { $: "column", id, instanced: from instanceof InstancedBufferAttribute, at: keep({ values, size, low, places }) as number };
+  return column(keep({ values, size, low, places, turns: false }));
 }
 
 // ---- The pack
 //   4 bytes   length of the list
 //   list      JSON: every model, and every column that they are made of
 //   the rest  the columns, packed with meshoptimizer's codec for vertices
-export interface PackedColumn { kind: keyof typeof kinds; size: number; count: number; from: number; bytes: number; stride: number; low: number[]; places: number[] }
+export interface PackedColumn { kind: keyof typeof kinds; size: number; count: number; from: number; bytes: number; stride: number; low: number[]; places: number[]; turns: boolean }
 interface Pack { models: Record<string, Kept>; columns: PackedColumn[]; bytes: Uint8Array }
-let pack: Pack | undefined;
+let packs: Pack[] | undefined;
 
-export async function openPack(file: Uint8Array) {
+export async function openPacks(files: readonly Uint8Array[]) {
   await MeshoptDecoder.ready;
-  const start = 4 + new DataView(file.buffer, file.byteOffset).getUint32(0, true);
-  const list = JSON.parse(new TextDecoder().decode(file.subarray(4, start))) as Omit<Pack, "bytes">;
-  pack = { ...list, bytes: file.subarray(start) };
+  packs = files.map(file => {
+    const start = 4 + new DataView(file.buffer, file.byteOffset).getUint32(0, true);
+    const list = JSON.parse(new TextDecoder().decode(file.subarray(4, start))) as Omit<Pack, "bytes">;
+    return { ...list, bytes: file.subarray(start) };
+  });
 }
-export function closePack() { pack = undefined; }
+export function closePacks() { packs = undefined; }
 
-function unpack({ kind, size, count, from, bytes, stride, low, places }: PackedColumn, source: Uint8Array) {
-  const rows = new Uint8Array(count * stride), values = new kinds[kind](count * size);
+function unpack({ kind, size, count, from, bytes, stride, low, places, turns }: PackedColumn, source: Uint8Array) {
+  const rows = new Uint8Array(count * stride), values: Numbers = new kinds[kind](count * size);
   if (count) MeshoptDecoder.decodeVertexBuffer(rows, count, stride, source.subarray(from, from + bytes));
   if (kind === "Float32Array") {
     const numbers = new Uint16Array(rows.buffer), step = stride / 2;
@@ -126,7 +188,7 @@ function unpack({ kind, size, count, from, bytes, stride, low, places }: PackedC
     const numbers = new kinds[kind](rows.buffer), step = stride / numbers.BYTES_PER_ELEMENT;
     for (let i = 0; i < count; i++) for (let c = 0; c < size; c++) values[i * size + c] = numbers[i * step + c];
   }
-  return values;
+  return turns ? unpackTurns(values as Uint16Array) : values;
 }
 function thaw(kept: Kept, from: Pack, seen = new Map<number, unknown>()): unknown {
   const inner = (x: Kept) => thaw(x, from, seen);

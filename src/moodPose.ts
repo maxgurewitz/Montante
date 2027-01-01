@@ -103,6 +103,10 @@ function postureOf({ act, t, age, stalk, fear, way, heat }: Mood, time: number, 
   } else if (act === "daze") {
     const k = smooth(t, .05, .22) * (1 - smooth(t, .80, 1));
     p.lean += .12 * k * sin(3.4 * age); p.sink += .12 * k; p.nod += (.06 + .22 * sin(3.9 * age + 1)) * k; p.cock += .36 * k * sin(3.9 * age); p.jaw += .24 * k;
+  } else if (act === "stumble") {
+    // Out of breath, with its head hanging, until it has found you again.
+    const k = smooth(t, 0, .24) * (1 - smooth(t, .76, 1));
+    p.lean -= (.30 + .05 * sin(7 * age)) * k; p.sink += .13 * k; p.nod -= (.42 + .07 * sin(7 * age + 1)) * k; p.cock += .22 * k * sin(4.2 * age); p.jaw += .26 * k;
   } else if (act === "duel") {
     const rears = smooth(t, .04, .28) * (1 - smooth(t, .34, .42)), proud = smooth(t, .70, .84) * (1 - smooth(t, .88, 1));
     p.lean += .34 * rears + .16 * proud; p.nod += .10 * rears + .20 * proud; p.jaw += .22 * proud; p.sink -= .03 * rears;
@@ -167,6 +171,7 @@ function handOf({ act, t, age, way }: Mood, i: number, phase: number, out: Vecto
   if (act === "scamper") { const beat = sin(2 * PI * (phase + i * .5)); out.set(.46, .52 + .26 * beat, .10); return .9 * spell(t, .12, .82); }
   // It holds its poor head.
   if (act === "daze") { out.set(-.16, .30, .34); return smooth(t, .12, .32) * (1 - smooth(t, .74, .96)); }
+  if (act === "stumble") { out.set(.06, -.72, .22); return .8 * spell(t, .24, .74); }
   if (act === "charge" || act === "skid") { out.set(.40, -.62, -.52); return .8 * (act === "charge" ? smooth(age, 0, .2) : 1 - smooth(t, .1, .7)); }
   if (act === "shove" && near) { const swing = smooth(t, .26, .50); out.set(-.50 + 1.28 * swing, .06 - .10 * swing, .62 - .24 * swing); return spell(t, .22, .72); }
   if (act === "bellow") { const falls = smooth(t, .59, .75); out.set(.78 - .42 * falls, .10 - .80 * falls, .22 + .20 * falls); return smooth(t, .08, .34) * (1 - smooth(t, .78, 1)); }

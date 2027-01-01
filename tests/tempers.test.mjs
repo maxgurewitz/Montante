@@ -67,12 +67,12 @@ test("bodies move without a jolt from one act to the next", () => {
     for (const e of r.living.enemies) {
       if (!isPosed(e) || r.Attacking.has(e) || r.Reeling.has(e)) continue;
       const { head } = bodyOf(e), look = ahead.set(0, 0, -1).applyQuaternion(head.getWorldQuaternion(facing)).clone(), was = last.get(e);
-      if (was) worst = Math.max(worst, look.angleTo(was.look));
-      last.set(e, { look, serial: r.serial(e) });
+      if (was) worst = Math.max(worst, look.angleTo(was.look) - Math.abs(r.Facing.yaw[e] - was.yaw));
+      last.set(e, { look, yaw: r.Facing.yaw[e], serial: r.serial(e) });
     }
   });
-  // A hyena that spins round to run is quick, but the Minotaur is quicker.
-  assert.ok(worst < .38, `a head turned ${worst} in one tick`);
+  // On top of how fast the body turns, which is a lot when a macaque spins round.
+  assert.ok(worst < .30, `a head turned ${worst} in one tick`);
 });
 
 test("a pack stays round a fighter who keeps falling back, and none vanish in plain sight", () => {
@@ -127,6 +127,7 @@ function charge(e, x, z, steers = false) {
   const yaw = Math.atan2(-(x - r.Position.x[e]), -(z - r.Position.z[e]));
   r.Facing.yaw[e] = r.Temper.aim[e] = yaw;
   act(e, "charge", 2.6);
+  r.Temper.grave.x[e] = x; r.Temper.grave.z[e] = z;
   r.Acting.walked[e] = steers ? 0 : 1;
 }
 
@@ -147,14 +148,51 @@ test("a ram bends its run towards you, until it is close", () => {
   const most = r.Health.left[f];
   charge(ram, at.x, at.z + 1.6, true); run(2);
   assert.ok(r.Health.left[f] < most, "from far off it still finds you");
-  // From as near as this it can't any more, and runs on past you.
+  // From as near as this it can't any more.
   ({ f, at, list: [ram] } = stage([ramFolk, 3.4, 0]));
   charge(ram, at.x, at.z + 1.6, true);
   const aim = r.Temper.aim[ram];
-  let far = 0;
-  run(1.6, () => { if (r.Acting.has(ram) && r.Acting.act.of(ram) === "charge") { assert.equal(r.Temper.aim[ram], aim); far = at.x - r.Position.x[ram]; } });
+  run(1, () => { if (r.Acting.has(ram) && r.Acting.act.of(ram) === "charge") assert.equal(r.Temper.aim[ram], aim); });
   assert.equal(r.Health.left[f], most);
-  assert.ok(far > 4, "it can't stop at once");
+});
+
+test("a ram that misses stops next to you, and stumbles for long enough to be cut", async () => {
+  const { openness } = await r.load("/src/rules/ways.ts");
+  for (const grudge of [0, 3]) {
+    const { at, list: [ram] } = stage([ramFolk, 7, 0]);
+    r.Temper.grudge[ram] = grudge;
+    charge(ram, at.x, at.z + 1.6);
+    let open = 0;
+    run(4, () => {
+      if (!r.Acting.has(ram) || r.Acting.act.of(ram) !== "stumble") return;
+      if (openness(ram) === 2) open++;
+      const past = at.x - r.Position.x[ram];
+      assert.ok(past > .2 && past < 1.8, `${past.toFixed(2)} m past`);
+      assert.ok(r.Position.at(ram).distanceTo(at) < 2.5);
+    });
+    assert.ok(open > 66 && open < 80, `${open} ticks, however angry it is`);
+  }
+});
+
+test("a ram makes up its mind before it goes, and the spot where it stops stays there", () => {
+  const { f, at, list: [ram] } = stage([ramFolk, 8, 0]), { grave, aim } = r.Temper;
+  r.Facing.yaw[ram] = Math.PI / 2;
+  act(ram, "paw", 1.25);
+  let held;
+  run(1.9, () => {
+    if (!r.Acting.has(ram) || r.Acting.act.of(ram) === "stumble") return;
+    const charging = r.Acting.act.of(ram) === "charge";
+    if (!charging && 1.25 - r.Acting.age[ram] > .30) return;
+    const now = [grave.x[ram], grave.z[ram], charging ? undefined : aim[ram]];
+    held ??= now;
+    assert.deepEqual(now.slice(0, 2), held.slice(0, 2));
+    if (!charging) { assert.equal(now[2], held[2]); }
+    // He walks off to the side meanwhile.
+    at.z += .05;
+  });
+  assert.ok(held, "it made up its mind");
+  assert.ok(Math.abs(held[0] - at.x) < 1.5);
+  assert.ok(r.Health.left[f] > 0);
 });
 
 test("a ram that misses runs into its own kind, but never kills for you", () => {

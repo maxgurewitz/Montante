@@ -9,7 +9,8 @@ import type { Stage } from "./stage";
 
 async function download(): Promise<ShadeBake> {
   try {
-    return unpackShade(await gather([url], () => {}));
+    const [bytes] = await gather([[url]], "gzip", () => {});
+    return unpackShade(bytes);
   } catch (error) {
     // Whoever stands in the way of the sun still darkens them without it.
     console.warn(error);

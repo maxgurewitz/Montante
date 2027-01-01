@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gunzipSync } from "node:zlib";
 import { BufferAttribute, BufferGeometry, Group, Vector3 } from "three";
 import { createServer } from "vite";
 import { modelPacker } from "../tools/model_pack.mjs";
@@ -19,14 +18,14 @@ const bits = ({ attributes, index, boundingBox, boundingSphere, instanceCount, u
 });
 
 test("a model from the pack is the one that the page would have built, to the last bit", async t => {
-  const get = await load(t), { baked, closePack, freeze, openPack, recordModels } = await get("/src/baked.ts");
+  const get = await load(t), { baked, closePacks, freeze, openPacks, recordModels } = await get("/src/baked.ts");
   const { sculptHound } = await get("/src/houndSculpt.ts"), { growTree } = await get("/src/trees.ts");
   const pack = await modelPacker(freeze);
   recordModels(pack.add);
   const hound = baked("hound", sculptHound), oak = growTree(305, new Vector3());
   recordModels(undefined);
-  t.after(closePack);
-  await openPack(new Uint8Array(gunzipSync(pack.finish())));
+  t.after(closePacks);
+  await openPacks([...pack.finish().values()].map(bytes => new Uint8Array(bytes)));
   assert.deepEqual(bits(baked("hound", never)), bits(hound));
   const again = growTree(305, new Vector3());
   assert.deepEqual(bits(again.geometry), bits(oak.geometry));
@@ -35,7 +34,7 @@ test("a model from the pack is the one that the page would have built, to the la
 });
 
 test("the pack keeps what is shared, whole numbers and odd values, and refuses what it can't keep", async t => {
-  const get = await load(t), { baked, closePack, freeze, openPack, recordModels } = await get("/src/baked.ts");
+  const get = await load(t), { baked, closePacks, freeze, openPacks, recordModels } = await get("/src/baked.ts");
   const pack = await modelPacker(freeze);
   const shape = new BufferGeometry(), spots = new BufferAttribute(new Float32Array([0, -.7391, 4095, .1234567, 0, 12]), 3);
   shape.setAttribute("position", spots).setAttribute("center", spots).setIndex([0, 1, 1]);
@@ -44,8 +43,8 @@ test("the pack keeps what is shared, whole numbers and odd values, and refuses w
   const made = baked("sample", () => ({ shape, twice: shape, hinge: new Vector3(1, 2, .3) }));
   assert.throws(() => baked("group", () => ({ group: new Group() })), /can't hold/);
   recordModels(undefined);
-  t.after(closePack);
-  await openPack(new Uint8Array(gunzipSync(pack.finish())));
+  t.after(closePacks);
+  await openPacks([...pack.finish().values()].map(bytes => new Uint8Array(bytes)));
   const back = baked("sample", never), other = baked("sample", never);
   assert.deepEqual(bits(back.shape), bits(made.shape));
   assert.equal(back.shape, back.twice);
@@ -55,6 +54,38 @@ test("the pack keeps what is shared, whole numbers and odd values, and refuses w
   assert.deepEqual(back.hinge.toArray(), [1, 2, .3]);
   // Every caller gets a copy of its own, because some change theirs.
   assert.notEqual(back.shape, other.shape);
+});
+
+test("turns lose nothing that shows, keep their sign, and are rounded only once", async t => {
+  const get = await load(t), { baked, closePacks, freeze, openPacks, recordModels } = await get("/src/baked.ts");
+  const pack = await modelPacker(freeze), shape = new BufferGeometry(), list = [1, 0, 0, 0, 0, 0, 0, -1, .5, .5, .5, .5, -.5, .5, -.5, .5, Math.SQRT1_2, 0, 0, -Math.SQRT1_2];
+  let seed = 7;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647 - .5;
+  for (let i = 0; i < 5000; i++) { const q = [random(), random(), random(), random()], length = Math.hypot(...q); list.push(...q.map(x => x / length)); }
+  shape.setAttribute("rotation", new BufferAttribute(new Float32Array(list), 4));
+  recordModels(pack.add);
+  const made = baked("turned", () => shape).getAttribute("rotation").array, once = made.slice();
+  assert.ok(list.every((x, i) => Math.abs(x - made[i]) < .004));
+  for (let i = 0; i < made.length; i += 4) assert.ok(Math.abs(Math.hypot(...made.subarray(i, i + 4)) - 1) < 1e-6);
+  baked("again", () => shape);
+  assert.deepEqual(made, once);
+  recordModels(undefined);
+  t.after(closePacks);
+  await openPacks([...pack.finish().values()].map(bytes => new Uint8Array(bytes)));
+  for (const name of ["turned", "again"]) assert.deepEqual(baked(name, never).getAttribute("rotation").array, once);
+});
+
+test("a change to one animal leaves the packs of all others as they were", async t => {
+  const { freeze } = await (await load(t))("/src/baked.ts");
+  const shape = x => new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array([x, 1, 2]), 3));
+  const packs = async bull => {
+    const pack = await modelPacker(freeze);
+    for (const [name, x] of [["part/enemy0/head/0/0", bull], ["part/enemy3/head/0/0", 1], ["cyclops/head", 2], ["outfit/spine", 3], ["hound", 4]]) pack.add(name, shape(x));
+    return pack.finish();
+  };
+  const before = await packs(5), after = await packs(6);
+  assert.deepEqual([...before.keys()], ["cyclops", "enemy0", "enemy3", "fighter", "world"]);
+  for (const [group, bytes] of before) assert.equal(bytes.equals(after.get(group)), group !== "enemy0", group);
 });
 
 test("the page breathes between the parts of a long job, and draws them all in order", async t => {

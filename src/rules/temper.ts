@@ -28,7 +28,7 @@ import { afterWay, bereave, calm, commits, considerWay, goOnWay, isApe, isCroc, 
 const { clamp, damp, smoothstep } = MathUtils, { atan2, cos, floor, hypot, max, min, PI, sin } = Math;
 // How many seconds each act takes. A hyena first has to walk to what it smells.
 export const actSeconds: Record<ActKind, number> = { howl: 1.8, glare: 1, feint: .78, cackle: 1.25, shy: .44, bolt: 1.2, sniff: 2.1, cringe: 1.2,
-  taunt: 1.9, clap: 1.3, fake: 1.1, tantrum: 1.5, scamper: 1.0, paw: 1.25, charge: 2.6, skid: .75, daze: 2.4, duel: 1.9, shove: .7, bellow: 1.5, lurk: 9 };
+  taunt: 1.9, clap: 1.3, fake: 1.1, tantrum: 1.5, scamper: 1.0, paw: 1.25, charge: 2.6, skid: .75, daze: 2.4, stumble: 1.2, duel: 1.9, shove: .7, bellow: 1.5, lurk: 9 };
 const isWolf = (e: Entity) => Enemy.form[e] === wolfFolk, isHyena = (e: Entity) => Enemy.form[e] === hyenaFolk;
 export const hasTemper = (e: Entity) => isWolf(e) || isHyena(e);
 export const actOf = (e: Entity) => Acting.has(e) ? Acting.act.of(e) : undefined;
