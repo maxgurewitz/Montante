@@ -120,6 +120,8 @@ The title, menus, settings, encyclopedia, clearing, invites and saved runs are o
 
 The code in `src` carves every creature, garment, tree and gift. That takes seconds, so a build does it once and packs the finished shapes into one file, which the loading screen downloads. [The publishing workflow](.github/workflows/pages.yml) has a step for it and keeps the file until a source changes. Nothing baked is checked in.
 
+Cloudflare takes no file of more than 25 MiB. So the build cuts the finished file into parts of up to 8 MiB, which the game fetches together and joins again. `node tools/file_sizes.mjs dist` looks at every file of a build. It warns from 20 MiB and fails above 25, and nothing is published then.
+
 ```ts
 const shape = baked("hound", sculptHound);  // from the file, or carved here if there is none
 ```
