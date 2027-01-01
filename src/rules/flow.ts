@@ -1,6 +1,6 @@
 import { MathUtils, Vector3 } from "three";
 import { cutEnd } from "../motion";
-import { type FlowMove, flows, leadWheel, queueFlow, wheelDownright, wheelFlowing, wheelResting, wheelSpinning, wheelThrusting } from "../wheelingStroke";
+import { type FlowMove, flows, leadWheel, queueFlow, usesPommel, wheelDownright, wheelFlowing, wheelResting, wheelSpinning, wheelThrusting } from "../wheelingStroke";
 import { pistolBusy, pistolRecovering } from "./arsenal";
 import { bossesSeen } from "./companionSenses";
 import type { Entity } from "./ecs";
@@ -102,7 +102,7 @@ export function followKill(f: Entity) {
   if (Flow.owed[f]) {
     if (now - Flow.felledAt[f] > answerWithin) Flow.owed[f] = 0;
     // Somebody right up against him gets the pommel, whoever fell before that.
-    else if (wheel && swingOf(f) >= answerFrom && Wheeling.queued.of(f) === "pommel") Flow.owed[f] = 0;
+    else if (wheel && swingOf(f) >= answerFrom && usesPommel(Wheeling.queued.of(f))) Flow.owed[f] = 0;
     else if (wheel ? !isUnwinding(f) && !queuesFlow(f) && swingOf(f) >= answerFrom : idle(f)) {
       const pressed = wheel && Wheeling.queued.of(f) ? Wheeling.inputHeading[f] : undefined;
       const chosen = pressed === undefined && !Flow.spare[f] ? chooseRest(f) : chooseCut(f, pressed) ?? (pressed === undefined ? chooseRest(f) : undefined);

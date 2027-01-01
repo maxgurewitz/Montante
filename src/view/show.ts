@@ -295,6 +295,10 @@ export class Show implements Screen {
       if (!this.isMine(who)) return;
       this.stage.shakeBy(.10);
     },
+    pierced: (who, into, blow) => {
+      this.field.pierced(who, into, blow);
+      if (this.isMine(who)) this.stage.shakeBy(.08);
+    },
     cut: (who, blow, lethal, first) => {
       if (first) this.stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), lethal);
       // The others say themselves whose blood it was.

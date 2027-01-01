@@ -21,7 +21,7 @@ import { chooseTargets, grantAttackSlots, moveEnemies, sizeUp, slideBack, steer,
 import { nearest } from "./hunt";
 import { cameraOf, viewOf } from "./input";
 import { giveLuck, roll } from "./luck";
-import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
+import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Pinned, Position, Reeling, Run, seatOf,
   SpawnBag, Spit, Study, Sword, Temper, Velocity, Wave, Wounded, type AttackKind } from "./schema";
 import { arrival, stepTempers, witness } from "./temper";
 import type { ShotCues, ShotKind } from "./shots";
@@ -219,7 +219,10 @@ function wound(e: Entity, i: number) {
   const blow = blowIn(Hits, i), [a, b] = Hits.patched[i] ? trianglesOf(i) : [], depth = a && Hits.depth[i];
   const told: Struck = { skin: Hits.joint[i], carry, strike: Hits.strike[i], source, ranged, depth, a, b };
   const past = source === "sword" ? cutInto(by, e) : undefined;
-  if (source === "pommel") fx.pommel(by, e, blow.point, outward.set(blow.travel.x, blow.travel.z).normalize());
+  // That one was told when it went in.
+  const pinned = Pinned.has(e) && Pinned.strike[e] === Hits.strike[i] && Pinned.by[e] === by;
+  if (pinned) Pinned.remove(e);
+  else if (source === "pommel") fx.pommel(by, e, blow.point, outward.set(blow.travel.x, blow.travel.z).normalize());
   const left = Health.left[e] = Math.max(0, Health.left[e] - Hits.damage[i]);
   if (left <= 0) {
     Run.kills[arena]++;

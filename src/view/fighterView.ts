@@ -22,7 +22,7 @@ import { blast, drawOf } from "../rules/arsenal";
 import type { Entity } from "../rules/ecs";
 import { gaitOf, healthOf, isHere, liftOf, maxHealth, owns } from "../rules/fighter";
 import { arena, Study, Away, Belongings, Bomb, BombBelt, BombCast, Downed, Drawing, flying, Gait, GiftWalk, Hound, Knocked, Leaping, Lift, Position, Refill, Runner, type Seat, Shoved,
-  SlamWave as Wave, Staggered, Swinging, Sword, TurnPlant, Whirling } from "../rules/schema";
+  Sliding, SlamWave as Wave, Staggered, Swinging, Sword, TurnPlant, Wheeling, Whirling } from "../rules/schema";
 import { heave, shoveArrival } from "../rules/tether";
 import { step as tickSeconds } from "../rules/time";
 import { wood } from "../rules/wood";
@@ -31,6 +31,7 @@ import { SlamWave } from "../slamWave";
 import { FighterBlood } from "../spatter";
 import { groundY } from "../world";
 import { fallRollProgress } from "../playerKnockdown";
+import { wheelSlide } from "../wheelingStroke";
 import { whirlWeight } from "../whirlwind";
 import { Kit } from "./kit";
 import { HoundTrack, isPetted } from "./houndView";
@@ -345,17 +346,21 @@ export class FighterView {
     this.bootWind.updatePoints(dt, boost > 0, this.left, this.right, boost * 1.32);
     this.sprint.update(dt, breeze > 0, shoulders[0], shoulders[1], (.78 + .45 * boost) * breeze);
   }
+  // How hard he scrapes over the ground, sliding past somebody or planting a boot to turn.
+  private scrapes(f: Entity) {
+    return Sliding.has(f) ? .9 * wheelSlide(Wheeling, f) * Math.min(1, Runner.velocity.at(f).length() / 4) : Gait.skid[f];
+  }
   // Grass bends, water parts and the ground tears under them.
   private wade(f: Entity, dt: number) {
     const { stage, at, dirt, clock } = this, { ponds, sound } = stage, velocity = Runner.velocity.at(f), leaping = Leaping.has(f);
-    const speed = velocity.length(), effort = Math.min(1, speed / sprintSpeed), aloft = leaping || rebounds(f), skid = Gait.skid[f];
+    const speed = velocity.length(), effort = Math.min(1, speed / sprintSpeed), aloft = leaping || rebounds(f), skid = this.scrapes(f), sliding = Sliding.has(f) && skid > .25;
     this.skidStalks = 0;
     this.plough(f, dt, !aloft && !Knocked.has(f) && isHere(f));
     if (Knocked.has(f) || !isHere(f)) { this.slide.end(); return; }
     if (ponds && !aloft && speed > 2.1 && ponds.wet(at.x, at.z)) ponds.field.disturb(at.x, at.z, .27, Math.min(.32, dt * speed * .72));
     if (!leaping && at.y < .2)
       this.skidStalks = stage.press(at, velocity.x, velocity.y, .60 + .23 * effort + .29 * skid, .75 + .22 * effort + .3 * skid);
-    if (!TurnPlant.has(f) || aloft || Staggered.has(f) || TurnPlant.elapsed[f] >= .96 * TurnPlant.duration[f]) { this.slide.end(); return; }
+    if (aloft || Staggered.has(f) || !sliding && (!TurnPlant.has(f) || TurnPlant.elapsed[f] >= .96 * TurnPlant.duration[f])) { this.slide.end(); return; }
     if (ponds?.wet(at.x, at.z)) {
       this.slide.end();
       if (clock < this.nextSplash) return;
@@ -364,8 +369,12 @@ export class FighterView {
       this.nextSplash = clock + .16;
       return;
     }
-    const boot = dirt.boots[TurnPlant.foot[f]];
+    const boot = dirt.boots[sliding ? this.leads(f) : TurnPlant.foot[f]];
     this.slide.drag(boot, clock, skid, stage.wilds?.liftOf(at));
+  }
+  // The boot that goes first as he slides.
+  private leads(f: Entity) {
+    return Sliding.side[f] < 0 ? 0 : 1;
   }
   // Boots leave a trail between their prints wherever they don't clear the snow.
   private plough(f: Entity, dt: number, walking: boolean) {
@@ -392,11 +401,11 @@ export class FighterView {
   // What only the player who is here hears of their own feet.
   hearFeet(f: Entity, playing: boolean) {
     const { stage: { sound, ponds }, at, dirt } = this, leaping = Leaping.has(f), upright = playing && !Knocked.has(f), { arc } = Leaping;
-    const skid = upright && !leaping ? Gait.skid[f] : 0, pace = Runner.velocity.at(f).length() / sprintSpeed;
+    const skid = upright && !leaping ? this.scrapes(f) : 0, pace = Runner.velocity.at(f).length() / sprintSpeed;
     sound.hearIce(ponds?.nearIce(at.x, at.z, this.mark) ? this.mark : undefined, this.clock);
     sound.glide(upright && leaping && arc.glideSeconds[f] && arc.height[f] > 0 ? arc.glide[f] : 0, pace);
     sound.skid(skid && ponds?.wet(at.x, at.z) ? 0 : skid, pace,
-      skid > .025 && Gait.plant.on[f] ? dirt.bootContact(Gait.plant.foot[f]) : undefined, this.skidStalks);
+      skid > .025 && (Sliding.has(f) || Gait.plant.on[f]) ? dirt.bootContact(Sliding.has(f) ? this.leads(f) : Gait.plant.foot[f]) : undefined, this.skidStalks);
   }
 
   // ---- The fairy

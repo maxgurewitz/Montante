@@ -1,72 +1,128 @@
+import { bodyRadius, heading } from "./footing";
 import { poseEnemy, skullOf } from "./bodies";
 import { addEnemy } from "./enemies";
 import { destroy, type Entity } from "./ecs";
 import { healthOf, isStanding, maxHealth, setYaw, steady, swingOf } from "./fighter";
 import { type Foe, formOf } from "./fixtures";
 import { cutShort } from "./flow";
-import { heading } from "./footing";
 import { viewOf } from "./input";
 import { land } from "./land";
 import { perform } from "./moves";
+import { slidePast } from "./relics";
 import { arena, Drill, Drawing, Enemy, Facing, fighterAt, flying, Health, Knocked, Leaping, living, Position, Runner, Study, Sword, Velocity, Wave, Whirling } from "./schema";
 import { step } from "./time";
 import { wood } from "./wood";
 
-// A demonstration of the pommel. Somebody stands right up against the fighter and
-// waits for it, and the ordinary rules do the rest. Whoever lives through it is
-// put back for another, and the next one begins from the other guard.
-const apart = .85, settles = .45, rests = .8;
+// A demonstration of one strike. Somebody stands where it needs them and waits for
+// it, and the ordinary rules do the rest. Whoever lives through it is put back for
+// another, and the next one begins from the other guard.
+const settles = .45, rests = .8;
 // He stands across the picture, so that the arms and the hilt can be seen.
 const across = 1;
-const usual: Foe = "hyena";
-// Who has a head low enough for it.
-export const inReach = (foe: Foe | undefined) => !!foe && lowHeads.includes(foe);
-const lowHeads: readonly Foe[] = ["hyena", "monkey"];
+type Shown = NonNullable<ReturnType<typeof Study.shown.of>>;
+interface Setup {
+  // Who it can be shown on, the usual one first.
+  foes: readonly Foe[];
+  // How far away the first one stands, and how far behind it the second.
+  apart: number; behind?: number;
+  // That is how far its head is, and not its middle.
+  head?: true;
+  // How much he has left of his health.
+  health?: number;
+  // He takes a run at them.
+  runs?: true;
+}
+const setups: Record<Shown, Setup> = {
+  pommel: { foes: ["hyena", "monkey"], apart: .85, head: true },
+  drink: { foes: ["hyena", "monkey"], apart: .85, head: true, health: .45 },
+  skewer: { foes: ["goat", "bull", "wolf", "jackal", "hyena", "crocodile", "turkey-vulture", "monkey"], apart: 3.5, behind: 1.6 },
+  slide: { foes: ["bull", "goat", "jackal", "wolf", "crocodile"], apart: 11.5, runs: true },
+};
+const setup = () => setups[Study.shown.of(arena)];
+export const shownOn = (what: Shown) => setups[what].foes;
 
 export const drilling = () => Drill.has(arena);
-const there = () => { const e = Drill.foe[arena]; return e && Enemy.has(e) ? e : 0; };
+const still = (e: Entity) => e && Enemy.has(e) ? e : 0;
+const there = () => still(Drill.foe[arena]);
 const toward = (f: Entity, e: Entity) => heading(Position.x[e] - Position.x[f], Position.z[e] - Position.z[f]);
 // Any click will do, wherever it points.
 export const drillHeading = (f: Entity) => drilling() && there() ? toward(f, there()) : undefined;
+// The click that only sets him off.
+export function drillSetsOff() {
+  if (!drilling() || !setup().runs || Drill.stage.of(arena) !== "ready") return false;
+  next("run");
+  return true;
+}
+// Where he runs without anybody at the controls.
+export function drillRun(f: Entity): { x: number; z: number } | undefined {
+  if (!drilling() || !setup().runs) return;
+  const way = Drill.stage.of(arena) === "run" && there() ? toward(f, there()) : undefined;
+  return way === undefined ? { x: 0, z: 0 } : { x: -Math.sin(way), z: -Math.cos(way) };
+}
 // From the beginning.
 export function drillAgain() {
   if (!drilling()) return;
   Drill.remove(arena);
 }
+const next = (stage: "ready" | "run" | "on" | "after") => { Drill.stage.set(arena, stage); Drill.age[arena] = 0; };
 
-// The nearest place where neither a tree nor tall grass hides him.
-function clearing({ x, z }: { x: number; z: number }) {
+// The nearest place where neither a tree nor tall grass hides him, and the way
+// that he faces there. A run needs room from one end to the other.
+const track = 17;
+function clearing({ x, z }: { x: number; z: number }, yaw: number) {
+  const { runs } = setup(), ways = runs ? [0, .4, -.4, .8, -.8, 1.2, -1.2] : [0];
+  const clear = (at: { x: number; z: number }, way: number) => {
+    const end = { x: at.x - track * Math.sin(way), z: at.z - track * Math.cos(way) };
+    return !wood.firstImpact(Position.at(fighterAt(0)).clone().set(at.x, 0, at.z), end.x - at.x, end.z - at.z, bodyRadius + 1.3) && wood.open(end.x, end.z, 3) &&
+      [.3, .6, .85].every(share => land().tallGrass(at.x + share * (end.x - at.x), at.z + share * (end.z - at.z), 1.6) <= .2);
+  };
   for (const [room, grass] of [[6, .04], [6, .15], [5, 1]]) for (let ring = 0; ring < 12; ring++) for (let i = 0; i < 1 + 6 * ring; i++) {
     const round = 2 * Math.PI * i / (1 + 6 * ring), place = { x: x + 2.5 * ring * Math.cos(round), z: z + 2.5 * ring * Math.sin(round) };
-    if (wood.open(place.x, place.z, room) && land().tallGrass(place.x, place.z, 2.6) <= grass) return place;
+    if (!wood.open(place.x, place.z, runs ? 3 : room) || land().tallGrass(place.x, place.z, runs ? 1.6 : 2.6) > grass) continue;
+    for (const turn of ways) if (!runs || clear(place, yaw + turn)) return { ...place, yaw: yaw + turn };
   }
-  return { x, z };
+  return { x, z, yaw };
+}
+// Somebody new, or whoever is still standing there.
+function stand(last: Entity, f: Entity, far: number, form: number): Entity {
+  const yaw = Drill.yaw[arena], x = Drill.x[arena] - far * Math.sin(yaw), z = Drill.z[arena] - far * Math.cos(yaw), e = last || addEnemy(form, x, z, Position.at(f));
+  Position.at(e).set(x, 0, z);
+  Facing.yaw[e] = yaw + Math.PI;
+  poseEnemy(e);
+  return e;
 }
 function laySceneFor(f: Entity) {
-  for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) if (e !== there()) destroy(e);
+  const { foes, apart, behind, head, health = 1, runs } = setup(), { x, z, yaw } = Drill, first = there(), second = still(Drill.other[arena]);
+  for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) if (e !== first && e !== second) destroy(e);
   Wave.queued[arena] = 0;
   if (swingOf(f) >= 0) cutShort(f);
   for (const what of [Knocked, Leaping, Whirling, Drawing]) what.remove(f);
   steady(f);
-  const { x, z, yaw } = Drill;
   Position.at(f).set(x[arena], 0, z[arena]);
   Runner.velocity.at(f).set(0, 0);
   setYaw(f, yaw[arena]);
   Sword.side[f] = Drill.side[arena];
-  if (healthOf(f) > 0) Health.left[f] = maxHealth;
-  const at = [x[arena] - apart * Math.sin(yaw[arena]), z[arena] - apart * Math.cos(yaw[arena])] as const;
-  const asked = Study.foe.of(arena), e = there() || addEnemy(formOf(inReach(asked) ? asked! : usual), ...at, Position.at(f));
-  // So that its head is right in front of his.
-  Position.at(e).set(at[0], 0, at[1]);
-  Facing.yaw[e] = yaw[arena] + Math.PI;
-  poseEnemy(e);
-  const skull = skullOf(e), near = apart - Math.hypot(skull.x - x[arena], skull.z - z[arena]) * Math.sign(-Math.sin(yaw[arena]) * (skull.x - x[arena]) - Math.cos(yaw[arena]) * (skull.z - z[arena]));
-  Position.at(e).x -= near * Math.sin(yaw[arena]);
-  Position.at(e).z -= near * Math.cos(yaw[arena]);
-  poseEnemy(e);
-  Drill.foe[arena] = e;
+  if (healthOf(f) > 0) Health.left[f] = health * maxHealth;
+  const asked = Study.foe.of(arena), form = formOf(asked && foes.includes(asked) ? asked : foes[0]), e = Drill.foe[arena] = stand(first, f, apart, form);
+  Drill.other[arena] = behind ? stand(second, f, apart + behind, form) : 0;
+  if (head) {
+    // So that its head is right in front of his.
+    const skull = skullOf(e), near = apart - Math.hypot(skull.x - x[arena], skull.z - z[arena]) * Math.sign(-Math.sin(yaw[arena]) * (skull.x - x[arena]) - Math.cos(yaw[arena]) * (skull.z - z[arena]));
+    Position.at(e).x -= near * Math.sin(yaw[arena]);
+    Position.at(e).z -= near * Math.cos(yaw[arena]);
+    poseEnemy(e);
+  }
   Drill.stage.set(arena, "set");
   Drill.age[arena] = 0;
+}
+// He has come up at the other end, and runs back from there.
+function turnRound(f: Entity) {
+  const { x, z, yaw } = Drill, far = track - 3, end = { x: x[arena] - far * Math.sin(yaw[arena]), z: z[arena] - far * Math.cos(yaw[arena]) };
+  x[arena] = Position.x[f];
+  z[arena] = Position.z[f];
+  // Back to where he started from, whichever way he has drifted since.
+  yaw[arena] = heading(Drill.from.x[arena] - x[arena], Drill.from.y[arena] - z[arena]);
+  Drill.from.at(arena).set(end.x, end.z);
 }
 
 export function stepDrill() {
@@ -74,29 +130,40 @@ export function stepDrill() {
     if (drilling()) { Drill.remove(arena); Wave.ranksHoldUntil[arena] = 0; }
     return;
   }
-  const f = fighterAt(0);
+  const f = fighterAt(0), { runs } = setup();
   if (!drilling()) {
-    Drill.add(arena, { ...clearing(Position.at(f)), yaw: viewOf(0).yaw + across, side: 1 });
+    const place = clearing(Position.at(f), viewOf(0).yaw + across);
+    // A run begins from his left, so that he goes by on this side of them each time.
+    Drill.add(arena, { ...place, from: { x: place.x, y: place.z }, side: runs ? -1 : 1 });
     laySceneFor(f);
   }
   Wave.ranksHoldUntil[arena] = Infinity;
   for (const e of living.enemies) Velocity.at(e).set(0, 0, 0);
-  const age = Drill.age[arena] += step, next = (stage: "ready" | "on" | "after") => { Drill.stage.set(arena, stage); Drill.age[arena] = 0; };
+  const age = Drill.age[arena] += step, strikes = () => { perform(f, { k: "strike" }); Sword.owned[f] = 0; };
   if (!isStanding(f)) return;
   switch (Drill.stage.of(arena)) {
     case "set":
       if (age > settles) next("ready");
       return;
     case "ready":
-      if (Study.drillAuto[arena]) { perform(f, { k: "strike" }); Sword.owned[f] = 0; }
+      if (Study.drillAuto[arena]) if (runs) next("run"); else strikes();
       if (swingOf(f) >= 0) next("on");
       return;
+    case "run": {
+      const e = there(), far = e ? Math.hypot(Position.x[e] - Position.x[f], Position.z[e] - Position.z[f]) : 0;
+      // When he is half a second away from them, or close by without the moccasins.
+      const near = far < .48 * Runner.velocity.at(f).length() + .45;
+      if (swingOf(f) < 0 && (!e || near && slidePast(f, toward(f, e), Sword.side[f]) || far < 3)) strikes();
+      if (swingOf(f) >= 0) next("on");
+      return;
+    }
     case "on":
       if (swingOf(f) < 0) next("after");
       return;
     case "after":
       if (age < rests || swingOf(f) >= 0) return;
       Drill.side[arena] *= -1;
+      if (runs) turnRound(f);
       laySceneFor(f);
   }
 }

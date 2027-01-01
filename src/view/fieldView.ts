@@ -526,6 +526,13 @@ export class FieldView {
     beast.reeling = true;
     if (!blunt) return this.remains.spray(blow, false, fig.wounds);
   }
+  // The sword is in it, and stays there for a moment.
+  pierced(by: Entity, e: Entity, blow: Blow) {
+    const beast = this.find(e);
+    this.stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), false);
+    this.stain(blow, false);
+    if (beast) this.remains.spray(blow, false, beast.fig.wounds);
+  }
   // It was on its way to him, and doesn't stop for dying.
   carried(e: Entity, past: T.Vector2, pace = 5.5) {
     const beast = this.find(e);
