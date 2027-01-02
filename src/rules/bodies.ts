@@ -1,6 +1,6 @@
 import { Vector3 } from "three";
 import { advanceMelee, bestiary, crocForm, gazeOf, headSizeOf, jackalForm, type JackalMove, ramFolk, strikeBeat } from "../bestiary";
-import { type BeastMoment, BeastRig, forgetPose, headCenter, meleePoints, poseBeast, type Recoil } from "../beastPose";
+import { type BeastMoment, BeastRig, forgetPose, headCenter, meleePoints, poseBeast, type Recoil, tossed } from "../beastPose";
 import { mainBlast } from "../cinderBombs";
 import { heavyAttacks } from "../heavyAttack";
 import { rhythmOf } from "../motion";
@@ -46,7 +46,9 @@ const billYaw = (e: Entity) => turnTo(Facing.yaw[e], heading(Spit.aim.x[e] - Pos
 export const spitYawOf = (e: Entity) => Spit.has(e) ? billYaw(e) : Reeling.has(e) ? Reeling.spitYaw[e] : 0;
 export function recoilOf(e: Entity): Recoil | undefined {
   if (!Reeling.has(e)) return;
-  const { x, z, strength, drop, air, interruptedSpit } = readRow(Reeling, e) as Omit<Recoil, "phase">;
+  const { x, z, strength, drop, air, interruptedSpit, toss } = readRow(Reeling, e) as Omit<Recoil, "phase">, t = Reeling.age[e] / Reeling.duration[e];
+  // It flies first, and its knees give when it is down.
+  if (toss) return { x, z, strength: t < tossed ? 0 : 1, drop: 1, air: 0, interruptedSpit, toss: t < tossed ? toss : 0, phase: t < tossed ? t / tossed : (t - tossed) / (1 - tossed) };
   return { x, z, strength, drop, air, interruptedSpit, phase: Reeling.age[e] / Reeling.duration[e] };
 }
 const moment: BeastMoment = { stride: Beast, archer: Archer, e: 0, time: 0, last: NaN, cycle: -1, side: 1, throwPhase: -1, heavy: false,

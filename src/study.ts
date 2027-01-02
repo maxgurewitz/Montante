@@ -187,7 +187,7 @@ export class StudyTools {
     // Whatever it takes for that strike is put on with it.
     this.shown.onchange = () => {
       this.shown.blur();
-      const box = { drink: this.amethyst, skewer: this.point, slide: this.moccasins }[this.shown.value];
+      const box = { drink: this.amethyst, brace: this.point, slide: this.moccasins }[this.shown.value];
       if (box && !box.checked) { box.checked = true; box.dispatchEvent(new Event("change")); }
       fight();
     };
@@ -350,7 +350,7 @@ export class StudyTools {
   }
   // A strike is being shown, which one that is, and how fast the whole game goes there.
   private get shows() { return !!this.scene.pommel && this.demo.checked || !!this.scene.relics && !!this.shown.value; }
-  private get strike() { return this.scene.relics && this.shown.value ? this.shown.value as "drink" | "skewer" | "slide" : "pommel"; }
+  private get strike() { return this.scene.relics && this.shown.value ? this.shown.value as "drink" | "brace" | "slide" : "pommel"; }
   get pace() { return devFixtures && (this.scene.pommel || this.scene.relics) ? Number(this.speed.value) : 1; }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 

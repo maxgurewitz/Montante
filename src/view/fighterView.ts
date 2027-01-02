@@ -225,7 +225,8 @@ export class FighterView {
     }
     this.figure.root.updateMatrixWorld(true);
     this.blood.land();
-    this.kit.gemFlash.value = Math.max(0, this.kit.gemFlash.value - dt * 4);
+    this.kit.calmGem(dt);
+    this.wind.material.uniforms.drunk.value = Math.min(1, 1.3 * this.figure.drunk.value.y);
     this.carryArms(f, moment);
     this.stir(f, dt);
     this.wade(f, dt);
@@ -554,7 +555,10 @@ export class FighterView {
   }
   // Where returning blood flies, and what it does there. The rules count what
   // it heals on their own.
-  receiver(alive: () => boolean, flashes: boolean): BloodReceiver {
+  receiver(alive: () => boolean, flashes: boolean, hammered: boolean): BloodReceiver {
+    // In the fixture of the gifts the stone drinks, and the whole sword shows it.
+    let first = true;
+    if (Study.relics[arena]) return { torso: this.torso, alive, sword: this.figure.weapon!.node, winds: hammered, absorb: () => { this.kit.drink(hammered ? .2 : .14, hammered ? 1 : .42, first); first = false; } };
     return { torso: this.torso, alive, absorb: () => { if (flashes) this.kit.gemFlash.value = 1; } };
   }
 }

@@ -1055,9 +1055,13 @@ ${rewardLampShader}
 uniform float cuttingLength;
 // How far the steel that was added to the blade has rusted away.
 uniform float graftRust;
+// How far up the blood has come that the amethyst drank, and how much of it.
+uniform vec2 drunk;
 #endif
 #ifdef SWORD_AMETHYST
 uniform float amethystPulse;
+// How much of what it holds is blood.
+uniform float amethystBlood;
 // How far the stone has faded away, setting and all.
 uniform float amethystGone;
 #endif
@@ -2576,7 +2580,7 @@ void main() {
       float zoning=.5+.5*cos(114.*surface.y+51.*surface.x+5.*paintField(surface*31.));
       lit=baseColor*(.65*skyHere+.85*skyFacet*sunHere)*(.79+.21*zoning)+vec3(.037,.006,.072)*skyFacet
         +skyGlint*(.058+.30*grazing)+sunHere*vec3(.62,.51,.79)*glint;
-      lit+=amethystPulse*(.74+.26*skyFacet)*vec3(.66,.028,1.85);
+      lit+=amethystPulse*(.74+.26*skyFacet)*mix(vec3(.66,.028,1.85),vec3(2.3,.02,.05),amethystBlood);
     }
     lit*=1.-.78*smoothstep(0.,.5,amethystGone);
   #endif
@@ -2648,6 +2652,12 @@ void main() {
   #ifdef SWORD_BLADE
     // Rust is dull. It only takes the light that falls on it.
     lit=mix(lit,mix(vec3(.085,.026,.011),vec3(.33,.125,.036),flake)*illumination,.96*rusty);
+    if(drunk.y>.0001){
+      float up=(surface.y-(${greatsword.pommel}))/(cuttingLength+${(greatsword.heel-greatsword.pommel).toFixed(4)});
+      float crest=(up-drunk.x+.04)/.06;
+      lit=mix(lit,lit*vec3(1.1,.22,.24)+vec3(1.15,.010,.03),drunk.y*.9*smoothstep(drunk.x,drunk.x-.08,up));
+      lit+=vec3(2.4,.35,.30)*drunk.y*exp(-crest*crest);
+    }
     if(surface.y>=${greatsword.heel} && killPulse.x>.0001){
       float along=(surface.y-${greatsword.heel})/cuttingLength + surface.x*.34;
       float band=(along-mix(-.13,1.15,killPulse.y))/.081;

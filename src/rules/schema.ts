@@ -120,7 +120,11 @@ export const BossStory = component("BossStory", group({
 export const SpawnBag = component("SpawnBag", group({ forms: list({ form: tiny() }, 48) }), arenas);
 
 // How long a boss still stays open after its attack.
-export const Exposed = component("Exposed", group({ left: num(), striking: flag() }), across(crawlers, chimeras));
+export const Exposed = component("Exposed", group({
+  left: num(), striking: flag(),
+  // Where it was a tick ago, and how it moves over the ground.
+  was: vec2(), pace: vec2(),
+}), across(crawlers, chimeras));
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", group({
@@ -138,7 +142,7 @@ export const Study = component("Study", group({
   // In the study of horns they stand and are looked at.
   still: flag(true),
   // That is set up and shown, over and over. It can wait for the player.
-  drill: flag(), drillAuto: flag(true), shown: name("pommel", "drink", "skewer", "slide"),
+  drill: flag(), drillAuto: flag(true), shown: name("pommel", "drink", "brace", "slide"),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // How long it stays quiet between two packs, in seconds.
@@ -151,7 +155,7 @@ export const Study = component("Study", group({
 export const Drill = component("Drill", group({
   stage: name("set", "ready", "run", "on", "after"), age: num(),
   // Which guard it begins from, and who stands there.
-  side: sign(), foe: entity(), other: entity(), strike: int(),
+  side: sign(), foe: entity(), strike: int(),
   x: num(), z: num(), yaw: num(),
   // The other end of a run.
   from: vec2(),
@@ -246,6 +250,10 @@ export const Wheeling = component("Wheeling", group(wheelingStroke), fighters);
 // A slide past somebody: who that is, which way he goes, on which side his sword
 // was, how fast he is, and whether he has gone by.
 export const Sliding = component("Sliding", group({ past: entity(), yaw: num(), side: sign(), speed: num(), gone: flag() }), fighters);
+
+// On one knee with the pommel against his back foot: who is running at him, for how
+// long he has been down, whether they have met the blade, and when he heaves anyway.
+export const Bracing = component("Bracing", group({ foe: entity(), age: num(), met: flag(), until: num() }), fighters);
 
 // What follows from a strike that killed somebody, or from one into an attack.
 export const Flow = component("Flow", group({
@@ -428,9 +436,9 @@ export const Reeling = component("Reeling", group({
   age: num(), duration: num(), distance: num(), direction: vec2(), x: num(), z: num(), strength: num(), drop: num(), air: num(),
   // A spray that was cut off: how far it had come, and where the neck pointed.
   interruptedSpit: maybe(), spitYaw: num(),
+  // How high it is thrown, head over heels.
+  toss: num(),
 }), enemies);
-// The sword has gone into it and stays there for now (src/rules/relics.ts).
-export const Pinned = component("Pinned", group({ ...cutFields, damage: num(), strike: int(), drinks: flag() }), enemies);
 // A cut runs on for a few contact samples before the deepest one tells.
 export const Wounded = component("Wounded", group({ ...cutFields, damage: num(), score: num() }), enemies);
 

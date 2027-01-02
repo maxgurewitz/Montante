@@ -4,10 +4,10 @@ import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeili
 import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
-import { beginWheel, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelPommel, wheelSkewering, wheelSliding, wheelThrusting } from "../wheelingStroke";
+import { beginWheel, wheelBracing, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelPommel, wheelSliding, wheelThrusting } from "../wheelingStroke";
 import { drillHeading, drillSetsOff } from "./drill";
-import { beginSlide } from "./relics";
-import { bossAimPoint, diveNeeded, lungeNeeded, nobodyNear, pushNeeded, readMoment, skewerNeeded, stepNeeded } from "./situation";
+import { beginBrace, beginSlide } from "./relics";
+import { bossAimPoint, diveNeeded, lungeNeeded, nobodyNear, pushNeeded, readMoment, stepNeeded } from "./situation";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
@@ -215,8 +215,8 @@ export function committed(f: Entity) {
   steps.dives[f] = Number(wheelOverhead(Wheeling, f));
   steps.thrust[f] = Number(wheelThrusting(Wheeling, f));
   if (wheelFlowing(Wheeling, f)) setOut(f);
-  else if (wheelSkewering(Wheeling, f)) steps.lunge[f] = skewerNeeded(f, toward);
   else if (wheelSliding(Wheeling, f)) beginSlide(f, toward);
+  else if (wheelBracing(Wheeling, f)) beginBrace(f, toward);
   else if (steps.thrust[f]) steps.lunge[f] = lungeNeeded(f, toward);
   else if (steps.dives[f]) steps.lunge[f] = diveNeeded(f, toward);
   else if (wheelPommel(Wheeling, f)) steps.lunge[f] = pushNeeded(f, toward);

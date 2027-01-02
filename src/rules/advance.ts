@@ -1,16 +1,16 @@
 import { rageEffort, takeRageCue } from "../motion";
 import { verticalAim } from "../verticalAim";
-import { wheelDrinking, wheelSkewering, aimPommel, aimWheelHeight, pullSearch, pullWheel, wheelAimHeading, wheelDriving, wheelPommel, wheelPreparingCut, wheelPulling, wheelPulls } from "../wheelingStroke";
+import { aimPommel, aimWheelHeight, pullSearch, pullWheel, wheelAimHeading, wheelDriving, wheelPommel, wheelPreparingCut, wheelPulling, wheelPulls } from "../wheelingStroke";
 import { stepAcid } from "./acid";
 import { stepBombs, stepRounds, stepSlamWaves } from "./arsenal";
 import { skullHeight } from "./bodies";
-import { settleSlides } from "./relics";
-import { twoInLine, skullInReach, longestStep, targetAlong, exposeBosses } from "./situation";
+import { settleRelics } from "./relics";
+import { skullInReach, longestStep, targetAlong, exposeBosses } from "./situation";
 import { buryCentipede, recallCentipede, showCentipede, stepCentipede, woundCentipede } from "./centipede";
 import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
 import { companionInput } from "./companion";
-import { finishCuts, pullOut, sweepBlades } from "./contact";
+import { finishCuts, sweepBlades } from "./contact";
 import { buryCyclops, cyclopsWaking, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
 import { fx } from "./effects";
 import { gather, sayReady } from "./gathering";
@@ -76,7 +76,7 @@ function play(dt: number) {
   stepDrill();
   followInputs();
   turnBack(dt);
-  settleSlides();
+  settleRelics();
   settleSwords(dt);
   tumble(dt);
   runFighters(dt);
@@ -105,7 +105,6 @@ function play(dt: number) {
   // What the fighters struck.
   aimWheels(dt);
   sweepBlades(dt);
-  pullOut(dt);
   finishCuts(dt);
   stepRounds(dt);
   stepBombs();
@@ -160,11 +159,11 @@ function observe(dt: number) {
 function aimWheels(dt: number) {
   for (const f of everyFighter()) {
     if (!Wheeling.has(f)) continue;
-    const skull = wheelPommel(Wheeling, f) && Wheeling.phase[f] < (wheelDrinking(Wheeling, f) ? .6 : .5) ? skullInReach(f, wheelAimHeading(Wheeling, f), 1.8) : undefined;
+    const skull = wheelPommel(Wheeling, f) && Wheeling.phase[f] < .5 ? skullInReach(f, wheelAimHeading(Wheeling, f), 1.8) : undefined;
     if (skull) aimPommel(Wheeling, f, skull.height, skull.away);
     if (wheelPulling(Wheeling, f)) {
       const { toward, within } = pullSearch(Wheeling, f);
-      pullWheel(Wheeling, f, Position.at(f), wheelPommel(Wheeling, f) ? skull : wheelSkewering(Wheeling, f) ? twoInLine(f, toward) ?? targetAlong(f, toward, within) : wheelPulls(Wheeling, f) ? targetAlong(f, toward, within) : undefined, dt);
+      pullWheel(Wheeling, f, Position.at(f), wheelPommel(Wheeling, f) ? skull : wheelPulls(Wheeling, f) ? targetAlong(f, toward, within) : undefined, dt);
     }
     if (wheelPommel(Wheeling, f) || !wheelPreparingCut(Wheeling, f)) continue;
     // A driving cut is for someone out of reach, and its step brings him there.
