@@ -516,13 +516,14 @@ function draw(dt: number) {
     farewell.update(dt);
     if (farewell.over && mode === "dying") desk.tell({ k: "settled" });
   } else if (dt) {
+    cameraman.outward = !!scene().vista && stage.overlooks;
     cameraman.outlook = study.overlooks();
     cameraman.follow(subject(), dt);
   }
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle, show.ally);
   stage.beyond(mine.at, farewell || dawn ? 0 : cameraman.lifted, !!scene().vista);
-  if (dt) study.clocked(cameraman.lifted);
+  if (dt) study.clocked(cameraman.lifted || (stage.seen ? .5 : 0));
   meadow?.update(middle, clock, camera);
   lawn?.update(middle, clock, camera);
   stage.trees.breathe(clock, camera.position);
