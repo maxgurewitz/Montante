@@ -138,7 +138,7 @@ The settings, the pause, the defeat and the encyclopedia are pages of one book p
 
 The code in `src` carves every creature, garment, tree and gift. That takes seconds, so a build does it once and packs the finished shapes for the loading screen to download. [The publishing workflow](.github/workflows/pages.yml) has a step for it and keeps them until a source changes. Nothing baked is checked in.
 
-Each animal and each boss has a pack of its own, and the fighter and the rest of the world have one each. The name of a file says what kind it is and holds a hash of what is in it, and nothing else. `public/_headers` lets browsers keep such files for a year, so a release only costs a returning player the packs that have changed.
+Each animal and each boss has a pack of its own, and the fighter and the rest of the world have one each. The name of a file says what kind it is and holds a hash of what is in it, and nothing else. `public/_headers` lets browsers keep such files for a year, so a release only costs a returning player the packs that have changed. They keep a "not found" just as long, which somebody gets who comes in the middle of an upload. So if the game can't start, `src/repair.ts` asks past the cache for what is missing and loads the page again.
 
 The bosses are left out of the loading screen. Their packs are fetched once the title is there, and then `prepareBosses` in `src/view/warmup.ts` builds and draws each of them out of sight, a piece with each frame. It only works at the title, in a menu or while no enemy is about, so that it can't cost anybody a fight. The loading screen still does all of this if a saved run is at a boss or one wave before, for a link to a friend's game, and on the QA page.
 

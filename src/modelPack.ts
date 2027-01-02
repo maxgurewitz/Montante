@@ -43,8 +43,8 @@ export async function gather(packs: readonly (readonly string[])[], format: Form
   // A slow connection is fine, one that has died is not.
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), patience); };
   const arrived: number[] = [];
-  const part = async (from: string, i: number) => {
-    const { ok, body } = await fetch(from, { signal });
+  const part = async (from: string, i: number, cache: RequestCache = "default") => {
+    const { ok, body } = await fetch(from, { signal, cache });
     if (!ok || !body) throw Error("A part of the models is not there.");
     arrived[i] = 0;
     const count = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
@@ -62,7 +62,7 @@ export async function gather(packs: readonly (readonly string[])[], format: Form
   alive();
   try {
     // One part that is lost on the way is not worth carving everything.
-    const fetched = packs.map(pack => Promise.all(pack.map(from => { const i = parts++; arrived[i] = 0; return part(from, i).catch(error => { if (signal.aborted) throw error; return part(from, i); }); })));
+    const fetched = packs.map(pack => Promise.all(pack.map(from => { const i = parts++; arrived[i] = 0; return part(from, i).catch(error => { if (signal.aborted) throw error; return part(from, i, "reload"); }); })));
     // A file that breaks off does not unpack.
     return await Promise.all(fetched.map(async blobs => unpack(await blobs)));
   } finally { clearTimeout(timer); stop.abort(); }

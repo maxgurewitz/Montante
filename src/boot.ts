@@ -3,6 +3,7 @@ import { listenDuringLoad, finishLoadingAudio } from "./audioStart";
 import { lockGameViewport } from "./viewport";
 import { fetchModels } from "./modelPack";
 import { bindMenus } from "./book/book";
+import { askedFor, mayReload, repair } from "./repair";
 import { loadingProgress, paintLoadingProgress } from "./loading";
 
 const game = document.getElementById("game")!;
@@ -21,6 +22,10 @@ async function start() {
     await paintLoadingProgress(100, 120);
     shown();
   } catch (error) {
+    if (await repair(askedFor()).catch(() => false) && mayReload()) {
+      location.reload();
+      return;
+    }
     game.dataset.boot = "failed";
     status.textContent = error instanceof Error && error.name === "WebGLStartupError"
       ? "Your browser could not start WebGL 2."
