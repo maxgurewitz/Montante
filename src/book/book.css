@@ -383,7 +383,8 @@
   }
   /* ---- A phone on its side has little height */
   @media (orientation:landscape) and (max-height:520px) {
-    &:is([data-mode="ready"],[data-mode="menu"]):not([data-company]) .menu {
+    /* There is no mode yet while the game loads, and the title must not move after. */
+    &:is(:not([data-mode]),[data-mode="ready"],[data-mode="menu"]):not([data-company]) .menu {
       margin-bottom:10px;
       h1 { margin-bottom:8px; font-size:38px; }
       .menu-actions button { min-height:44px; font-size:21px; }

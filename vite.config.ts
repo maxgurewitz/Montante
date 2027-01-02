@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
-import { defineConfig, normalizePath } from "vite";
+import { build, defineConfig, normalizePath, type Rollup } from "vite";
 import { cyclopsScript } from "./src/cyclopsScript";
 import { armbandWords, fairyScript } from "./src/fairyScript";
 import { grizzlyScript } from "./src/grizzlyScript";
@@ -114,6 +114,18 @@ export default defineConfig(({ mode }) => ({
       }
       return `${imports.join("\n")}
         export const packs = {${formats.map(format => `${format}:{${packs[format]}}`)}};`;
+    },
+  }, {
+    // Draws the seed in the head of the page, as its first picture depends on it.
+    name: "opening",
+    transformIndexHtml: {
+      order: "pre",
+      async handler(html, { path }) {
+        if (!path.endsWith("/index.html")) return html;
+        const made = await build({ configFile: false, logLevel: "error", publicDir: false,
+          build: { write: false, lib: { entry: import.meta.dirname + "/src/openingPage.ts", formats: ["iife"], name: "opening" } } }) as Rollup.RollupOutput[];
+        return [{ tag: "script", children: made[0].output[0].code.trim(), injectTo: "head" }];
+      },
     },
   }, {
     name: "encyclopedia-clips",
