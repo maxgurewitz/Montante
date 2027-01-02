@@ -311,7 +311,7 @@ export class Cameraman implements Eyes {
     this.setZoom(this.zoom());
     if (keeper) {
       this.returning = 1;
-      this.yaw = this.bossCamera.followKeeper(camera, target, at, keeper, keeperRange + 1.5 * sprint, dt);
+      this.yaw = this.bossCamera.followKeeper(camera, target, at, keeper, keeperRange + 1.5 * sprint, dt, this.angles.keeper);
       return;
     }
     const shakeX = Math.sin(clock * 43) * shake, shakeY = Math.cos(clock * 56) * shake;
