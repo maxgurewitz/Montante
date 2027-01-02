@@ -125,13 +125,12 @@ export class Kit {
     if (!this.hound) this.stage.scene.add((this.hound = new HoundView(this.stage, this.livery)).root);
     return this.hound;
   }
-  // Blood reaches the stone. `share` of a whole draught, and no more than `most`. What
-  // comes late only goes into the stone, and holds up nothing.
-  drink(share: number, most: number, first: boolean) {
+  // Blood reaches the stone. What comes late only goes into it, and holds up nothing.
+  drink(first: boolean) {
     const { value } = this.figure.drunk;
     if (value.y <= 0) value.x = .45;
     if (first) this.sated = 0;
-    if (this.sated < climbs) value.y = Math.max(value.y, Math.min(most, value.y + share));
+    if (this.sated < climbs) value.y = Math.min(1, value.y + .2);
   }
   // The stone goes dark again, and what it drank climbs to the point and fades.
   calmGem(dt: number) {

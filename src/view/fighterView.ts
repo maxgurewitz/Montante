@@ -556,9 +556,9 @@ export class FighterView {
   // Where returning blood flies, and what it does there. The rules count what
   // it heals on their own.
   receiver(alive: () => boolean, flashes: boolean, hammered: boolean): BloodReceiver {
-    // In the fixture of the gifts the stone drinks, and the whole sword shows it.
+    // In the fixture of the gifts the whole sword lights up for a kill with the pommel.
     let first = true;
-    if (Study.relics[arena]) return { torso: this.torso, alive, sword: this.figure.weapon!.node, winds: hammered, absorb: () => { this.kit.drink(hammered ? .2 : .14, hammered ? 1 : .42, first); first = false; } };
+    if (Study.relics[arena] && hammered) return { torso: this.torso, alive, sword: this.figure.weapon!.node, winds: true, absorb: () => { this.kit.drink(first); first = false; } };
     return { torso: this.torso, alive, absorb: () => { if (flashes) this.kit.gemFlash.value = 1; } };
   }
 }
