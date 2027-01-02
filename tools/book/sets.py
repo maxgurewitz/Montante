@@ -2,7 +2,7 @@
 
   vine   the pause            oak    the questions and the list of scenarios
   knot   the settings         gem    the items of the encyclopedia
-  sword  its moves            thorn  its enemies
+  sword  its moves            thorn  its enemies, but for the bosses (bosses.py)
   sun    the end of a run, and the sheet of a run for two
 
 Each has a band for the head of the page, a tail for its foot, and a block
@@ -470,15 +470,6 @@ def piece_acorn(p, w, h, c):
     p.disc(w * .9, c, h * .09)
 
 
-def piece_thorn(p, w, h, c):
-    for s in (-1, 1):
-        leaf(p, w * .86, c + s * h * .04, math.pi + s * .95, h * .56, h * .24, -s * .7, veins=False)
-    p.stroke([(w * .98, c), (w * .6, c)], [h * .09] * 2)
-    for s in (-1, 1):
-        p.shape([(w * .94, c), (w * .84, c), (w * .97, c + s * h * .17)])
-    thistle(p, w * .56, c, math.pi, h * .74)
-
-
 def piece_spring(p, w, h, c):
     twig = [(w * (.97 - .6 * t), c + h * .1 * math.sin(t * 3)) for t in np.linspace(0, 1, 16)]
     p.stroke(twig, [h * .06] * 16)
@@ -527,4 +518,4 @@ def piece_winter(p, w, h, c):
 bands = {"oak": band_oak, "knot": band_knot, "gem": band_gem, "sword": band_sword, "thorn": band_thorn, "sun": band_sun}
 tails = {"oak": tail_oak, "knot": tail_knot, "gem": tail_gem, "sword": tail_sword, "thorn": tail_thorn, "sun": tail_sun}
 blocks = {"oak": block_oak, "knot": block_knot, "gem": block_gem, "sword": block_sword, "thorn": block_thorn}
-pieces = {"acorn": piece_acorn, "thorn": piece_thorn, "spring": piece_spring, "summer": piece_summer, "autumn": piece_autumn, "winter": piece_winter}
+pieces = {"acorn": piece_acorn, "spring": piece_spring, "summer": piece_summer, "autumn": piece_autumn, "winter": piece_winter}

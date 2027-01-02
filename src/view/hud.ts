@@ -1,4 +1,5 @@
 import { PartnerVitals } from "../coopView";
+import type { BossKind } from "../bestiary";
 import { bombCooldown } from "../cinderBombs";
 import { cyclopsHealth, cyclopsLives, cyclopsMaximum } from "../rules/cyclops";
 import { centipedeHealth, centipedeLives, centipedeMaximum } from "../rules/centipede";
@@ -33,11 +34,11 @@ export class Hud {
   constructor(private readonly stage: Stage) {}
 
   // The opponent whose life the bar at the bottom shows.
-  get boss() {
-    if (centipedeLives()) return { name: "The Contankerous Centipede", health: centipedeHealth(), maximum: centipedeMaximum() };
-    if (cyclopsLives()) return { name: "The Mistaken Cyclops", health: cyclopsHealth(), maximum: cyclopsMaximum() };
-    if (chimeraLives()) return { name: "The Motley Chimera", health: chimeraHealth(), maximum: chimeraMaximum() };
-    if (grizzlyLives() && !grizzlyWalksIn()) return { name: "The Hungry Bear", health: grizzlyHealth(), maximum: grizzlyMaximum() };
+  get boss(): { kind: BossKind; name: string; health: number; maximum: number } | undefined {
+    if (centipedeLives()) return { kind: "centipede", name: "The Contankerous Centipede", health: centipedeHealth(), maximum: centipedeMaximum() };
+    if (cyclopsLives()) return { kind: "cyclops", name: "The Mistaken Cyclops", health: cyclopsHealth(), maximum: cyclopsMaximum() };
+    if (chimeraLives()) return { kind: "chimera", name: "The Motley Chimera", health: chimeraHealth(), maximum: chimeraMaximum() };
+    if (grizzlyLives() && !grizzlyWalksIn()) return { kind: "grizzly", name: "The Hungry Bear", health: grizzlyHealth(), maximum: grizzlyMaximum() };
   }
   // What a recording writes over the picture.
   get summary() {
@@ -54,6 +55,8 @@ export class Hud {
     el("orbit-hint").hidden = locked;
     if (boss) {
       put(el("boss-name"), boss.name);
+      // The ends of its bar are its own.
+      el("boss-hud").dataset.boss = boss.kind;
       const meter = el("boss-meter");
       meter.setAttribute("aria-valuemax", String(boss.maximum));
       meter.setAttribute("aria-valuenow", String(boss.health));

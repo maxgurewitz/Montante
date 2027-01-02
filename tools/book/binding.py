@@ -6,6 +6,7 @@ from PIL import Image
 from scipy import ndimage as nd
 from engrave import grid
 from ornament import Plate, band, block, flower, leaf, scroll
+import bosses
 import sets
 
 
@@ -62,11 +63,12 @@ if __name__ == "__main__":
     stamp(1 - block(216, 2.4), f"{out}/ornaments/vine-block.webp")
     stamp(tail(360, 130), f"{out}/ornaments/vine-tail.webp")
     stamp(finial(72, 56), f"{out}/ornaments/finial.webp")
-    for name, draw in sets.bands.items():
-        stamp(1 - draw(960, 108), f"{out}/ornaments/{name}-band.webp")
-    for name, draw in sets.tails.items():
-        stamp(draw(360, 130), f"{out}/ornaments/{name}-tail.webp")
-    for name, draw in sets.blocks.items():
-        stamp(1 - draw(216), f"{out}/ornaments/{name}-block.webp")
-    for name, draw in sets.pieces.items():
-        stamp(sets.sprig(72, 56, draw), f"{out}/ornaments/over-{name}.webp")
+    for family in (sets, bosses):
+        for name, draw in family.bands.items():
+            stamp(1 - draw(960, 108), f"{out}/ornaments/{name}-band.webp")
+        for name, draw in family.tails.items():
+            stamp(draw(360, 130), f"{out}/ornaments/{name}-tail.webp")
+        for name, draw in family.blocks.items():
+            stamp(1 - draw(216), f"{out}/ornaments/{name}-block.webp")
+        for name, draw in family.pieces.items():
+            stamp(sets.sprig(72, 56, draw), f"{out}/ornaments/over-{name}.webp")
