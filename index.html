@@ -95,6 +95,14 @@
         <output id="vista-speed" aria-label="Pictures a second"></output>
         </details>
       </section>
+      <section id="look-tools" aria-label="New looks" hidden>
+        <label>Scene <select id="look-scene"></select></label>
+        <label>Show <select id="look-compare"><option value="both">In turns</option><option value="with">With it</option><option value="without">Without it</option></select></label>
+        <label>Speed <select id="look-speed"><option value="1">Full</option><option value="0.5">Half</option><option value="0.25">Quarter</option></select></label>
+        <button id="look-again" type="button">Start over</button>
+        <output id="look-now"></output>
+        <p id="look-note"></p>
+      </section>
       <section id="fight-tools" aria-label="The fight" hidden>
         <label>Fight <select id="fight-foe"></select></label>
         <label id="fight-many">How many <select id="fight-count"></select></label>

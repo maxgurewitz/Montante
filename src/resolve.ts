@@ -7,6 +7,7 @@ import { SolidFront } from "./solidFront";
 import { Pace } from "./pace";
 import { castOf, reveal, understudy } from "./rehearsal";
 import { dayNight } from "./dayNight";
+import { Glow, pictureLooks, pictureLooksEnd, pictureLooksGlow, pictureLooksGrade, pictureLooksGround, pictureLooksHead, trying } from "./looks";
 
 // Resolve the lit splats in linear color. Neighboring samples contribute across
 // a brush-width, with depth rejection to preserve the shape of a moving limb.
@@ -16,6 +17,7 @@ export class SplatResolve {
   // Every body whose hidden layers are left out of the picture.
   bodies: () => Iterable<THREE.Object3D> = () => [];
   private readonly front = new SolidFront();
+  private readonly glow = trying ? new Glow() : undefined;
   private readonly size = new THREE.Vector2();
   private readonly target: THREE.WebGLRenderTarget;
   private readonly screen = new THREE.Scene();
@@ -48,6 +50,7 @@ export class SplatResolve {
         toWorld: { value: new THREE.Matrix4() },
         sunSlope: { value: dayNight.shadowSlope },
         midst: { value: new THREE.Vector2() },
+        ...trying ? pictureLooks : undefined,
       },
       vertexShader: `
         varying vec2 uvScreen;
@@ -93,6 +96,7 @@ export class SplatResolve {
           float on=max(smoothstep(.50,.68,n),exp(-dot(own,own)*.10));
           return mix(vec3(.36,.41,.42),vec3(1.30,1.24,1.04),on);
         }
+        ${pictureLooksHead}
         varying vec2 uvScreen;
         float eyeDepth(vec2 uv) {
           float n = clipRange.x, f = clipRange.y;
@@ -147,11 +151,16 @@ export class SplatResolve {
             color *= mix(vec3(1.),pooled(uv)*(1.-.45*smoothstep(.12,.80,dot(edge,edge))),openView);
           }
           color = mix(color, center, beyond);
+          ${pictureLooksGround}
           if(veilOn){vec4 over=veil(uv,centerZ);color=color*over.a+over.rgb;}
           if(shaftsOn)color+=(1.-beyond)*shaftColor*scattering(uv,centerZ);
-          gl_FragColor = vec4(gradeScene(color),1.);
+          ${pictureLooksGlow}
+          color = gradeScene(color);
+          ${pictureLooksGrade}
+          gl_FragColor = vec4(color,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          ${pictureLooksEnd}
         }`,
       depthTest: false,
       depthWrite: false,
@@ -246,6 +255,11 @@ export class SplatResolve {
     this.renderer.setRenderTarget(this.target);
     try { this.renderer.render(scene, camera); } finally { this.front.forget(); }
     this.atmosphere.render(this.renderer,camera,this.target.depthTexture!,this.size);
+    if (trying) {
+      if (pictureLooks.bloom.value) this.glow!.draw(this.renderer, this.target, this.size);
+      pictureLooks.air.value.copy(dayNight.fog.color);
+      pictureLooks.drift.value = performance.now() / 1000;
+    }
     this.heat.project(camera, this.size);
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.screen, this.camera);

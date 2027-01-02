@@ -1,3 +1,4 @@
+import { trial } from "./looks";
 import { Vector3 } from "three";
 import { hideUniforms } from "./cyclopsSurface";
 import { enemyAtlas } from "./enemyAtlases";
@@ -110,5 +111,13 @@ export const folkLighting = /* glsl */`
     float film=folkWet*smoothstep(.10,.80,normalWorld.y)*openSkin*(1.-.6*horny)*(.25+.75*smoothstep(.55,.95,pore));
     lit+=film*(sunlit*daylight.direct*(.24*pow(max(0.,dot(bumped,halfway)),60.)+.012*pow(max(0.,dot(bumped,halfway)),8.))+skyHere*(.015+.12*pow(1.-facingUs,3.)));
   }
+  ${trial(/* glsl */`
+  if(daylight.through>0. && folkRow<.5){
+    // The ears stand up beside the skull. Blood in them makes the light red.
+    float ear=smoothstep(.335,.395,surface.y)*smoothstep(.095,.125,abs(surface.x))*(1.-horny);
+    float behind=pow(clamp(dot(viewDirection,-normalize(key+.35*normalWorld)),0.,1.),2.);
+    float thin=.35+.65*smoothstep(.37,.47,surface.y);
+    lit+=daylight.through*ear*thin*cloud*daylight.direct*vec3(1.,.25,.11)*(.55+.45*blotch)*(.04+.40*behind+.16*max(0.,-dot(normalWorld,key)));
+  }`)}
   litPigment=pigment*shut;
 `;

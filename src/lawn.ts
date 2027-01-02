@@ -1,3 +1,4 @@
+import { trial } from "./looks";
 import { giveShader, grassFallShader, letFall, risen, shortGive } from "./grassFall";
 import * as T from "three";
 import type { BloodPigment } from "./enemyWounds";
@@ -472,6 +473,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // The colour climbs from the root to the tip, both ways.
       if(snowCover>0.) tone=mix(tone,vec3(.215,.160,.090)*mix(.55,1.25,own),.86*winterPart(season-.5*h,vec2(0.,.7),vec2(1.3,2.1)));
       if(head)tone=bloom.rgb*bloom.rgb*(.85+.3*own);
+      ${trial("if(head&&daylight.calm.w>0.){float c=daylight.calm.w*(1.-smoothstep(.30,1.,(distance(root,daylight.calm.xy)+.5*sin(5.*phase))/daylight.calm.z));tone=mix(tone,dot(tone,vec3(.30,.50,.20))*vec3(.74,.92,.56),.68*c)*(1.-.42*c);}")}
       float back=pow(max(0.,dot(-eye,daylight.direction)),3.);
       float diffuse=.46+.26*abs(dot(tangent,daylight.direction))+.10*gust.y+(.12+.3*back)*h;
       // Crowns sit in their neighbours' shade. A trodden patch lies open.
@@ -493,6 +495,12 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       vec3 irradiance=heaven+lamps;
       light=head ? moonlit(tone)*heaven+tone*lamps : tone*irradiance;
       light=rained(light,tangent,eye,sun*visibility.x,h*visibility.y,fract(own*91.3+3.*shape.y));
+      ${trial(/* glsl */`if(head)light+=daylight.through*tone*daylight.direct*sun*visibility.x*(.22+1.9*back)*vec3(1.08,1.,.82);
+      // A drop hangs at some of the tips. It only flashes from a few sides.
+      if(daylight.dew>0. && !head){
+        float one=fract(own*71.3+phase*3.1), turn=fract(own*57.+dot(eye.xz,vec2(23.,31.))+.05*sin(1.7*time+phase));
+        light+=daylight.dew*step(.86,one)*smoothstep(.93,.99,turn)*h*h*(1.-fold)*(daylight.direct*sun*3.2+daylight.zenith*.5)*(1.-smoothstep(9.,17.,range));
+      }`)}
       // A drop catches some blades of a clump and misses others. More of
       // them are hit, and over more of their length, as the blood builds up.
       float luck=fract(own*17.31), dried=max(0.,time-blood.z);

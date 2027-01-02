@@ -68,6 +68,8 @@ export class Cameraman implements Eyes {
   close?: number;
   // The pistol is checked against a row of targets that has to fit the picture.
   range = false;
+  // How much nearer than in the game a fixture is seen.
+  nearer = 1;
   private sprint = 0;
   // How steeply it looks down in an ordinary fight, in degrees.
   pitch = pitches.usual;
@@ -136,7 +138,7 @@ export class Cameraman implements Eyes {
   // ---- The lens
   zoom(sprint = this.sprint, duel = this.duel) {
     const longEdge = Math.max(1, this.stage.camera.aspect);
-    const base = primaryTouch.matches ? longEdge : Math.min(1.28, .74 * longEdge);
+    const base = this.nearer * (primaryTouch.matches ? longEdge : Math.min(1.28, .74 * longEdge));
     const usual = (this.range ? Math.min(1, base) : base) * (1 - .085 * sprint), zoom = lerp(usual, this.outlookZoom, this.stand.level);
     // Open the lens as well as pulling back. A narrow landscape phone lens
     // would otherwise push a distant opponent deep into the scene fog.

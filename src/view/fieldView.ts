@@ -1,3 +1,4 @@
+import { lookCues, trying } from "../looks";
 import * as T from "three";
 import type { BloodReceiver, IchorEvent } from "../blood";
 import { apeFolk, bestiary, crocForm, greatbow, ramFolk, vultureForm, vultureSpit, wolfFolk, type BossKind } from "../bestiary";
@@ -515,6 +516,7 @@ export class FieldView {
     if (!beast) return;
     beast.onward = undefined;
     beast.whole = false;
+    if (trying) lookCues.hit?.(Position.at(e));
     const { fig } = beast, mesh = fig.nodes[skin]?.children[0] as T.Mesh | undefined, blunt = source === "pommel";
     if (!blunt) this.stain(blow, false);
     if (!ranged && !blunt) this.view(by).stain(blow, false);

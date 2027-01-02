@@ -106,6 +106,16 @@ const hud = new Hud(stage), guide = new Guide(sound);
 const show: Show = new Show(stage, guide, hud, hands, controls, { checkpoint, lost });
 const study = new StudyTools(stage, show, cameraman, change);
 const shades = new BodyShades();
+// The scenes of a fixture that plays by itself lie in a land of their own, and
+// each of them starts afresh.
+study.stageAnew = (land, begun) => {
+  seed = land;
+  clearScenes();
+  stage.plant(country());
+  lay();
+  change(() => { begin(); begun(); });
+};
+study.pilot = play => { hands.pilot = play; };
 const pointer = new Pointer(canvas, controls, hands, cameraman, {
   open: () => mode === "playing" && !dawn,
   locked: () => cameraman.locked(subject()),
@@ -524,7 +534,7 @@ function draw(dt: number) {
   stage.center(cameraman.easingBack ? target : middle, show.ally);
   if (!scene().vista || !stage.overlooks) stage.round(middle, dt);
   stage.beyond(mine.at, farewell || dawn ? 0 : cameraman.lifted, !!scene().vista);
-  if (dt) study.clocked(cameraman.lifted || (stage.seen ? .5 : 0));
+  if (dt) study.clocked(cameraman.lifted || (stage.seen ? .5 : 0), dt);
   meadow?.update(middle, clock, camera);
   lawn?.update(middle, clock, camera);
   stage.trees.breathe(clock, camera.position);
