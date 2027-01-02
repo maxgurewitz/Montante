@@ -111,8 +111,8 @@ export class Encyclopedia {
       section.hidden = kind !== entry.kind;
     }
     this.tabs.get(entry.id)!.scrollIntoView({ block: "nearest", inline: "nearest" });
-    // The book prints other ornaments for each kind.
-    this.name.closest("dialog")!.dataset.kind = entry.kind;
+    // The book prints other ornaments for each kind, and for each boss.
+    Object.assign(this.name.closest("dialog")!.dataset, { kind: entry.kind, entry: entry.id });
     this.name.textContent = entry.name;
     this.about.textContent = entry.about;
     this.how.textContent = howTo(entry, this.scheme);

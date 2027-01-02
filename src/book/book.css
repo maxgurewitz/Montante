@@ -24,13 +24,20 @@
   #encyclopedia { --set:gem; --band:url("./ornaments/gem-band.webp"); --tail:url("./ornaments/gem-tail.webp"); --block:url("./ornaments/gem-block.webp"); }
   #encyclopedia[data-kind="move"] { --set:sword; --band:url("./ornaments/sword-band.webp"); --tail:url("./ornaments/sword-tail.webp"); --block:url("./ornaments/sword-block.webp"); }
   #encyclopedia[data-kind="enemy"] { --set:thorn; --band:url("./ornaments/thorn-band.webp"); --tail:url("./ornaments/thorn-tail.webp"); --block:url("./ornaments/thorn-block.webp"); }
+  #encyclopedia[data-entry="chimera"] { --set:chimera; --band:url("./ornaments/chimera-band.webp"); --tail:url("./ornaments/chimera-tail.webp"); --block:url("./ornaments/chimera-block.webp"); }
+  #encyclopedia[data-entry="centipede"] { --set:centipede; --band:url("./ornaments/centipede-band.webp"); --tail:url("./ornaments/centipede-tail.webp"); --block:url("./ornaments/centipede-block.webp"); }
+  #encyclopedia[data-entry="cyclops"] { --set:cyclops; --band:url("./ornaments/cyclops-band.webp"); --tail:url("./ornaments/cyclops-tail.webp"); --block:url("./ornaments/cyclops-block.webp"); }
+  #encyclopedia[data-entry="grizzly"] { --set:grizzly; --band:url("./ornaments/grizzly-band.webp"); --tail:url("./ornaments/grizzly-tail.webp"); --block:url("./ornaments/grizzly-block.webp"); }
   /* The sun comes up again after a defeat. Two who fight together wear the sun and the moon. */
   &[data-mode="dead"] .menu, &[data-company] .menu, #waiting-sheet { --set:sun; --band:url("./ornaments/sun-band.webp"); --tail:url("./ornaments/sun-tail.webp"); }
-  /* Small pieces over the fight, of acorns for the fighter and thistles for a
-     boss. What stands beside the name of a wave goes with the season. */
+  /* Small pieces over the fight: acorns for the fighter, and something of its
+     own for each boss. What stands beside the name of a wave goes with the season. */
   --piece:url("./ornaments/finial.webp");
   .vitals .bar { --piece:url("./ornaments/over-acorn.webp"); }
-  #boss-hud .bar { --piece:url("./ornaments/over-thorn.webp"); }
+  #boss-hud[data-boss="chimera"] .bar { --piece:url("./ornaments/over-chimera.webp"); }
+  #boss-hud[data-boss="centipede"] .bar { --piece:url("./ornaments/over-centipede.webp"); }
+  #boss-hud[data-boss="cyclops"] .bar { --piece:url("./ornaments/over-cyclops.webp"); }
+  #boss-hud[data-boss="grizzly"] .bar { --piece:url("./ornaments/over-grizzly.webp"); }
   [data-season="spring"] & .rule { --piece:url("./ornaments/over-spring.webp"); }
   [data-season="summer"] & .rule { --piece:url("./ornaments/over-summer.webp"); }
   [data-season="autumn"] & .rule { --piece:url("./ornaments/over-autumn.webp"); }
