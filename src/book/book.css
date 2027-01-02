@@ -142,6 +142,7 @@
     .book-front p { margin:0; font:inherit; text-align:center; color:var(--ink); }
     .book-front .book-name { color:var(--red); font-size:1.72em; line-height:1; letter-spacing:.03em; text-transform:uppercase; }
     .book-front .book-imprint, .book-front i { font-style:italic; }
+    .book-front .book-imprint { font-size:.92em; }
     .book-front b { display:block; font-weight:400; text-transform:uppercase; letter-spacing:.06em; }
     .book-front b + b { font-size:1.3em; }
     > .book-head { display:block; align-self:start; aspect-ratio:960 / 108; margin-bottom:18px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
