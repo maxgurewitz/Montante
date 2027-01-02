@@ -1,11 +1,10 @@
+import { edition } from "./edition";
 import { slotBytes } from "./rules/ecs";
 
-// The bytes of a whole game as text, for the browser's storage.
-//
-// The rules that a copy was made by. Another edition can't read its bytes.
-declare const __EDITION__: number | undefined;
-export const edition = typeof __EDITION__ === "number" ? __EDITION__ : 0;
+export { edition };
 
+// The bytes of a whole game as text, for the browser's storage.
+// It says by which rules it was made, as another edition can't read its bytes.
 export interface GameCopy { edition: number; state: string }
 export const writeCopy = (bytes: Uint8Array): GameCopy => ({ edition, state: toText(bytes) });
 // Undefined if this page can't go on from it.

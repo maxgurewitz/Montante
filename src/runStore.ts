@@ -1,5 +1,6 @@
 import { readCheckpoint, type Checkpoint } from "./checkpoint";
 import { type GameCopy, readCopy, writeCopy } from "./gameCopy";
+import type { SeasonName } from "./year";
 
 // The runs that are played on this machine alone. Each is kept twice: the whole
 // game as it was a moment ago, and the checkpoint before the fight, which a
@@ -9,7 +10,9 @@ const keys = { solo: "montante-run", pair: "montante-pair" };
 export type RunKind = keyof typeof keys;
 const copyKey = (kind: RunKind) => keys[kind] + "-now";
 
-type KeptGame = GameCopy & { seed: number; played: number };
+// The season is for the first picture of the next visit (see opening.ts).
+type About = { seed: number; played: number; season?: SeasonName };
+type KeptGame = GameCopy & About;
 // A run to go on with: exactly as it was left, or else from its checkpoint.
 export interface Waiting { readonly seed: number; readonly state?: Uint8Array; readonly save?: Checkpoint }
 
@@ -18,7 +21,7 @@ const write = (key: string, value: object) => { try { localStorage.setItem(key, 
 const drop = (key: string) => { try { localStorage.removeItem(key); } catch { /* Optional storage. */ } };
 
 export const runStore = {
-  keep(kind: RunKind, bytes: Uint8Array, about: { seed: number; played: number }) {
+  keep(kind: RunKind, bytes: Uint8Array, about: About) {
     write(copyKey(kind), { ...about, ...writeCopy(bytes) } satisfies KeptGame);
   },
   save(kind: RunKind, save: Checkpoint) { write(keys[kind], save); },

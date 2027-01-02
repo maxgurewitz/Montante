@@ -27,6 +27,7 @@ const edition = () => {
   for (const name of files) hash.update(name).update(readFileSync(src + name));
   return hash.digest().readUInt32BE();
 };
+const rulesOf = { __EDITION__: edition() };
 // A build bakes the models if nobody has yet. The dev server takes a file that
 // matches the sources, and otherwise the page carves its models itself.
 let building = false;
@@ -62,7 +63,7 @@ if (transport && !["webtransport", "websocket"].includes(transport)) throw Error
 const isolated = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
 export default defineConfig(({ mode }) => ({
   // Where the files of public/ are, seen from the page.
-  define: { __EDITION__: edition(), __PUBLIC__: JSON.stringify(game ? "../" : "./") },
+  define: { ...rulesOf, __PUBLIC__: JSON.stringify(game ? "../" : "./") },
   build: { copyPublicDir: !game, rollupOptions: { input: ["index.html", ...mode === "qa" ? ["hearing.html"] : []].map(page => resolve(import.meta.dirname, page)) } },
   worker: { format: "es" },
   server: { headers: isolated },
@@ -129,7 +130,7 @@ export default defineConfig(({ mode }) => ({
       order: "pre",
       async handler(html, { path }) {
         if (!path.endsWith("/index.html")) return html;
-        const made = await build({ configFile: false, logLevel: "error", publicDir: false,
+        const made = await build({ configFile: false, logLevel: "error", publicDir: false, define: rulesOf,
           build: { write: false, lib: { entry: import.meta.dirname + "/src/openingPage.ts", formats: ["iife"], name: "opening" } } }) as Rollup.RollupOutput[];
         return [{ tag: "script", children: made[0].output[0].code.trim(), injectTo: "head" }];
       },

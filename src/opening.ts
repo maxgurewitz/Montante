@@ -1,5 +1,8 @@
+import { edition } from "./edition";
 import { nextWorldSeed } from "./worldSeed";
-import { seasonOf } from "./year";
+import { seasonOf, type SeasonName } from "./year";
+
+interface Kept { seed?: number; wave?: number; stage?: string; played?: number; edition?: number; season?: SeasonName }
 
 // What the title will show decides which picture it comes into focus from, so the
 // page has to know before it shows anything. The build writes this into the head
@@ -14,13 +17,16 @@ import { seasonOf } from "./year";
 export function opening(search: string, shelf: Pick<Storage, "getItem"> | undefined) {
   const query = new URLSearchParams(search), pinned = query.get("seed");
   if (["join", "fixture", "boss"].some(key => query.has(key))) return {};
-  const read = (key: string) => { try { return JSON.parse(shelf!.getItem(key)!) as { seed?: number; wave?: number; stage?: string } | null; } catch { return null; } };
-  // The same runs as in runStore.ts. Should one turn out to be spoiled, the game
-  // puts the season right as it lays the land.
-  const save = read("montante-run"), waits = pinned || query.get("play") === "co-op" ? undefined : read("montante-run-now")?.seed ?? save?.seed;
-  if (waits !== undefined) {
-    const at = save?.seed === waits ? save : undefined;
-    return { season: seasonOf(waits, at?.wave ?? 1, at?.stage === "reward") };
+  const read = (key: string) => { try { return JSON.parse(shelf!.getItem(key)!) as Kept | null; } catch { return null; } };
+  if (!pinned && query.get("play") !== "co-op") {
+    // The same choice as in runStore.ts: the run as it was left, unless another
+    // edition left it or there is a later checkpoint.
+    const save = read("montante-run"), copy = read("montante-run-now");
+    const left = copy?.edition === edition && !(save?.seed === copy.seed && save!.played! > copy.played!) ? copy : undefined, seed = (left ?? save)?.seed;
+    if (seed !== undefined) {
+      const at = save?.seed === seed ? save : undefined;
+      return { season: left?.season ?? seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") };
+    }
   }
   const seed = nextWorldSeed(pinned);
   return { seed, season: seasonOf(seed, 1) };

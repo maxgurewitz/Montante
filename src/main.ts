@@ -47,7 +47,7 @@ import { openPacks } from "./baked";
 import { baking, fetchBosses, fetchModels } from "./modelPack";
 import { BodyShades } from "./view/bodyShades";
 import { prepareBosses, prepareShaders, uploadLate } from "./view/warmup";
-import { seasonOf } from "./season";
+import { seasonOf, type SeasonName } from "./season";
 import { bossOrder, nextBoss } from "./bestiary";
 import { isBossWave } from "./waves";
 import { type Landing, nextWorldSeed, returnSite } from "./worldSeed";
@@ -146,9 +146,11 @@ function subject(): Subject {
 // The season that the run has come to by now. The study has a switch for that
 // instead, and the other fixtures have open ground without a year.
 const seasonNow = () => scene().campaign ? seasonOf(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives() && !grizzlyLives()) : study.picked;
-// The title shows the season that a waiting run has come to.
+// The title shows the season that a waiting run has come to. Until the game is
+// there, that is the one of the picture that it comes into focus from.
+const pictured = document.documentElement.dataset.season as SeasonName | undefined;
 function country(at = saved?.seed === seed ? saved : undefined): Country {
-  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", season: scene().campaign ? seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") : study.picked };
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", season: scene().campaign ? !laidOut && pictured || seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") : study.picked };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -306,7 +308,7 @@ function keep() {
   session.game.enter();
   if (Run.stage.of(arena) !== "playing" || Clock.tick[arena] === keptAt) return;
   keptAt = Clock.tick[arena];
-  runStore.keep(kindOf(fixture), session.game.bytes, { seed: Run.seed[arena], played: Run.played[arena] });
+  runStore.keep(kindOf(fixture), session.game.bytes, { seed: Run.seed[arena], played: Run.played[arena], season: seasonNow() });
 }
 function lost() {
   if (show.me && isHere(show.me)) farewell = new Farewell(stage, show, session);
@@ -366,7 +368,12 @@ function shows(ux: Ux, kept: Kept) {
   const next = modeOf(ux);
   if (next !== mode || fresh) turnTo(next);
   fresh = false;
-  if (ux.boot === "ready") delete page.dataset.boot;
+  if (ux.boot === "ready" && page.dataset.boot) {
+    delete page.dataset.boot;
+    // It comes into focus from the loading picture, a run that waits as well.
+    page.dataset.arrives = "";
+    setTimeout(() => { delete page.dataset.arrives; }, 1200);
+  }
   page.toggleAttribute("data-gathering", gathering());
   menus.show(ux, kept, tally);
   const chose = waitingRoom.open;
