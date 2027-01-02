@@ -1,3 +1,4 @@
+import { sightOf } from "./brow";
 import * as T from "three";
 import { flowerColor, flowering, paintFlower, readFlower, type Flower } from "./blossoms";
 import type { FigureShadows } from "./shadows";
@@ -183,7 +184,7 @@ export class MeadowGrid {
     this.pending.length=0;
     // The brow of a hill hides what is far. What it leaves comes a few tiles at a
     // time, as the view lifts and a lot of it is in sight at once.
-    const brow=dayNight.uniform.value.brow.z>0, sight=brow ? 40 : meadowRange.horizon;
+    const brow=dayNight.uniform.value.brow.z>0, sight=sightOf(1.75,meadowRange.horizon);
     let few=2;
     for(let j=cz-reach;j<=cz+reach;j++)for(let i=cx-reach;i<=cx+reach;i++){
       const slot=tileSlot(i,j),tile=this.slots[slot];

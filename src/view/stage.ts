@@ -1,5 +1,5 @@
+import { setBrow } from "../brow";
 import { treeWind } from "../crown";
-import { dramaAt, onMeadow, thunderBetween, windAt } from "../vista/drama";
 import * as T from "three";
 import { AirWake } from "../airWake";
 import { Atmosphere } from "../atmosphere";
@@ -284,27 +284,20 @@ export class Stage {
     await vista.ready(this.renderer, camera);
     vista.mesh.visible = false;
     this.ground.bend();
+    for (const slot of this.trees.spread()) this.shadows.plant(slot);
     scene.add(vista.mesh);
     this.vista = vista;
   }
   // `lifted` is how far the view has come up to it, from 0 to 1.
   beyond(at: T.Vector3, lifted: number, on: boolean) {
-    const { vista } = this, { brow } = dayNight.uniform.value;
+    const { vista } = this;
     if (!vista) return;
-    brow.set(at.x, at.z, on ? .02 * this.bend : 0, lifted);
+    setBrow(at.x, at.z, on ? Math.max(1e-5, .02 * this.bend) : 0, lifted);
     // The same storm goes over the meadow, and its gusts come here a little later.
     treeWind.gale = on;
     if (on) vista.follow(this.clock);
     if (this.weather && !on !== !this.weather.guide) {
-      let told = this.clock + vista.ahead;
-      this.weather.guide = on ? sky => {
-        const now = this.clock + vista.ahead, thunder = thunderBetween(told, now);
-        told = now;
-        const late = dramaAt(now - 1.6);
-        late.wind = windAt(late.wind, vista.pace);
-        onMeadow(late, sky);
-        return { flash: .8 * vista.drama.flash, thunder };
-      } : undefined;
+      this.weather.guide = on ? sky => vista.reach(this.clock, sky) : undefined;
       if (!on) this.weather.clear();
     }
     vista.mesh.visible = lifted > 0;

@@ -4,10 +4,13 @@ import { rustle } from "./foley";
 import { Press, Sheet } from "./paper";
 import { type Box, carveBlocks, type Forme, setType } from "./type";
 
-// The encyclopedia as a real book, lit by a candle. The browser still lays the
-// pages out and hears every click and key; its own words only turn invisible.
-// The book stands so that the printed words lie right beneath them.
+// One real book, lit by a candle: the menus over the fight, the settings and
+// the encyclopedia are its pages. The browser still lays them out and hears
+// every click and key; its own words only turn invisible. The book stands so
+// that the printed words lie right beneath them.
 const unit = 100, far = 15, turnTime = .8, riseTime = 620, fadeTime = 180;
+// As they lie in the book. The menu over the fight has no name of its own.
+const order = ["", "replace-run", "scenario-dialog", "settings"];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const ease = (t: number) => t * t * (3 - 2 * t), clamp = (t: number) => Math.min(1, Math.max(0, t));
 
@@ -205,13 +208,26 @@ export class Folio {
   private due = false;
   private broken = false;
   private readonly watch = new MutationObserver(() => this.stir());
+  private readonly known = new Set<HTMLElement>();
+  private readonly sizes = new ResizeObserver(() => {
+    const { page, forme } = this, now = page?.getBoundingClientRect();
+    if (now && forme && Math.abs(now.width - forme.w) < 1 && Math.abs(Math.max(now.height, page!.scrollHeight) - forme.h) < 1) return;
+    this.said = "";
+    this.stir();
+  });
+  // The page that lies open.
+  private page?: HTMLElement;
+  private pulled = 0;
+  private landed = 0;
+  private readonly dials: T.Mesh[] = [];
   private heat = 0;
   private hot?: HTMLElement;
   private poster = new Image();
   private readonly aim = new T.Vector2();
   private readonly lean = new T.Vector2();
 
-  constructor(private readonly dialog: HTMLDialogElement, private readonly worn: () => boolean) {
+  // `open` says which page is to be seen, if any.
+  constructor(private readonly open: () => HTMLElement | undefined) {
     const { canvas, scene, book, candle } = this;
     canvas.className = "folio";
     // The game's own canvas has rules that would show it and put it on top.
@@ -247,20 +263,27 @@ export class Folio {
     candle.shadow.normalBias = .03;
     candle.shadow.radius = 5;
     scene.add(book, candle, candle.target, new T.HemisphereLight(0xf3e3c8, 0x8a6a50, .8));
-    dialog.prepend(canvas);
 
-    this.watch.observe(dialog, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["open", "hidden", "aria-pressed", "aria-current", "data-missing"] });
-    new ResizeObserver(() => { this.said = ""; this.stir(); }).observe(dialog);
     addEventListener("resize", () => { this.said = ""; this.stir(); });
     addEventListener("pointermove", e => this.aim.set(2 * e.clientX / innerWidth - 1, 1 - 2 * e.clientY / innerHeight));
-    const point = (e: Event) => {
-      const button = (e.target as Element).closest?.("button");
-      if (button && (e.type === "focusin" ? button.matches(":focus-visible") : (e as PointerEvent).pointerType !== "touch")) this.hot = button;
-    };
-    for (const kind of ["pointerover", "focusin"]) dialog.addEventListener(kind, point);
-    for (const kind of ["pointerout", "focusout"]) dialog.addEventListener(kind, () => { this.hot = undefined; });
     // Without it there are still the flat pages.
     canvas.addEventListener("webglcontextlost", () => { this.shut(); this.broken = true; });
+  }
+
+  // From now on this is a page of the book.
+  private meet(page: HTMLElement) {
+    if (this.known.has(page)) return;
+    this.known.add(page);
+    this.watch.observe(page, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["open", "hidden", "aria-pressed", "aria-current", "data-missing"] });
+    this.sizes.observe(page);
+    const point = (e: Event) => {
+      const button = (e.target as Element).closest?.<HTMLElement>("button,.setting-toggle");
+      if (button && (e.type === "focusin" ? button.matches(":focus-visible") : (e as PointerEvent).pointerType !== "touch")) this.hot = button;
+    };
+    for (const kind of ["pointerover", "focusin"]) page.addEventListener(kind, point);
+    for (const kind of ["pointerout", "focusout"]) page.addEventListener(kind, () => { this.hot = undefined; });
+    // Neither a tick nor a slider changes anything that the observer sees.
+    for (const kind of ["input", "change"]) page.addEventListener(kind, () => { this.drawn = 0; this.stir(); });
   }
 
   async ready() {
@@ -270,35 +293,45 @@ export class Folio {
   }
 
   // Something on the page may have changed. Once a frame is enough.
-  private stir() {
-    const { dialog } = this;
+  stir() {
     if (!this.blocks || this.broken) return;
-    if (!dialog.open || !this.worn()) { this.shut(); return; }
+    const page = this.open();
+    if (!page) { this.shut(); return; }
     if (this.due) return;
     this.due = true;
-    queueMicrotask(() => {
+    const print = () => {
       this.due = false;
-      if (dialog.open) this.print();
-    });
+      const page = this.open();
+      if (page) this.print(page); else this.shut();
+    };
+    // While a slider moves, its number is printed a few times a second.
+    const early = page === this.page && page.querySelector("input[type='range']") ? 90 - performance.now() + this.pulled : 0;
+    if (early > 0) setTimeout(print, early); else queueMicrotask(print);
+  }
+  private leave() {
+    const { page } = this;
+    if (!page) return;
+    for (const name of ["data-folio", "data-press", "data-turning"]) page.removeAttribute(name);
+    const pages = page.querySelector<HTMLElement>(".pages");
+    if (pages) pages.style.minHeight = this.measured = "";
+    this.page = this.hot = undefined;
   }
   private shut() {
+    if (!this.page) return;
     if (this.frame) void rustle("shut");
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.risen = 0;
     this.said = "";
     this.turning = undefined;
-    this.hot = undefined;
     this.canvas.style.display = "none";
-    this.dialog.removeAttribute("data-folio");
-    this.dialog.removeAttribute("data-press");
-    this.dialog.querySelector<HTMLElement>(".pages")!.style.minHeight = this.measured = "";
+    this.leave();
   }
 
   // A book doesn't grow with what is on a page. Every one is as tall as the
   // longest needs: each entry is laid out once, before anybody sees it.
-  private allowRoom() {
-    const { dialog, watch } = this, key = [innerWidth, innerHeight].join();
+  private allowRoom(dialog: HTMLElement) {
+    const { watch } = this, key = [innerWidth, innerHeight].join();
     if (key === this.measured) return;
     this.measured = key;
     const find = <E extends HTMLElement>(what: string) => dialog.querySelector<E>(what)!;
@@ -323,23 +356,36 @@ export class Folio {
     watch.takeRecords();
   }
 
-  private print() {
-    const { dialog, renderer, sheets } = this, tabs = [...dialog.querySelectorAll("nav section button")];
-    const place = Math.max(0, tabs.findIndex(tab => tab.getAttribute("aria-current") === "true"));
-    const said = [place, dialog.querySelector(".how")!.textContent, dialog.querySelector(".screen")!.hasAttribute("data-missing"),
-      dialog.querySelector(".schemes [aria-pressed='true']")?.textContent].join("|");
-    if (said === this.said) return;
-    const opens = !this.frame, turns = !opens && !!this.said && place !== this.place && !calm.matches;
+  private print(dialog: HTMLElement) {
+    const { renderer, sheets, forme: was } = this, tabs = [...dialog.querySelectorAll("nav section button")], read = tabs.length > 0;
+    // The encyclopedia comes last.
+    const place = read ? order.length + Math.max(0, tabs.findIndex(tab => tab.getAttribute("aria-current") === "true")) : Math.max(0, order.indexOf(dialog.id));
+    const said = read ? [place, dialog.querySelector(".how")!.textContent, dialog.querySelector(".screen")!.hasAttribute("data-missing"),
+      dialog.querySelector(".schemes [aria-pressed='true']")?.textContent].join("|")
+      : [place, dialog.innerText, ...[...dialog.querySelectorAll("input")].map(({ checked }) => checked), dialog.querySelector("[aria-current='true']")?.textContent].join("|");
+    const other = dialog !== this.page;
+    if (said === this.said && !other) return;
+    this.meet(dialog);
+    if (other) {
+      this.leave();
+      this.page = dialog;
+      dialog.prepend(this.canvas);
+    }
     dialog.setAttribute("data-folio", "");
     this.canvas.style.display = "block";
     dialog.removeAttribute("data-press");
-    this.allowRoom();
+    if (read) this.allowRoom(dialog);
+    // A page of another size is in another book.
+    const size = dialog.getBoundingClientRect(), tall = Math.max(size.height, dialog.scrollHeight);
+    const fits = !!was && Math.abs(size.width - was.w) < 2 && Math.abs(tall / was.h - 1) < .12;
+    const opens = !this.frame || other && !fits, turns = !opens && (other || !!this.said) && place !== this.place && !calm.matches;
     if (turns) sheets.reverse();
     const sharp = Math.min(2.4, Math.max(1.5, devicePixelRatio * 1.2));
+    this.pulled = performance.now();
     const forme = this.forme = setType(dialog, this.galley, this.blocks!, sharp, Math.min(2800, renderer.capabilities.maxTextureSize));
     dialog.setAttribute("data-press", "");
     this.press.pull(sheets[0], forme, place * 1.37 + 1);
-    const how = place / Math.max(1, tabs.length - 1);
+    const how = clamp(place / 32);
     this.fit(forme, how);
     const [now, before] = sheets, { left, right, front, back } = this.pages;
     // The paper slaps down as the leaf arrives, on the side where it does.
@@ -354,19 +400,28 @@ export class Folio {
       right.material = later.recto;
       front.material = earlier.recto;
       back.material = forme.spread ? later.verso : this.plainBack;
+      dialog.setAttribute("data-turning", "");
       this.turning = { from: on ? 0 : 1, to: on ? 1 : 0, since: performance.now() };
     } else if (place !== this.place || !this.turning) this.settle();
     if (place !== this.place || opens) {
       this.poster = new Image();
-      this.poster.src = dialog.querySelector("video")!.poster;
+      const { poster } = dialog.querySelector("video") ?? {};
+      if (poster) this.poster.src = poster;
     }
     this.place = place;
     this.said = said;
-    if (opens) { this.risen = performance.now(); this.draw(); }
+    this.watch.takeRecords();
+    if (opens) {
+      this.settle();
+      this.risen = performance.now();
+      cancelAnimationFrame(this.frame);
+      this.draw();
+    }
   }
   private settle() {
     const { left, right, front, back } = this.pages, [now] = this.sheets;
     this.turning = undefined;
+    this.page?.removeAttribute("data-turning");
     left.material = now.verso;
     right.material = now.recto;
     front.visible = back.visible = false;
@@ -443,19 +498,42 @@ export class Folio {
     this.gloom.uniforms.half_.value.set(w / 2 - .1, h / 2 - .1);
   }
 
+  // The pointers of the sliders, which lie on the paper.
+  private point(grown: number) {
+    const { dials } = this, { w, h, spread, dials: set } = this.forme!;
+    while (dials.length < set.length) {
+      const s = new T.Shape([[0, -.1], [.075, .005], [.03, .005], [.03, .1], [-.03, .1], [-.03, .005], [-.075, .005]].map(([x, y]) => new T.Vector2(x, y)));
+      const dial = new T.Mesh(new T.ExtrudeGeometry(s, { depth: .035, bevelEnabled: true, bevelSize: .012, bevelThickness: .014, bevelSegments: 3 }), this.brass);
+      dial.castShadow = dial.receiveShadow = true;
+      this.book.add(dial);
+      dials.push(dial);
+    }
+    for (const [i, dial] of dials.entries()) {
+      const it = set[i];
+      dial.visible = !!it && grown > 0;
+      if (!it) continue;
+      const { box, input } = it, min = Number(input.min), part = (input.valueAsNumber - min) / (Number(input.max) - min || 1);
+      const x = (box.x + 7 + part * (box.w - 14) - (spread ? w / 2 : 0)) / unit, half = spread ? w / 2 / unit : w / unit;
+      dial.position.set(x, (h / 2 - box.y - 7) / unit, swell(Math.abs(x), half, spread ? .3 : .16) + .03);
+      dial.scale.setScalar(Math.max(.01, grown));
+    }
+  }
+
   private readonly draw = () => {
     this.frame = requestAnimationFrame(this.draw);
-    const { dialog, book, candle, renderer, camera, scene, pages, leaf, sheets: [sheet, other], aim, lean } = this, now = performance.now(), still = calm.matches;
+    const { page: dialog, book, candle, renderer, camera, scene, pages, leaf, sheets: [sheet, other], aim, lean } = this, now = performance.now(), still = calm.matches;
+    if (!dialog) return;
     // A flame can do with half the pictures. What moves gets them all.
-    if (!this.turning && now - this.risen > riseTime + 80 && now - this.filmed > fadeTime + 40 && lean.distanceTo(aim) < .02 && now - this.drawn < 28) return;
+    if (!this.turning && now - this.risen > riseTime + 80 && now - this.filmed > fadeTime + 40 && now - this.landed > fadeTime + 40 && lean.distanceTo(aim) < .02 && now - this.drawn < 28) return;
     this.drawn = now;
     const { w, h, spread } = this.forme!, frame = dialog.getBoundingClientRect();
     // ---- The picture on the page
-    const video = dialog.querySelector("video")!, hands = dialog.querySelector<HTMLCanvasElement>(".screen canvas")!;
-    const missing = dialog.querySelector(".screen")!.hasAttribute("data-missing"), { poster } = this;
+    const video = dialog.querySelector("video"), hands = dialog.querySelector<HTMLCanvasElement>(".screen canvas");
+    const missing = !video || dialog.querySelector(".screen")!.hasAttribute("data-missing"), { poster } = this;
     const film = missing ? undefined : video.readyState >= 2 ? video : poster.complete && poster.naturalWidth ? poster : undefined;
-    if (!film || this.turning || now - this.risen < riseTime) this.filmed = now;
-    sheet.show(film, film === video && hands.width ? hands : undefined, clamp((now - this.filmed) / fadeTime));
+    if (this.turning) this.landed = now;
+    if (video && !film || this.turning || now - this.risen < riseTime) this.filmed = now;
+    sheet.show(film, film === video && hands?.width ? hands : undefined, clamp((now - this.filmed) / fadeTime));
     other.show(undefined, undefined, 0);
     // ---- Where the book is
     const middle = frame.top + h / 2 - dialog.scrollTop, fold = frame.left + (spread ? w / 2 : 0);
@@ -474,6 +552,7 @@ export class Folio {
         pages.front.visible = pages.back.visible = true;
       }
     }
+    this.point(clamp((now - this.landed) / fadeTime));
     // ---- The word under the pointer
     const { hot } = this, r = hot?.isConnected ? hot.getBoundingClientRect() : undefined;
     this.heat += ((r?.width ? 1 : 0) - this.heat) * .3;

@@ -160,7 +160,11 @@ export class TreeField {
     this.chips=new WoodChips(floor);
     this.leaves=new FallingLeaves(floor);
     scene.add(this.chips.mesh,this.leaves.mesh,this.leaves.powder);
-    for(let i=0;i<9;i++){
+    this.add(9);
+  }
+  private add(many:number) {
+    const {scene,floor}=this;
+    for(let i=0;i<many;i++){
       const model=this.models[0], mesh=new T.Mesh(model.geometry,model.material);
       mesh.name="Altus broadleaf";
       mesh.matrixAutoUpdate=false;
@@ -172,6 +176,15 @@ export class TreeField {
       this.slots.push(slot);
       this.heal(slot);
     }
+  }
+
+  // Where one looks out over the land, twice as many oaks are drawn. So a new one
+  // always stands behind the horizon. Returns those that were not there before.
+  spread() {
+    const before=this.slots.length;
+    this.add(before);
+    this.center.set(Infinity,Infinity);
+    return this.slots.slice(before);
   }
 
   // The wind, the sun in the crowns, and how full they are at this distance.
@@ -204,7 +217,7 @@ export class TreeField {
     return oak;
   }
 
-  // The nine nearest oaks are drawn. Crossing a boundary only changes a few.
+  // The nearest oaks are drawn. Crossing a boundary only changes a few.
   // Whatever of them hides the player or their ally from the camera opens.
   update(player:T.Vector3,ally=player){
     const [mine,theirs]=this.viewers;

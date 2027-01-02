@@ -65,15 +65,7 @@ export class FigureShadows {
 
   private readonly treeMasks:{slot:TreeSlot;top:boolean;proxy:THREE.Mesh}[]=[];
   constructor(scene: THREE.Scene, trees:readonly TreeSlot[]=[]) {
-    for(const slot of trees){
-      const timber=this.material();
-      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;Object.assign(timber.uniforms,yearUniforms);timber.uniforms.treeFlex=slot.canopy.flex;
-      for(const top of [false,true]){
-        const proxy=new THREE.Mesh(slot.shadow,timber);
-        proxy.frustumCulled=false;proxy.matrixAutoUpdate=false;
-        this.casters.add(proxy);this.treeMasks.push({slot,top,proxy});
-      }
-    }
+    for(const slot of trees)this.plant(slot);
     this.casters.add(this.others);
     this.casters.background = new THREE.Color(0);
     const mesh = scene.getObjectByName("ground") as THREE.Mesh;
@@ -93,6 +85,17 @@ export class FigureShadows {
         shadowWorld = (modelMatrix * receiver).xyz;`);
       shader.fragmentShader = "#define FIGURE_MASK\n" + shader.fragmentShader;
     };
+  }
+
+  // One more tree that casts a shadow.
+  plant(slot:TreeSlot) {
+    const timber=this.material();
+    timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;Object.assign(timber.uniforms,yearUniforms);timber.uniforms.treeFlex=slot.canopy.flex;
+    for(const top of [false,true]){
+      const proxy=new THREE.Mesh(slot.shadow,timber);
+      proxy.frustumCulled=false;proxy.matrixAutoUpdate=false;
+      this.casters.add(proxy);this.treeMasks.push({slot,top,proxy});
+    }
   }
 
   private readonly shadowPrograms = new Map<string, THREE.ShaderMaterial>();
