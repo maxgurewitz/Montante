@@ -133,8 +133,7 @@ function findHits(f: Entity, from: Matrix4, to: Matrix4, dt: number, slamReach: 
   const bark = wood.strike(start, finish, Sword.damage[f], point => swordBlow(f, point, dt), inReach, Sword.trees, f, hitbox);
   if (bark) fx.shake(f, bark === "felled" ? .12 : .045);
 
-  const hides = [...cutCentipede(hitbox, number, inReach), ...cutCyclops(hitbox, number, inReach)], metBoss = hides.length > 0;
-  for (const { who, joint, point } of hides)
+  for (const { who, joint, point } of [...cutCentipede(hitbox, number, inReach), ...cutCyclops(hitbox, number, inReach)])
     strike(who, f, Sword.damage[f], swordBlow(f, point, dt), { source, strike: number, joint, patch });
   jostleHeads(start, finish, dt, f, inReach, hitbox);
   for (const { who, joint, point } of cutChimera(start, finish, inReach, hitbox, f)) {
@@ -146,8 +145,6 @@ function findHits(f: Entity, from: Matrix4, to: Matrix4, dt: number, slamReach: 
     strike(who, f, Sword.damage[f], swordBlow(f, point, dt), { source, strike: number, joint, patch });
     Sword.bossHit[f] = 1;
   }
-
-  if (bracing(f) && (Sword.bossHit[f] || metBoss)) Bracing.met[f] = 1;
 
   // Grounded swings count once against ordinary enemies even at a sprint.
   const damage = special ? Sword.damage[f] : 1;

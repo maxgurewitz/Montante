@@ -1,12 +1,12 @@
 import { MathUtils, Vector2 } from "three";
 import { bestiary } from "../bestiary";
 import { sprintSpeed } from "../motion";
-import { aimBrace, aimSlide, braced, heaveNow, wheelBracing, wheelSliding } from "../wheelingStroke";
-import { bossesSeen } from "./companionSenses";
+import { aimBrace, aimSlide, braced, wheelBracing, wheelSliding } from "../wheelingStroke";
 import { Selection, type Entity } from "./ecs";
 import { isUnwinding, owns } from "./fighter";
 import { bodyRadius, heading, livingBossBody, turnTo } from "./footing";
-import { arena, Bracing, Enemy, Exposed, Facing, living, Position, Reeling, Runner, Sliding, Staggered, Study, Swinging, Sword, TripSteps, TurnPlant, Velocity, Wheeling } from "./schema";
+import { arena, Bracing, Enemy, Facing, Health, living, Position, Runner, Sliding, Staggered, Study, Swinging, Sword, TripSteps, TurnPlant, Velocity, Wheeling } from "./schema";
+import { openness } from "./ways";
 import { wood } from "./wood";
 
 // What the keeper's gifts do to a strike. Each has one moment of its own, and the
@@ -14,9 +14,9 @@ import { wood } from "./wood";
 //
 //   feathered moccasins | he runs at somebody taller than he is: a slide past their
 //                       | legs, with a cut on the way, and he comes up behind them
-//   grafted point       | somebody runs at him: down on one knee with the pommel against
-//                       | his back foot, they run onto the blade, and he heaves them
-//                       | over his shoulder
+//   grafted point       | somebody runs at him whom this strike will kill: down on one
+//                       | knee with the pommel against his back foot, they run onto the
+//                       | blade, and he heaves them over his shoulder
 //
 // The sanguine amethyst changes no strike, only where the blood goes (src/blood.ts).
 // The damage is that of any strike, and nothing else changes. Only the fixture that
@@ -94,58 +94,56 @@ export function settleRelics() {
 const charges = 5;
 // How far in front of him they meet the blade, how soon that can be and how late. He
 // has to get down first, and doesn't wait on his knee for anybody further off.
-const meets = 3.1, hasTo = .14, furthest = 12, waits = .46, longest = .62;
+const meets = 3.6, hasTo = .12, furthest = 12, waits = .36, longest = .52;
+// On somebody of size 1.
+const chest = 1.02;
 const inTheWay = MathUtils.degToRad(75), atHim = MathUtils.degToRad(50);
-type Runs = { id: Entity; x: number; z: number; far: number; vx: number; vz: number; radius: number };
-function everybody(f: Entity): Runs[] {
-  const at = Position.at(f), all: Runs[] = [], add = (id: Entity, x: number, z: number, radius: number, vx: number, vz: number) =>
-    all.push({ id, x: x - at.x, z: z - at.z, far: Math.hypot(x - at.x, z - at.z) - radius, vx, vz, radius });
-  for (const e of living.enemies) add(e, Position.x[e], Position.z[e], .25 * sizeOf(e), Velocity.x[e], Velocity.z[e]);
-  for (const { id, x, z, radius } of bossesSeen(at)) add(id, x, z, radius, Exposed.has(id) ? Exposed.pace.x[id] : 0, Exposed.has(id) ? Exposed.pace.y[id] : 0);
-  return all;
-}
 // How long until somebody meets the blade who keeps on like this, if they do.
-function arrival({ x, z, far, vx, vz, radius }: Runs, slowest: number): number | undefined {
-  const gap = Math.hypot(x, z), closing = -(vx * x + vz * z) / gap, by = Math.abs(vx * z - vz * x) / (Math.hypot(vx, vz) || 1);
-  return closing > slowest && by < .9 + radius ? (far - meets) / closing : undefined;
+function arrival(f: Entity, e: Entity, slowest: number): number | undefined {
+  const { x, z } = from(f, e), vx = Velocity.x[e], vz = Velocity.z[e], radius = .25 * sizeOf(e), gap = Math.hypot(x, z);
+  const closing = -(vx * x + vz * z) / gap, by = Math.abs(vx * z - vz * x) / (Math.hypot(vx, vz) || 1);
+  return closing > slowest && by < .9 + radius ? (gap - radius - meets) / closing : undefined;
 }
-// Whoever runs straight at him, unless somebody else in front of him is closer.
+// Whoever runs straight at him, unless somebody else in front of him is closer. It is
+// only ever the last strike that they take.
 export function comingAt(f: Entity, toward: number): { foe: Entity; yaw: number; in: number } | undefined {
   if (!shown(f) || !owns(f, "grafted-point")) return;
-  const off = ({ x, z }: Runs) => Math.abs(turnTo(toward, heading(x, z)));
-  const front = everybody(f).filter(one => off(one) < inTheWay);
-  if (!front.length) return;
-  const nearest = front.reduce((a, b) => b.far < a.far ? b : a), due = arrival(nearest, charges);
-  if (off(nearest) > atHim || due === undefined || due < hasTo || due > waits || nearest.far > furthest) return;
-  return { foe: nearest.id, yaw: heading(nearest.x, nearest.z), in: due };
+  const foe = nearestAhead(f, toward, furthest, inTheWay);
+  if (!foe || Health.left[foe] > openness(foe)) return;
+  const { x, z } = from(f, foe), yaw = heading(x, z), due = arrival(f, foe, charges);
+  if (Math.abs(turnTo(toward, yaw)) > atHim || due === undefined || due < hasTo || due > waits) return;
+  const boss = livingBossBody();
+  if (boss?.firstImpact(Position.at(f), x, z)) return;
+  return { foe, yaw, in: due };
 }
 export function beginBrace(f: Entity, toward: number) {
   const coming = comingAt(f, toward);
   Bracing.add(f, { foe: coming?.foe ?? 0, until: coming ? Math.min(longest, coming.in + .16) : 0 });
   TurnPlant.remove(f);
+  if (coming) Wheeling.chestHeight[f] = chest * sizeOf(coming.foe);
   aimBrace(Wheeling, f, coming?.yaw ?? toward, 0, 0, true);
 }
-// Before the strike goes on. `pace` is how much faster than usual he is.
-const getsDown = .125, upAgain = 1.75, comesRound = 1.25;
+// Before the strike goes on. `pace` is how much faster than usual he is. He sinks until
+// they are there, fast at first and then ever slower, and never comes to a stop. Then
+// they run into him, and he bursts up out of his legs.
+const sinks = 1.05, gives = 1.5, bursts = 2.3, comesRound = 1.3;
 export function braceOn(f: Entity, dt: number, pace: number) {
-  const clock = Wheeling.clock[f], foe = Bracing.foe[f], there = foe ? everybody(f).find(({ id }) => id === foe) : undefined;
+  const clock = Wheeling.clock[f], foe = Bracing.foe[f], there = foe && Enemy.has(foe) ? foe : 0;
   Bracing.age[f] += dt;
-  let rate = clock < .76 ? upAgain : comesRound;
-  if (clock < braced.from) rate = braced.from / getsDown / pace;
-  else if (clock < braced.until) {
+  let rate = clock < .76 ? MathUtils.lerp(gives, bursts, MathUtils.smoothstep(clock, braced.until, .64)) : MathUtils.lerp(bursts, comesRound, MathUtils.smoothstep(clock, .76, .92));
+  if (clock < braced.until) {
     // If they stop or turn aside there is nothing to wait for.
-    const due = there && arrival(there, .4 * charges), left = Math.min(due ?? 0, Bracing.until[f] - Bracing.age[f]);
-    if (Bracing.met[f] || left < dt) heaveNow(Wheeling, f);
-    // The pose is the same all through this. So it only has to last.
-    else rate = .2 * (braced.until - clock) / left / pace;
+    const due = there ? arrival(f, there, .4 * charges) : undefined, left = Bracing.until[f] - Bracing.age[f];
+    rate = Bracing.met[f] || due === undefined || left < dt ? 4 : Math.min(4, sinks * (braced.until - clock) / MathUtils.clamp(due, .05, left) / pace);
   }
-  aimBrace(Wheeling, f, there ? heading(there.x, there.z) : Wheeling.spinBearing[f], rate, dt);
+  const at = there ? from(f, there) : undefined;
+  aimBrace(Wheeling, f, at ? heading(at.x, at.z) : Wheeling.spinBearing[f], rate, dt);
 }
 export const bracing = (f: Entity) => Bracing.has(f);
 // His weight is on that knee. He only walks on once he is up.
 export const kneels = (f: Entity) => Bracing.has(f) && Wheeling.phase[f] < .66;
 // It has met the blade, and its own run takes it past him, on the side that the sword
-// goes to. A large one stays on its feet.
+// goes to. A large one goes by beside him.
 const past = new Vector2();
 export function heaves(by: Entity, e: Entity) {
   if (!Bracing.has(by)) return;
@@ -153,13 +151,5 @@ export function heaves(by: Entity, e: Entity) {
   const beyond = large ? 1.2 : 1.9, wide = large ? 1.5 : .5;
   past.set(Position.x[by] + beyond * Math.sin(yaw) + side * wide * Math.cos(yaw) - Position.x[e],
     Position.z[by] + beyond * Math.cos(yaw) - side * wide * Math.sin(yaw) - Position.z[e]);
-  return { far: past.length(), past: past.normalize(), large };
-}
-// Whoever lives through it comes down behind him.
-export function throwOver(e: Entity, far: number, large: boolean) {
-  if (!Reeling.has(e)) return;
-  Reeling.distance[e] = far;
-  Reeling.duration[e] = large ? .65 : .64;
-  Reeling.toss[e] = large ? 0 : 1.8;
-  Enemy.timer[e] = Reeling.duration[e] + .3;
+  return { past: past.normalize(), large };
 }

@@ -18,10 +18,12 @@
       #reload-game { color: #efe1c3; pointer-events: auto; }
       #game:not([data-boot="failed"]) #reload-game, #subtitle:empty { display: none; }
     </style>
+    <link rel="preload" href="/src/book/plain.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/book/book.css" />
   </head>
   <body>
-    <main id="game" data-boot="loading">
+    <main id="game" data-book data-boot="loading">
       <canvas id="field" aria-label="Third person battlefield"></canvas>
       <div class="vignette"></div>
       <div id="impact"></div>

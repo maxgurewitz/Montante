@@ -120,11 +120,7 @@ export const BossStory = component("BossStory", group({
 export const SpawnBag = component("SpawnBag", group({ forms: list({ form: tiny() }, 48) }), arenas);
 
 // How long a boss still stays open after its attack.
-export const Exposed = component("Exposed", group({
-  left: num(), striking: flag(),
-  // Where it was a tick ago, and how it moves over the ground.
-  was: vec2(), pace: vec2(),
-}), across(crawlers, chimeras));
+export const Exposed = component("Exposed", group({ left: num(), striking: flag() }), across(crawlers, chimeras));
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", group({
@@ -251,8 +247,8 @@ export const Wheeling = component("Wheeling", group(wheelingStroke), fighters);
 // was, how fast he is, and whether he has gone by.
 export const Sliding = component("Sliding", group({ past: entity(), yaw: num(), side: sign(), speed: num(), gone: flag() }), fighters);
 
-// On one knee with the pommel against his back foot: who is running at him, for how
-// long he has been down, whether they have met the blade, and when he heaves anyway.
+// Sinking to one knee with the pommel against his back foot: who is running at him, for
+// how long he has been at it, whether they have met the blade, and when he heaves anyway.
 export const Bracing = component("Bracing", group({ foe: entity(), age: num(), met: flag(), until: num() }), fighters);
 
 // What follows from a strike that killed somebody, or from one into an attack.
@@ -436,8 +432,6 @@ export const Reeling = component("Reeling", group({
   age: num(), duration: num(), distance: num(), direction: vec2(), x: num(), z: num(), strength: num(), drop: num(), air: num(),
   // A spray that was cut off: how far it had come, and where the neck pointed.
   interruptedSpit: maybe(), spitYaw: num(),
-  // How high it is thrown, head over heels.
-  toss: num(),
 }), enemies);
 // A cut runs on for a few contact samples before the deepest one tells.
 export const Wounded = component("Wounded", group({ ...cutFields, damage: num(), score: num() }), enemies);

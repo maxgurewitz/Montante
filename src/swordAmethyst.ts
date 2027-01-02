@@ -1,5 +1,5 @@
 import * as T from "three";
-import { greatsword } from "./greatsword";
+import { amethystLight, greatsword } from "./greatsword";
 import { cloud, type Splat } from "./splats";
 
 // A through-set stone at the iron heel, clear of the two gripping hands.
@@ -31,7 +31,7 @@ export function bladeGlow(drunk: Drunk, length: { value: number }) {
         float there=smoothstep(drunk.x,drunk.x-.10,at.y)*smoothstep(0.,.03,at.y)*(1.-smoothstep(.93,1.,at.y));
         float crest=exp(-pow((at.y-drunk.x+.05)/.07,2.))*(1.-smoothstep(1.02,1.25,drunk.x));
         float glow=exp(-5.5*at.x*at.x)*(1.-smoothstep(.7,1.,abs(at.x)));
-        gl_FragColor=vec4(.9,.008,.03,drunk.y*glow*(.50*there+.8*crest));
+        gl_FragColor=vec4(${amethystLight},drunk.y*glow*(.50*there+.8*crest));
       }`,
   });
   const halo = new T.Mesh(new T.PlaneGeometry(1, 1, 1, 8), material);
@@ -41,26 +41,26 @@ export function bladeGlow(drunk: Drunk, length: { value: number }) {
   return halo;
 }
 
-function absorptionGlow(pulse:{value:number},blood:{value:number}) {
+function absorptionGlow(pulse:{value:number}) {
   // A soft, depth-tested glow keeps the small stone legible at the gameplay zoom.
   const material=new T.ShaderMaterial({
-    uniforms:{pulse,blood}, transparent:true, depthWrite:false, blending:T.AdditiveBlending,
+    uniforms:{pulse}, transparent:true, depthWrite:false, blending:T.AdditiveBlending,
     vertexShader:`
-      uniform float pulse,blood;
+      uniform float pulse;
       varying vec2 offset;
       void main(){
         offset=position.xy*2.;
         vec4 eye=modelViewMatrix*vec4(0.,0.,0.,1.);
-        eye.xy+=offset*mix(.40,.27,blood)*sqrt(pulse);
+        eye.xy+=offset*.40*sqrt(pulse);
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader:`
-      uniform float pulse,blood;
+      uniform float pulse;
       varying vec2 offset;
       void main(){
         float r2=dot(offset,offset);
         float glow=exp(-3.8*r2)*(1.-smoothstep(.65,1.,r2));
-        gl_FragColor=vec4(mix(vec3(.49,.022,1.),vec3(.86,.006,.02),blood),pulse*glow);
+        gl_FragColor=vec4(${amethystLight},pulse*glow);
       }`
   });
   const halo=new T.Mesh(new T.PlaneGeometry(),material);
@@ -68,7 +68,7 @@ function absorptionGlow(pulse:{value:number},blood:{value:number}) {
   return halo;
 }
 
-function amethystStone(pulse = { value: 0 }, gone = { value: 0 }, blood = { value: 0 }) {
+function amethystStone(pulse = { value: 0 }, gone = { value: 0 }) {
   const samples: Splat[] = [];
   const sides = 8, axis = v(0, 1, 0);
   const colors = [0x7742ad, 0x43206b, 0x9455ca, 0x693296, 0xb680da, 0x512076, 0x8053b9, 0x4c296d];
@@ -122,15 +122,14 @@ function amethystStone(pulse = { value: 0 }, gone = { value: 0 }, blood = { valu
   mat.defines.SWORD_AMETHYST = 1;
   mat.uniforms.amethystPulse = pulse;
   mat.uniforms.amethystGone = gone;
-  mat.uniforms.amethystBlood = blood;
   return mesh;
 }
 
-export function swordAmethyst(pulse: { value: number }, gone: { value: number }, blood: { value: number }) {
+export function swordAmethyst(pulse: { value: number }, gone: { value: number }) {
   const mount = new T.Group();
-  const stone = amethystStone(pulse, gone, blood);
+  const stone = amethystStone(pulse, gone);
   stone.scale.setScalar(.5);
-  mount.add(stone, absorptionGlow(pulse, blood));
+  mount.add(stone, absorptionGlow(pulse));
   return mount;
 }
 
