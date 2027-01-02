@@ -12,12 +12,12 @@ import { spawnEnemy, spawnHorned, spawnPistolRanks } from "./enemies";
 import { bossEntrance } from "./entrance";
 import { type FixtureId, fixtureOf, type Foe, hornsYaw, isBoss } from "./fixtures";
 import { everyFighter, healthOf, isStanding, liftOf, mateOf, maxHealth } from "./fighter";
-import { beginReward, sharingGifts, startRefill } from "./gifts";
+import { beginReward, closeLift, sharingGifts, startRefill } from "./gifts";
 import { dismissGrizzly, grizzlyEntryDistance, grizzlyLives, raiseGrizzly } from "./grizzly";
-import { inputOf } from "./input";
+import { inputOf, viewOf } from "./input";
 import { giveLuck } from "./luck";
 import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterAt, flying, grizzly, GrizzlyDying, Health,
-  living, OwedGift, Position, Refill, Run, SpawnBag, Study, Wave } from "./schema";
+  living, OwedGift, Position, Refill, Run, seatOf, SpawnBag, Study, Wave } from "./schema";
 import { welcomeBack } from "./presence";
 import { now, ticksPerSecond } from "./time";
 import { destroy, type Entity } from "./ecs";
@@ -70,13 +70,42 @@ export function pickFight(foe: Foe | undefined, count: number) {
   for (const f of living.standing.list()) { Refill.remove(f); Health.left[f] = maxHealth; }
   nextWave();
 }
+function summon(kind: BossKind, strength: ReturnType<typeof bossStrength>, walkIn?: number) {
+  if (kind === "grizzly") {
+    const yaw = bossEntrance(entry, 6.4, grizzlyEntryDistance);
+    raiseGrizzly(entry, yaw, strength, walkIn);
+  } else if (kind === "cyclops") {
+    const yaw = bossEntrance(entry, 4.5, cyclopsEntryDistance);
+    bringCyclops(entry, yaw - Math.PI, strength, entranceSeconds);
+  } else if (kind === "centipede") {
+    const yaw = bossEntrance(entry, 3.3, centipedeEntryDistance, false);
+    // The centipede's face looks along local +Z, opposite the Chimera rig.
+    raiseCentipede(entry, yaw - Math.PI, walkIn, strength);
+  } else {
+    const yaw = bossEntrance(entry, 4 * chimeraSize, chimeraEntryDistance);
+    raiseChimera(entry, yaw, walkIn, strength);
+  }
+}
+const dismissBosses = () => { dismissChimera(); dismissCentipede(); dismissCyclops(); dismissGrizzly(); };
+// Somebody comes right away, whoever else was here. Without a boss it is the keeper.
+export function call(boss: BossKind | undefined) {
+  dismissBosses();
+  for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
+  Wave.queued[arena] = Wave.size[arena] = Wave.intermission[arena] = 0;
+  for (const f of everyFighter()) {
+    closeLift(f);
+    if (isStanding(f)) { Refill.remove(f); Health.left[f] = maxHealth; }
+  }
+  if (boss) { summon(boss, bossStrength(pickedBossWave, false), entranceSeconds); return; }
+  for (const f of everyFighter()) if (isStanding(f)) {
+    const { yaw } = viewOf(seatOf(f));
+    beginReward(f, Position.at(f).clone().add(entry.set(-5 * Math.sin(yaw), 0, -5 * Math.cos(yaw))));
+  }
+}
 export function nextWave(staged = false, lead = 0) {
   const scene = fixture();
   Wave.packLead[arena] = lead;
-  dismissChimera();
-  dismissCentipede();
-  dismissCyclops();
-  dismissGrizzly();
+  dismissBosses();
   Wave.number[arena]++;
   if (scene.vista && isBossWave(Wave.number[arena])) Wave.number[arena]++;
   giveLuck(arena, Run.seed[arena], Wave.number[arena]);
@@ -119,26 +148,13 @@ export function nextWave(staged = false, lead = 0) {
       else if (next === "cyclops") raiseCyclops(entry, yaw - Math.PI, strength);
       else if (next === "centipede") raiseCentipede(entry, yaw - Math.PI, undefined, strength);
       else raiseChimera(entry, yaw, undefined, strength);
-    } else if (next === "grizzly") {
-      const yaw = bossEntrance(entry, 6.4, grizzlyEntryDistance);
-      raiseGrizzly(entry, yaw, strength, walkIn);
     } else if (scene.id === "cyclops" && first) {
       const yaw = bossEntrance(entry, 3.3, cyclopsEntryDistance);
       // He was here before anybody, crouched in the open.
       const lead = Position.at(living.fighters.first);
       entry.sub(lead).setY(0).setLength(cyclopsEntryDistance).add(lead);
       raiseCyclops(entry, yaw - Math.PI, strength);
-    } else if (next === "cyclops") {
-      const yaw = bossEntrance(entry, 4.5, cyclopsEntryDistance);
-      bringCyclops(entry, yaw - Math.PI, strength, entranceSeconds);
-    } else if (next === "centipede") {
-      const yaw = bossEntrance(entry, 3.3, centipedeEntryDistance, false);
-      // The centipede's face looks along local +Z, opposite the Chimera rig.
-      raiseCentipede(entry, yaw - Math.PI, walkIn, strength);
-    } else {
-      const yaw = bossEntrance(entry, 4 * chimeraSize, chimeraEntryDistance);
-      raiseChimera(entry, yaw, walkIn, strength);
-    }
+    } else summon(next, strength, walkIn);
   }
   // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
   Wave.size[arena] = Wave.queued[arena];
