@@ -47,3 +47,8 @@ test("every season has its picture, small enough to come with the page", () => {
   }
   assert.match(source("src/main.ts"), /nextWorldSeed\(document\.documentElement\.dataset\.seed/, "the game takes the seed that the page has drawn");
 });
+
+test("on a low screen the title is as large and as high while loading as it is after", () => {
+  assert.match(source("src/book/book.css"), /max-height:520px\) \{\s*(\/\*[^]*?\*\/\s*)?&:is\(:not\(\[data-mode\]\),\[data-mode="ready"\]/);
+  assert.doesNotMatch(source("index.html"), /id="game"[^>]*data-mode/);
+});
