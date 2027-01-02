@@ -301,7 +301,7 @@ Choose **Horns and teeth · new surface** to study what horns, tusks, teeth and 
 
 At night golden eyes give off a faint light: those of the ram, the wolf, the jackal, the Minotaur and the Cyclops, and of the Chimera's goat and lion. Nothing of it shows until the sun has set, and then it is a glint and no lamp. It grows a little as a blow is prepared, nearly goes out while they are dazed or stumble, and is gone once they are dead or blind. The tips of a ram's horns warm very slightly before a charge. It is in `src/eyeGlow.ts`.
 
-The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
+The Motley Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://montante.maxgurewitz.com/qa/?fixture=chimera&hour=6.5) and [sunset](https://montante.maxgurewitz.com/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 

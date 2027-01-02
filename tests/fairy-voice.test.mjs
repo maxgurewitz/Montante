@@ -8,7 +8,7 @@ test("words keep their nonsense syllables across lines, while punctuation change
   const phonetics = notes => notes.map(({seed,vowel,onset}) => [seed,vowel,onset]);
   const word = scoreLine("Chimera.", "explain");
   const question = scoreLine("Chimera?", "explain");
-  const warning = scoreLine("Look out! The Hollow Chimera!", "alert");
+  const warning = scoreLine("Look out! The Motley Chimera!", "alert");
   assert.deepEqual(phonetics(word),phonetics(question));
   assert.deepEqual(phonetics(word),phonetics(warning.slice(-word.length)));
   assert.ok(question.at(-1).bend > 0 && word.at(-1).bend < 0);

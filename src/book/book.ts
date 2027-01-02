@@ -16,7 +16,7 @@ function make(tag: string, className: string, html = "") {
 // What the title page says.
 const title = `<p class="book-name">Montante</p>
   <p>or <b>The Art of the</b> <b>Great Sword,</b> <i>proved upon divers Beasts</i></p>
-  <p class="book-imprint">Printed for the Keeper,<br>at the Sign of the Oak</p>`;
+  <p class="book-imprint">With the Manner of Falling,<br>and of Rising again</p>`;
 const tools = make("div", "", `<label><input type="checkbox" checked> Book style</label>`), box = tools.querySelector("input")!;
 tools.id = "book-tools";
 box.onchange = () => { box.blur(); show(); };
