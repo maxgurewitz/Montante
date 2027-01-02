@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelLeansIn, wheelLooksRound, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelRear, wheelOut, wheelLeansIn, wheelLooksRound, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -450,7 +450,7 @@ function swordsmanPose(
     const wind = smootherstep(a, .04, .24) * (1 - crossed) * (1-passWeight);
     // A straight strike has hardly any turn in it.
     const straight = wheelThrusting(wheel, e) || wheelOverhead(wheel, e) || wheelPommel(wheel, e), lunge = wheelLunge(wheel, e), tip = wheelTip(wheel, e);
-    const turn = d * weight * (wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
+    const turn = wheelRear(wheel, e) ? 0 : d * weight * (wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
     const hips = lerp(smootherstep(a, .14, .45), 1, rewind);
     const chest = lerp(smootherstep(a, .34, .62), 1, rewind);
     const recover = lerp(smootherstep(a, .66, .95), 1, rewind);
@@ -473,6 +473,15 @@ function swordsmanPose(
     hip.position.z -= weight * (.10 * tip + .09 * lunge);
     hip.rotation.x -= weight * (.05 * lunge + .22 * tip);
     rig.spine.rotation.x -= weight * (.14 * lunge + .34 * tip);
+    // The far shoulder comes round behind the point, and he sinks into it.
+    if (wheelRear(wheel, e)) {
+      const out = weight * wheelOut(wheel, e), drawn = weight * smootherstep(a, .06, .28) * (1 - smootherstep(a, .34, .50));
+      rig.spine.rotation.y += d * (.16 * drawn - .42 * out);
+      hip.rotation.y -= d * .16 * out;
+      hip.position.y -= .07 * drawn + .11 * out;
+      hip.position.x += d * .07 * out;
+      rig.spine.rotation.z -= d * .10 * out;
+    }
     // After somebody who stays behind, with the chest and the hips.
     const leans = weight * wheelLeansIn(wheel, e);
     hip.position.z -= .13 * leans;
