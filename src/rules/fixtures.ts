@@ -37,6 +37,8 @@ export interface Fixture {
   // There it is only for the music, of the seasons or of the bosses.
   music?: "seasons" | "bosses";
   stand?: readonly [x: number, z: number];
+  // Scenes that play by themselves, to judge tricks that may make the picture better.
+  looks?: true;
   // Only reached by its address.
   unlisted?: true;
 }
@@ -66,6 +68,7 @@ export const fixtures = [
   { id: "pommel", label: "Pommel strike", wave: 3, picks: true, pommel: true },
   { id: "relics", label: "Strikes of the magic items", wave: 3, picks: true, relics: true, gifts: ["sanguine-amethyst", "grafted-point", "feathered-moccasins"] },
   { id: "horns", label: "Horns and teeth · new surface", wave: 3, picks: true, horns: true, stand: [15, 10] },
+  { id: "looks", label: "Nine new looks", wave: 3, looks: true, ponds: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];

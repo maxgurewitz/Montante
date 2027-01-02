@@ -1,3 +1,4 @@
+import { trial } from "./looks";
 import { frontShader, frontUniforms } from "./solidFront";
 import { baked } from "./baked";
 import { decayShader, decayUniforms } from "./decaySurface";
@@ -857,17 +858,21 @@ void main() {
   if (max(abs(worldCenter.x),abs(worldCenter.z)) < 24. && abs(worldCenter.y)<8.) {
     float nearest = 36.;
     vec3 towardFire = vec3(0.);
+    ${trial("float power=0.;")}
     for (int i=0; i<4; i++) {
       vec3 delta = brazierCenters[i] - worldCenter;
+      ${trial("float level=max(0.,floor(brazierCenters[i].y/16.));delta.y-=16.*level;")}
       float d2 = dot(delta,delta);
       if (d2 < nearest) {
         nearest = d2;
         towardFire = delta;
+        ${trial("power=level*.01;")}
       }
     }
     if (nearest < 36.) {
       float fade = 1.-smoothstep(16.,36.,nearest);
       emberLight = vec4(towardFire*inversesqrt(max(.002,nearest)),6.4*fade/(nearest+.75));
+      ${trial("emberLight.w*=power;")}
     }
   }
   materialFinish = finish;
@@ -2621,6 +2626,25 @@ void main() {
   gl_FragDepth = ndcZ * 0.5 + 0.5;
   #endif
 
+  ${trial(/* glsl */`
+  #ifdef BODY_SHADE
+  if(daylight.rim+daylight.struck.w>0.){
+    float e=1.-clamp(dot(normalWorld,viewDirection),0.,1.);
+    lit+=daylight.rim*(1.-.75*clamp(metal,0.,1.))*e*e*e*smoothstep(.0,.75,normalWorld.y)*(.55*daylight.ambient+.16*daylight.direct);
+    if(daylight.struck.w>0.){
+      vec3 spot=transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.))+cameraPosition;
+      float near=1.-smoothstep(.75,1.,distance(spot.xz,daylight.struck.xy)/daylight.struck.z);
+      lit+=daylight.struck.w*near*(.02+2.4*e*e*e)*vec3(1.,.90,.76);
+    }
+  }
+  #endif
+  #ifdef VULTURE_PLUMAGE
+  if(daylight.through>0. && (materialFinish.x==-9. || materialFinish.x==-1.)){
+    // Feathers are thin: with the sun behind them they glow brown and gold.
+    float behind=pow(clamp(dot(-viewDirection,key),0.,1.),2.);
+    lit+=daylight.through*cloud*daylight.direct*(baseColor+vec3(.020,.010,.003))*vec3(1.5,.92,.50)*(.25+2.2*behind)*max(0.,.35-dot(normalWorld,key));
+  }
+  #endif`)}
   #ifdef REWARD_LAMP
     vec3 hitWorld = cameraPosition + transpose(mat3(viewMatrix)) * (depth*vec3(cameraSlope,-1.));
     vec4 lamp = lampAt(hitWorld);
