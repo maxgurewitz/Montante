@@ -39,6 +39,10 @@ const foeNames: Record<Foe, string> = {
 const clockTime = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
 // When the far land is first seen.
 const vistaHour = 9.5;
+// Fetched as the page opens. A version that is published later takes the files of
+// this one away, and then nobody could get it any more.
+const farLandCode = devFixtures ? import("./vista/vista") : undefined;
+farLandCode?.catch(() => {});
 
 // The switches and sliders that come with some of the fixtures. What the rules
 // have to know about them is written in the game's Study row.
@@ -448,7 +452,7 @@ export class StudyTools {
     this.enter(fixture);
     if (devFixtures && this.scene.vista) {
       this.waves = query.get("view") === "waves";
-      void import("./vista/vista").then(module => this.stage.overlook(module));
+      void this.fetchFarLand();
     }
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     // A restart sets the scene out afresh, once it is being played.
@@ -472,6 +476,24 @@ export class StudyTools {
     this.sun.value = String(dayNight.hour);
     this.lookAtHorns();
     this.cameraman.range = devFixtures && this.pistol;
+  }
+  // Without the far land the camera can't rise, and no slider shows any of it. So
+  // the tools say how it stands.
+  private async fetchFarLand() {
+    const { stage } = this, state = el("vista-state"), again = button("vista-reload");
+    if (stage.overlooks) return;
+    state.hidden = false;
+    again.hidden = true;
+    state.textContent = "The far land is loading…";
+    again.onclick = () => location.reload();
+    try {
+      await stage.overlook(await farLandCode!);
+      state.hidden = true;
+    } catch (error) {
+      console.error("The far land", error);
+      state.textContent = error instanceof Error && error.name === "ShaderError" ? "This device can't draw the far land." : "The far land didn't load. There may be a newer version.";
+      again.hidden = false;
+    }
   }
   // Once for each picture, while the game goes on.
   clocked(lifted: number, dt: number) {

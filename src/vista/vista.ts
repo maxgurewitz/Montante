@@ -902,6 +902,13 @@ export class Vista {
     const built = renderer.compileAsync(this.easel, camera);
     renderer.setRenderTarget(was);
     await built;
+    // Three keeps quiet about a shader that a graphics card refuses.
+    const gl = renderer.getContext();
+    for (const { program } of renderer.info.programs ?? []) if (gl.isProgram(program) && !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const error = new Error(gl.getProgramInfoLog(program) || "A shader doesn't link");
+      error.name = "ShaderError";
+      throw error;
+    }
     this.update(0);
     for (let i = 0; i < halves; i++) this.paint(renderer, camera);
     this.fresh = false;
