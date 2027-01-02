@@ -84,12 +84,11 @@ function chooseCut(f: Entity, pressed: number | undefined): Chosen | undefined {
   return to.far <= reachOf(move) ? { move, toward, next: to.id } : undefined;
 }
 function chooseRest(f: Entity): Chosen | undefined {
-  // Neither of these is for somebody on the run.
+  // Not for somebody on the run, and not once the last of them is down.
   if (goes(f) || others(f, near).length) return;
   const [far] = others(f, Infinity);
-  return far || Wave.queued[arena] ? { move: "shoulder", toward: far ? headingTo(f, far) : Facing.yaw[f], next: far?.id ?? 0 } : { move: "salute", toward: Facing.yaw[f], next: 0 };
+  if (far || Wave.queued[arena]) return { move: "shoulder", toward: far ? headingTo(f, far) : Facing.yaw[f], next: far?.id ?? 0 };
 }
-const isRest = (move: string) => move === "shoulder" || move === "salute";
 const size = (f: Entity) => (Math.max(1, Flow.chain[f]) - 1) / (loosest - 1);
 const idle = (f: Entity) => swingOf(f) < 0 && canAct(f) && isStanding(f) && !isOffBalance(f) && !Leaping.has(f) && !Whirling.has(f) && !Held.has(f) &&
   !GiftWalk.has(f) && !BombCast.has(f) && !pistolBusy(f) && !pistolRecovering(f) && !waitingForLift(f);
@@ -110,7 +109,7 @@ export function followKill(f: Entity) {
         const { move, toward, next } = chosen;
         Flow.next[f] = next;
         Flow.given[f] = Number(pressed === undefined);
-        if (pressed === undefined && !isRest(move)) Flow.spare[f] = 0;
+        if (pressed === undefined && move !== "shoulder") Flow.spare[f] = 0;
         if (wheel) queueFlow(Wheeling, f, move, toward, size(f));
         else {
           easeOver(f);
@@ -127,7 +126,7 @@ export function followKill(f: Entity) {
   if (Wheeling.phase[f] < 1) Flow.waits[f] = 0;
   else if ((Flow.waits[f] += step) > .15) { cutShort(f); return; }
   if (wheelResting(Wheeling, f) && goes(f)) { cutShort(f); return; }
-  if (Wheeling.phase[f] > (wheelResting(Wheeling, f) ? .7 : .5) || Wheeling.attack.of(f) === "salute") return;
+  if (Wheeling.phase[f] > (wheelResting(Wheeling, f) ? .7 : .5)) return;
   const all = others(f, Infinity), to = all.find(({ id }) => id === Flow.next[f]) ?? (wheelResting(Wheeling, f) ? all[0] : undefined);
   // A turn that is under way can only be bent a little.
   if (to && Math.abs(turnTo(Wheeling.target[f], headingTo(f, to))) < .9) leadWheel(Wheeling, f, headingTo(f, to));

@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelSlide, wheelKneel, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelSlide, wheelKneel, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -489,12 +489,6 @@ function swordsmanPose(
     rig.spine.rotation.x += .22 * coil;
     rig.head.rotation.x -= .14 * coil;
     rig.head.rotation.x += .06 * shove + .16 * stoop;
-    // Done. He straightens up.
-    const tall = wheelTall(wheel, e);
-    hip.position.y += .13 * tall;
-    hip.rotation.x += .05 * tall;
-    rig.spine.rotation.x += .17 * tall;
-    rig.head.rotation.x += .06 * tall;
     // The looser he is, the more the whole trunk goes along.
     rig.spine.rotation.z += wheel.size[e] * turn * .16 * wheelReach(wheel, e);
   }

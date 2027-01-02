@@ -9,7 +9,7 @@ const { flows } = await r.load("/src/wheelingStroke.ts");
 const { rigOf } = await r.load("/src/rules/fighter.ts");
 const { bestiary } = await r.load("/src/bestiary.ts");
 const { beginAttack } = await r.load("/src/rules/attacks.ts");
-const cuts = flows.filter(move => move !== "shoulder" && move !== "salute");
+const cuts = flows.filter(move => move !== "shoulder");
 
 // Nobody comes by themselves. Whoever is put down stands there until the test
 // lets go of them, and falls to one cut.
@@ -55,7 +55,6 @@ const scenes = {
   stride: { falls: [[20, 2.2]], others: [[50, 4.9]] },
   windOut: { falls: [[180, 2.2]], others: [[150, 4.5], [178, 4.4], [206, 4.5]] },
   shoulder: { falls: [[20, 2.2]], others: [[50, 12]] },
-  salute: { falls: [[20, 2.2]] },
   // Struck again as soon as each of them has fallen.
   chain: { falls: [[20, 2.2], [85, 4], [-2, 3.9], [180, 2.2]] },
 };
@@ -73,8 +72,7 @@ function play(name, side, each = () => {}) {
     last = now;
     each(scene);
   }
-  // With nobody left he salutes, which has a scene of its own.
-  return { scene, moves, flowed: moves.filter(move => flows.includes(move) && (move !== "salute" || name === "salute")), all: marks.length + rest.length };
+  return { scene, moves, flowed: moves.filter(move => flows.includes(move)), all: marks.length + rest.length };
 }
 
 for (const name of Object.keys(scenes)) test(`"${name}" follows a kill from either guard`, () => {
@@ -135,9 +133,20 @@ for (const [name, act] of Object.entries(acts)) test(`the player's ${name} comes
   if (name === "leap") assert.ok(r.Leaping.has(scene.f));
 });
 test("walking off ends a move that is for standing still", () => {
-  const scene = until("salute");
+  const scene = until("shoulder");
   for (let i = 0; i < 3; i++) scene.tick({ x: 1, z: 0 });
   assert.equal(scene.move(), undefined);
+});
+
+test("nothing follows when the last of them falls", () => {
+  for (const side of [1, -1]) {
+    const scene = start({ side }), mark = scene.put([20, 2.2]), moves = new Set();
+    scene.tick(scene.strike(mark));
+    for (let t = 0; t < 200; t++) { scene.tick(); if (scene.move()) moves.add(scene.move()); }
+    assert.equal(scene.count("enemyKilled"), 1);
+    assert.ok(!flows.some(move => moves.has(move)), [...moves].join(" "));
+    assert.equal(scene.count("flourish"), 0);
+  }
 });
 
 // Somebody attacks, or only stands there, and he strikes `after` so many ticks.

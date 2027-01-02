@@ -5,7 +5,7 @@ import { human, skeletonOf } from "../rig";
 import type { Blow } from "../sever";
 import { claimRows, Joints } from "../skeleton";
 import { fitSwordPoint, HeroRig, takeStance } from "../swordsmanPose";
-import { type FlowMove, wheelResting } from "../wheelingStroke";
+import { wheelResting } from "../wheelingStroke";
 import { readRow } from "./columns";
 import { type Entity, nth } from "./ecs";
 import { arena, Away, Belongings, DizzyWalk, Downed, Facing, Fallen, Footwork, Gait, type GiftId, Gloves, Gone, Health,
@@ -27,7 +27,7 @@ export interface FighterCues {
   windup(who: Entity): void;
   swing(who: Entity, slam: boolean, carry: number, side: number): void;
   // The same for a move that cuts nobody.
-  flourish(who: Entity, move: FlowMove, side: number): void;
+  flourish(who: Entity, side: number): void;
   // He cut into an attack of `into`, or of a boss. It goes on past him this way.
   cutInto(who: Entity, into: Entity, past: Vector2): void;
   // Enemy number `into` ran onto his blade, and he threw it past him this way.
