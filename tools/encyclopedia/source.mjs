@@ -12,11 +12,15 @@ export const clipFolder = resolve(root, "public/encyclopedia");
 export const sceneIds = () => [...readFileSync(resolve(root, "tools/encyclopedia/scenes.ts"), "utf8").matchAll(/^  "?([a-z-]+)"?: \{$/gm)].map(([, id]) => id);
 
 // Nobody can read about these (see src/armbands.ts), so they aren't filmed
-// unless someone asks for them by name, and a build leaves an old take behind.
+// unless someone asks for them by name.
 const putAside = ["berserker-armbands"];
 export const filmedIds = () => sceneIds().filter(id => !putAside.includes(id));
 export const clipFiles = id => [".mp4", ".jpg", ".json"].map(ending => id + ending);
-export const strayClips = putAside.flatMap(clipFiles);
+// A build leaves old takes behind: of those, and of entries that are gone.
+export function strayClips(folder) {
+  const wanted = new Set(filmedIds().flatMap(clipFiles));
+  return existsSync(folder) ? readdirSync(folder).filter(file => /\.(mp4|jpg|json)$/.test(file) && !wanted.has(file)) : [];
+}
 
 // Everything that a recording could show. The page around it, the words and the
 // music can change without a new take.
