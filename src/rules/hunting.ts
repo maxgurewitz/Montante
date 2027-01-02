@@ -1,6 +1,6 @@
 import { MathUtils, Vector2, Vector3 } from "three";
 import { apeFolk, bestiary, bullForm, crocBitesFrom, crocForm, greatbow, hyenaFolk, jackalAttack, jackalForm, meleeAttacks, meleeTiming, monkeyAttack, monkeyThrow, turnRate, vultureForm, vultureSpit, wolfClawsFrom, wolfFolk } from "../bestiary";
-import { advanceBeastFeet, stepCount } from "../beastPose";
+import { advanceBeastFeet, stepCount, tossed } from "../beastPose";
 import { cutEnd, rhythmOf } from "../motion";
 import { bodyOf, moveOf } from "./bodies";
 import { beginAttack } from "./attacks";
@@ -231,7 +231,9 @@ export function slideBack(dt: number) {
   for (const e of reeling) {
     const before = 1 - Reeling.age[e] / Reeling.duration[e];
     Reeling.age[e] = Math.min(Reeling.duration[e], Reeling.age[e] + dt);
-    const left = 1 - Reeling.age[e] / Reeling.duration[e], speed = Reeling.distance[e] * (before * before * before - left * left * left) / dt;
+    const left = 1 - Reeling.age[e] / Reeling.duration[e];
+    // Through the air it keeps its speed.
+    const flown = (share: number) => Math.min(1, share / tossed), speed = Reeling.distance[e] * (Reeling.toss[e] ? flown(1 - left) - flown(1 - before) : before * before * before - left * left * left) / dt;
     Velocity.at(e).set(Reeling.direction.x[e] * speed, 0, Reeling.direction.y[e] * speed);
   }
 }

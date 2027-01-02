@@ -35,7 +35,7 @@ import { serial, type Entity } from "../rules/ecs";
 import type { Struck } from "../rules/enemies";
 import { isStanding, owns } from "../rules/fighter";
 import { Archer, arena, Attacking, Cyclops, cyclops, Tremor, Beast as Stride, BossStory, Bow, centipede, chimera, Enemy, Facing, grizzly, GrizzlyMind, Health, living, Melee, Mind, Pack,
-  Position, Reeling, scarred, Scarred, seatOf, Spit, Stomp, Velocity, type ActKind, type AttackKind } from "../rules/schema";
+  Position, Reeling, scarred, Scarred, seatOf, Spit, Stomp, Study, Velocity, type ActKind, type AttackKind } from "../rules/schema";
 import { shotViews, type ShotKind } from "../rules/shots";
 import { actSeconds } from "../rules/temper";
 import type { Blow } from "../sever";
@@ -54,6 +54,8 @@ interface Beast {
   readonly fire: EyeFire;
   // Where a cut into its attack lets it go on to.
   onward?: T.Vector3;
+  // And stays in one piece.
+  whole?: boolean;
   // Seconds until it calls again while it stalks.
   voiceIn: number;
   spitting: boolean; reeling: boolean;
@@ -430,9 +432,9 @@ export class FieldView {
   private view(who: Entity) { return this.views[seatOf(who)]; }
   // Whoever carries the amethyst draws the blood of their kills to them. The
   // stone lights up for an ordinary enemy only.
-  private drinker(who: Entity, flashes: boolean): BloodReceiver | undefined {
+  private drinker(who: Entity, flashes: boolean, hammered = false): BloodReceiver | undefined {
     if (!owns(who, "sanguine-amethyst")) return;
-    return this.view(who).receiver(() => Health.has(who) && Health.left[who] > 0, flashes);
+    return this.view(who).receiver(() => Health.has(who) && Health.left[who] > 0, flashes, hammered);
   }
   // The whole picture flares for the player's own kills, and never for a partner's.
   // Not for what their dog does.
@@ -508,6 +510,7 @@ export class FieldView {
     const beast = this.find(e);
     if (!beast) return;
     beast.onward = undefined;
+    beast.whole = false;
     const { fig } = beast, mesh = fig.nodes[skin]?.children[0] as T.Mesh | undefined, blunt = source === "pommel";
     if (!blunt) this.stain(blow, false);
     if (!ranged && !blunt) this.view(by).stain(blow, false);
@@ -525,23 +528,26 @@ export class FieldView {
     this.call(beast, "Hurt");
     if (fig.archer) beast.voiceIn = Math.max(beast.voiceIn, 1.5);
     beast.reeling = true;
+    // The stone only glints. It drinks nothing from somebody who lives.
+    if (blunt && Study.relics[arena] && owns(by, "sanguine-amethyst")) this.view(by).kit.gemFlash.value = 1;
     if (!blunt) return this.remains.spray(blow, false, fig.wounds);
-  }
-  // The sword is in it, and stays there for a moment.
-  pierced(by: Entity, e: Entity, blow: Blow) {
-    const beast = this.find(e);
-    this.stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), false);
-    this.stain(blow, false);
-    if (beast) this.remains.spray(blow, false, beast.fig.wounds);
   }
   // It was on its way to him, and doesn't stop for dying.
   carried(e: Entity, past: T.Vector2, pace = 5.5) {
     const beast = this.find(e);
     if (beast) beast.onward = new T.Vector3(pace * past.x, .6, pace * past.y);
   }
+  // Whoever dies on the brace goes over his shoulder, all in one piece. By now they
+  // may have died already, so this goes by their number.
+  heaved(number: number, past: T.Vector2, large: boolean) {
+    const beast = this.beasts.get(number);
+    if (!beast) return;
+    beast.whole = true;
+    beast.onward = new T.Vector3((large ? 7 : 10) * past.x, large ? 2.5 : 4.5, (large ? 7 : 10) * past.y);
+  }
   enemyWounded(e: Entity, by: Entity) { return this.sweeps.begin(e, by); }
   enemyKilled(e: Entity, number: number, by: Entity, struck: Blow, { ranged, strike, source }: Struck): Undo | undefined {
-    const beast = this.beasts.get(number), blunt = source === "pommel", blow = { ...this.sweeps.finish(e, struck), blunt }, { stage, remains } = this;
+    const beast = this.beasts.get(number), blunt = source === "pommel", blow = { ...this.sweeps.finish(e, struck), blunt, whole: beast?.whole }, { stage, remains } = this;
     this.stain(blow, !blunt);
     if (!ranged && !blunt) this.view(by).stain(blow, true);
     if (!beast) return;
@@ -551,8 +557,11 @@ export class FieldView {
     fig.gaze?.stop();
     this.beasts.delete(number);
     this.layBeast(beast, 1, false);
-    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, this.flare(by, strike, source), remains.fall(fig, by), remains.store);
-    return remains.add(body, this.drinker(by, true));
+    const fall = remains.fall(fig, by);
+    // Thrown over his shoulder it doesn't fall away from him, and every limb comes along.
+    if (beast.whole) { fall.away.set(0, 0, 0); fall.history = { velocity: (_node, _point, all) => all.clone() }; }
+    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, this.flare(by, strike, source), fall, remains.store);
+    return remains.add(body, this.drinker(by, true, blunt));
   }
   shotLanded(_shot: Entity, kind: ShotKind, surface: "fighter" | "tree" | "ground", at: T.Vector3, travel: T.Vector3) {
     const { ponds, sound, footprints, clock } = this.stage, arrow = kind === "greatarrow";

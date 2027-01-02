@@ -1,10 +1,10 @@
 import { MathUtils, Vector2, Vector3 } from "three";
 import { armArc, beginBladeTurn, combatCadence, cutEnd, cutProgress, cutStart, rageAttackRate, recoverFacing, slashArc,
-  skewerArc, slideArc, slashDriveStart, sprintSpeed, steer, stepFrequency, swingPhase, swordContactInterval, wingedSprintSpeed } from "../motion";
+  braceArc, slideArc, slashDriveStart, sprintSpeed, steer, stepFrequency, swingPhase, swordContactInterval, wingedSprintSpeed } from "../motion";
 import { fallRollProgress, rollPlants, updateFall } from "../playerKnockdown";
 import { clearRow, copyRow, flag, group, mat4, num, putRow, table, vec2, which } from "./columns";
 import { type Doing, everyFighter, gaitOf, isOffBalance, isUnwinding, owns, rigOf, setSwing, setYaw, steady, swingOf } from "./fighter";
-import { Held, arena, BombCast, DizzyWalk, Facing, fighters, Flow, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
+import { Held, arena, BombCast, Bracing, DizzyWalk, Facing, fighters, Flow, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
   living, Position, Rage, Redirecting, Runner, seatOf, Shoved, Sliding, Staggered, Study, Swinging, Sword, TripSteps, TurnPlant, Wheeling, Whirling } from "./schema";
 import { isShoved, rein, shove } from "./tether";
 import { now } from "./time";
@@ -25,11 +25,11 @@ import { stepsPlanted, stepsTouchdown } from "../stumble";
 import { heavyDistance } from "../heavyAttack";
 import { advanceWhirl, dizzyDistance, whirlFinished, whirlPass, whirlWeight, whirlwindBladeScale } from "../whirlwind";
 import { beatCorrection, beginPivot, beginSteps, passTravel, timeFootfall, updatePivot } from "../slashSteps";
-import { advanceWheel, reconsiderWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelPommel, wheelSkewering, wheelSliding, wheelThrusting, wheelTurnSettled } from "../wheelingStroke";
+import { braced, wheelBracing, advanceWheel, reconsiderWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelPommel, wheelSliding, wheelThrusting, wheelTurnSettled } from "../wheelingStroke";
 import { type FlowMove, wheelGoesOn, wheelResting } from "../wheelingStroke";
 import { stepInto } from "./into";
 import { drillRun } from "./drill";
-import { slideOn } from "./relics";
+import { braceOn, kneels, slideOn } from "./relics";
 import { easing, followKill } from "./flow";
 import { supportLoad } from "../pivotSteps";
 import { advanceRedirect, catchArc, redirectCanReturn, redirectTurnsBody, strikeTurn } from "../swingRedirect";
@@ -155,6 +155,7 @@ export function runFighters(dt: number) {
     putRow(Gait.launchPose, f, sinceLanding < .36 ? { weight: 1 - smootherstep(sinceLanding, 0, .16),
       crouch: .55 * Math.sin(Math.PI * Math.min(sinceLanding / .18, 1)), overhead: 1 - smootherstep(sinceLanding, .09, .36) } : undefined);
     if (Sliding.has(f) && !TripSteps.has(f)) slideOn(f, velocity, dt);
+    else if (kneels(f) && !TripSteps.has(f)) velocity.multiplyScalar(Math.exp(-17 * dt));
     else if (airborne) turn = fly(f, dt, input.jump);
     else if (TripSteps.has(f) || (HeavySteps.has(f) && regain === 0)) velocity.set(0, 0);
     else if (isShoved(f)) shove(f, velocity);
@@ -319,6 +320,7 @@ function wheelOn(f: Entity, dt: number, attackDt: number) {
     weighUp(f, Wheeling.inputHeading[f], false);
     reconsiderWheel(Wheeling, f);
   }
+  if (Bracing.has(f)) braceOn(f, dt, attackDt / dt);
   advanceWheel(Wheeling, f, attackDt, Sword.carry[f], Sword.brace[f], steps.pivotWeight[f] * (2 * supportLoad(steps.pivotFeet, f) - 1));
   if (Wheeling.pass[f] !== pass) {
     finishWounds(f, 0, true);
@@ -333,16 +335,17 @@ function wheelOn(f: Entity, dt: number, attackDt: number) {
   const next = Swinging.phase[f] = Wheeling.phase[f], resting = wheelResting(Wheeling, f);
   // The lunge and the dive move both boots anyway, and those steps take the turn
   // along. On the way back from them he may already turn to the next one.
-  const stepping = (steps.thrust[f] || steps.dives[f]) && next < .66 || wheelSliding(Wheeling, f) && next < .74;
+  const stepping = (steps.thrust[f] || steps.dives[f]) && next < .66 || wheelSliding(Wheeling, f) && next < .74 || wheelBracing(Wheeling, f);
   if (Math.abs(Wheeling.yawRate[f]) > 1.15 && !stepping) beginPivot(steps, f, root, feet, Wheeling.yawRate[f], Wheeling);
   setYaw(f, Wheeling.facing[f]);
-  if (!resting) cutStep(f, dt, passTravel(steps, f, speed, previous, next), wheelStepHeading(Wheeling, f));
-  if (previous < slashDriveStart && next >= slashDriveStart) {
+  if (!resting && !Bracing.has(f)) cutStep(f, dt, passTravel(steps, f, speed, previous, next), wheelStepHeading(Wheeling, f));
+  const drives = wheelBracing(Wheeling, f) ? braced.until : slashDriveStart;
+  if (previous < drives && next >= drives) {
     if (resting) fx.flourish(f, Wheeling.attack.of(f) as FlowMove, Sword.side[f]);
     else fx.swing(f, false, Sword.carry[f], Sword.side[f]);
   }
   Stepping.cutting[f] = Number(!resting && swordContactInterval(previous, next, undefined, Stepping.interval.at(f), !!wheelPassing(Wheeling, f), wheelThrusting(Wheeling, f), wheelPommel(Wheeling, f),
-    wheelSkewering(Wheeling, f) ? skewerArc : wheelSliding(Wheeling, f) ? slideArc : undefined));
+    wheelSliding(Wheeling, f) ? slideArc : wheelBracing(Wheeling, f) ? braceArc : undefined));
   if (next >= 1 && wheelTurnSettled(Wheeling, f) && steps.pivotWeight[f] < .08) {
     Sword.side[f] *= -1;
     setSwing(f, -1);
@@ -429,7 +432,7 @@ function touchGround(f: Entity, hopped: boolean) {
   } else if (pivotFoot >= 0) {
     const sole = plantStep(f, pivotFoot, .68);
     fx.catchStep(f, pivotFoot, tangent.set(sole.z - at.z, at.x - sole.x).normalize().multiplyScalar(Whirling.direction[f]), .46);
-  } else if (Sliding.has(f) && Wheeling.phase[f] > .06) {
+  } else if ((Sliding.has(f) || kneels(f)) && Wheeling.phase[f] > .06) {
     // Neither boot takes a step.
   } else if (Footwork.active[f] && !struck && !planted) {
     const { landed } = Footwork.steps;

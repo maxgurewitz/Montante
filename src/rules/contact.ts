@@ -17,8 +17,8 @@ import { everyFighter, owns, rigOf } from "./fighter";
 import { strike } from "./hits";
 import { lastArc, withinArmReach } from "./moves";
 import { wheelPommel } from "../wheelingStroke";
-import { pin, pins, releasePins } from "./relics";
-import { Enemy, Facing, Gait, Health, living, Position, SlamWave, Sword, Whirling, Wheeling, Wounded } from "./schema";
+import { bracing } from "./relics";
+import { Bracing, Enemy, Facing, Gait, Health, living, Position, SlamWave, Sword, Whirling, Wheeling, Wounded } from "./schema";
 import { Stepping } from "./stride";
 import { openness } from "./ways";
 import { wood } from "./wood";
@@ -48,8 +48,16 @@ export function finishCuts(dt: number) {
   for (const f of everyFighter()) finishWounds(f, dt, !Stepping.cutting[f] || Stepping.interval.y[f] < 1);
 }
 
+const along = new Vector3(), runs = 16;
 function swordBlow(f: Entity, point: Vector3, dt: number): Blow {
   const blow = bladeBlow(start, finish, point, dt);
+  if (bracing(f) && blow.speed < runs) {
+    // The sword stands still, and they bring all of the speed.
+    const edge = along.subVectors(finish.b, finish.c).normalize(), yaw = Facing.yaw[f];
+    blow.travel.set(-.8 * Math.sin(yaw), .6, -.8 * Math.cos(yaw)).addScaledVector(edge, -blow.travel.dot(edge)).normalize();
+    blow.speed = runs;
+    blow.plane.setFromNormalAndCoplanarPoint(across.crossVectors(edge, blow.travel).normalize(), point);
+  }
   if (Gait.special.of(f)) {
     const yaw = Facing.yaw[f] - Gait.armAim[f];
     blow.plane = new Plane().setFromNormalAndCoplanarPoint(across.set(Math.cos(yaw), 0, -Math.sin(yaw)), point);
@@ -78,9 +86,8 @@ function drivePommel(f: Entity, from: Matrix4, to: Matrix4, dt: number) {
       const hit = joint.skin && bladeContact(joint, start, finish, knob);
       if (!hit) continue;
       const blow = bladeBlow(start, finish, hit.point, dt);
-      Sword.spent[f] = 1;
-      if (pins(f)) { pin(e, f, blow, i, openness(e)); return; }
       Sword.struck.add(f, e);
+      Sword.spent[f] = 1;
       strike(e, f, openness(e), blow, { source: "pommel", strike: Sword.strike[f], joint: i, carry: Sword.carry[f],
         push: { x: Position.x[e] - Position.x[f], y: Position.z[e] - Position.z[f] } });
       return;
@@ -88,29 +95,14 @@ function drivePommel(f: Entity, from: Matrix4, to: Matrix4, dt: number) {
   }
 }
 
-// Where the edge has gone in this time.
-function span(f: Entity, from: Matrix4, to: Matrix4) {
-  const length = rigOf(f).restingBladeLength;
+function sweepStep(f: Entity, from: Matrix4, to: Matrix4, dt: number) {
+  const length = rigOf(f).restingBladeLength, special = Gait.special.of(f);
   start.a.setFromMatrixPosition(from);
   start.b.set(0, length, 0).applyMatrix4(from);
   start.c.set(0, length, 0).applyMatrix4(to);
   finish.c.setFromMatrixPosition(to);
   finish.a.copy(start.a);
   finish.b.copy(start.c);
-}
-// Whoever is on the sword comes off it, the way that the blade goes out.
-export function pullOut(dt: number) {
-  releasePins((f, at) => {
-    if (!Stepping.cutting[f]) return;
-    span(f, Stepping.from.at(f), Stepping.to.at(f));
-    const edge = across.copy(finish.b).sub(finish.c), along = MathUtils.clamp(at.clone().sub(finish.c).dot(edge) / edge.lengthSq(), 0, 1);
-    return swordBlow(f, finish.c.clone().addScaledVector(edge, along), dt);
-  });
-}
-
-function sweepStep(f: Entity, from: Matrix4, to: Matrix4, dt: number) {
-  const special = Gait.special.of(f);
-  span(f, from, to);
   fx.blade(f, start.a, start.b, finish.c, finish.b, Whirling.has(f) ? Whirling.direction[f] * whirlWeight(Whirling, f) : 0, dt);
   const falling = !!special && !Sword.slamImpact[f];
   const radius = falling ? slamRadius(lastArc(f).peak[f]) : 0, reach = radius * slamDamageFraction;
@@ -141,7 +133,8 @@ function findHits(f: Entity, from: Matrix4, to: Matrix4, dt: number, slamReach: 
   const bark = wood.strike(start, finish, Sword.damage[f], point => swordBlow(f, point, dt), inReach, Sword.trees, f, hitbox);
   if (bark) fx.shake(f, bark === "felled" ? .12 : .045);
 
-  for (const { who, joint, point } of [...cutCentipede(hitbox, number, inReach), ...cutCyclops(hitbox, number, inReach)])
+  const hides = [...cutCentipede(hitbox, number, inReach), ...cutCyclops(hitbox, number, inReach)], metBoss = hides.length > 0;
+  for (const { who, joint, point } of hides)
     strike(who, f, Sword.damage[f], swordBlow(f, point, dt), { source, strike: number, joint, patch });
   jostleHeads(start, finish, dt, f, inReach, hitbox);
   for (const { who, joint, point } of cutChimera(start, finish, inReach, hitbox, f)) {
@@ -153,6 +146,8 @@ function findHits(f: Entity, from: Matrix4, to: Matrix4, dt: number, slamReach: 
     strike(who, f, Sword.damage[f], swordBlow(f, point, dt), { source, strike: number, joint, patch });
     Sword.bossHit[f] = 1;
   }
+
+  if (bracing(f) && (Sword.bossHit[f] || metBoss)) Bracing.met[f] = 1;
 
   // Grounded swings count once against ordinary enemies even at a sprint.
   const damage = special ? Sword.damage[f] : 1;
@@ -168,10 +163,10 @@ function findHits(f: Entity, from: Matrix4, to: Matrix4, dt: number, slamReach: 
       if (!hit || !inReach(hit.point)) continue;
       const blow = swordBlow(f, hit.point, dt), hurt = damage * openness(e), survives = Health.left[e] > hurt;
       blow.edgeSide = Math.sign(blow.travel.dot(edgeAxis.setFromMatrixColumn(to, 0).normalize()));
-      // Anybody on the line of the thrust is on the blade now.
-      if (pins(f)) { pin(e, f, blow, i, hurt); break; }
+      if (bracing(f)) Bracing.met[f] = 1;
       if (!Wounded.has(e)) fx.cut(f, blow, !survives, true);
-      if (survives) {
+      // Whoever runs onto the brace goes up with it at once.
+      if (survives || bracing(f)) {
         Sword.struck.add(f, e);
         strike(e, f, hurt, blow, { source, strike: number, joint: i, patch, depth: Sword.damage[f], carry: Sword.carry[f],
           push: { x: at.x - Position.x[f], y: at.z - Position.z[f] } });

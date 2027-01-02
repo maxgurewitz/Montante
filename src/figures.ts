@@ -94,6 +94,8 @@ export class Figure {
   readonly bladeTip: THREE.Object3D;
   readonly bladeHeel: THREE.Object3D;
   readonly weapon?: Bone;
+  // The blood that its amethyst has drunk (src/swordAmethyst.ts).
+  readonly drunk = { value: new THREE.Vector2() };
   readonly arms: readonly Bone[];
   readonly forearms: readonly Bone[];
   readonly thighs: readonly Bone[];
@@ -276,6 +278,7 @@ export class Figure {
     blade.material.uniforms.cuttingLength = this.cuttingLength;
     blade.material.uniforms.bladeStretch = this.bladeStretch;
     blade.material.uniforms.graftRust = { value: 0 };
+    blade.material.uniforms.drunk = this.drunk;
     blade.traverse(node => { if (node instanceof THREE.Mesh) node.frustumCulled = false; });
     const cape = one("cape").node, hip = one("hip").node;
     const cloth = this.cloth = new CapeCloth(cape, [
@@ -296,6 +299,7 @@ export class Figure {
   // Whether this is the archer, with a bow that sounds when it is drawn.
   get archer() { return !!this.animal?.bow; }
   strainBow(strain: number, dark: number) { this.bow?.update(strain, dark); }
+  get steel() { return this.cuttingLength; }
   get restingBladeLength() { return this.cuttingLength.value; }
   supportPalm(out: THREE.Vector3) { return this.palmAt(0, out); }
   palmAt(i: number, out: THREE.Vector3) { return this.forearms[i].node.localToWorld(out.copy(this.hero!.hold)); }

@@ -19,9 +19,10 @@ import { drawBlood } from "./gifts";
 import { blowIn, cutOf, Hits, Shoves, strike, trianglesOf, type Wounder } from "./hits";
 import { chooseTargets, grantAttackSlots, moveEnemies, sizeUp, slideBack, steer, stepFeet } from "./hunting";
 import { nearest } from "./hunt";
+import { heaves, throwOver } from "./relics";
 import { cameraOf, viewOf } from "./input";
 import { giveLuck, roll } from "./luck";
-import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Pinned, Position, Reeling, Run, seatOf,
+import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
   SpawnBag, Spit, Study, Sword, Temper, Velocity, Wave, Wounded, type AttackKind } from "./schema";
 import { arrival, stepTempers, witness } from "./temper";
 import type { ShotCues, ShotKind } from "./shots";
@@ -218,11 +219,9 @@ function wound(e: Entity, i: number) {
   const by = Hits.by[i], carry = Hits.carry[i], source = Hits.source.of(i), ranged = source === "shot" || source === "blast" || source === "bite" || source === "pommel";
   const blow = blowIn(Hits, i), [a, b] = Hits.patched[i] ? trianglesOf(i) : [], depth = a && Hits.depth[i];
   const told: Struck = { skin: Hits.joint[i], carry, strike: Hits.strike[i], source, ranged, depth, a, b };
-  const past = source === "sword" ? cutInto(by, e) : undefined;
-  // That one was told when it went in.
-  const pinned = Pinned.has(e) && Pinned.strike[e] === Hits.strike[i] && Pinned.by[e] === by;
-  if (pinned) Pinned.remove(e);
-  else if (source === "pommel") fx.pommel(by, e, blow.point, outward.set(blow.travel.x, blow.travel.z).normalize());
+  const thrown = source === "sword" ? heaves(by, e) : undefined, past = source === "sword" && !thrown ? cutInto(by, e) : undefined;
+  if (thrown) fx.heaved(by, serial(e), thrown.past, thrown.large);
+  if (source === "pommel") fx.pommel(by, e, blow.point, outward.set(blow.travel.x, blow.travel.z).normalize());
   const left = Health.left[e] = Math.max(0, Health.left[e] - Hits.damage[i]);
   if (left <= 0) {
     Run.kills[arena]++;
@@ -251,6 +250,7 @@ function wound(e: Entity, i: number) {
   if (past) away.multiplyScalar(.35).add(past).normalize();
   stagger(e, away, force / Math.pow(bestiary[Enemy.form[e]].mass, .78), lateral, Math.max(0, -reaction.y));
   if (past) carryPast(e);
+  if (thrown) { stagger(e, thrown.past, 1, 1, 0); throwOver(e, thrown.far, thrown.large); }
 }
 
 function stagger(e: Entity, direction: Vector2, response: number, lateral: number, drop: number) {
