@@ -16,6 +16,26 @@
   /* ---- Only the book itself is set in the old types */
   [data-page], #encyclopedia { --type:"Fell","Garamond of the book",Georgia,serif; --small:"Garamond of the book",Georgia,serif; --slant:italic; }
 
+  /* ---- Every kind of page has ornaments of its own. type.ts prints the family
+     that --set names. */
+  --set:vine; --band:url("./ornaments/vine-band.webp"); --tail:url("./ornaments/vine-tail.webp"); --block:url("./ornaments/vine-block.webp");
+  #settings { --set:knot; --band:url("./ornaments/knot-band.webp"); --tail:url("./ornaments/knot-tail.webp"); --block:url("./ornaments/knot-block.webp"); }
+  #replace-run, #scenario-dialog { --set:oak; --band:url("./ornaments/oak-band.webp"); --tail:url("./ornaments/oak-tail.webp"); --block:url("./ornaments/oak-block.webp"); }
+  #encyclopedia { --set:gem; --band:url("./ornaments/gem-band.webp"); --tail:url("./ornaments/gem-tail.webp"); --block:url("./ornaments/gem-block.webp"); }
+  #encyclopedia[data-kind="move"] { --set:sword; --band:url("./ornaments/sword-band.webp"); --tail:url("./ornaments/sword-tail.webp"); --block:url("./ornaments/sword-block.webp"); }
+  #encyclopedia[data-kind="enemy"] { --set:thorn; --band:url("./ornaments/thorn-band.webp"); --tail:url("./ornaments/thorn-tail.webp"); --block:url("./ornaments/thorn-block.webp"); }
+  /* The sun comes up again after a defeat. Two who fight together wear the sun and the moon. */
+  &[data-mode="dead"] .menu, &[data-company] .menu, #waiting-sheet { --set:sun; --band:url("./ornaments/sun-band.webp"); --tail:url("./ornaments/sun-tail.webp"); }
+  /* Small pieces over the fight, of acorns for the fighter and thistles for a
+     boss. What stands beside the name of a wave goes with the season. */
+  --piece:url("./ornaments/finial.webp");
+  .vitals .bar { --piece:url("./ornaments/over-acorn.webp"); }
+  #boss-hud .bar { --piece:url("./ornaments/over-thorn.webp"); }
+  [data-season="spring"] & .rule { --piece:url("./ornaments/over-spring.webp"); }
+  [data-season="summer"] & .rule { --piece:url("./ornaments/over-summer.webp"); }
+  [data-season="autumn"] & .rule { --piece:url("./ornaments/over-autumn.webp"); }
+  [data-season="winter"] & .rule { --piece:url("./ornaments/over-winter.webp"); }
+
   /* ---- Type that the menus share */
   .menu, .game-dialog, #waiting-sheet { color:var(--ink); font-family:var(--type); text-shadow:none; letter-spacing:0; }
   :is(.menu,.game-dialog) :is(h1,h2,h3,p,label,small,output), #waiting-sheet :is(h2,p) { color:inherit; text-shadow:none; letter-spacing:0; text-transform:none; }
@@ -47,7 +67,7 @@
     position:relative; isolation:isolate; box-sizing:border-box; width:min(400px,92cqw); max-height:96cqh; margin:0; padding:22px 34px 24px;
     background:var(--paper); box-shadow:var(--leaves),var(--board);
   }
-  .menu:not([data-page])::before, .game-dialog:not([data-page])::before { content:""; display:block; height:auto; aspect-ratio:960 / 108; margin:0 0 18px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
+  .menu:not([data-page])::before, .game-dialog:not([data-page])::before { content:""; display:block; height:auto; aspect-ratio:960 / 108; margin:0 0 18px; background:var(--band) center / 100% 100%; opacity:.93; }
   .menu h1 { margin:0 0 4px; font:36px/1.05 var(--type); font-variant:normal; }
   .menu #subtitle { margin:0 0 12px; font:var(--slant) 20px/1.25 var(--type); }
   .menu #hint { position:static; width:auto; max-width:none; margin:10px auto 0; padding-top:10px; border-top:1px solid var(--ink); font:15px/1.3 var(--small); font-variant:normal; color:var(--faint); }
@@ -62,7 +82,7 @@
       &, & :is(h1,p,button,small) { text-shadow:0 1px 2px #120a06,0 2px 14px #120a06cc; }
       &::before { display:none; }
       h1 { display:flex; align-items:center; justify-content:center; gap:.28em; margin:0 0 12px; font-size:clamp(38px,6.4cqw,68px); line-height:1; letter-spacing:.05em; text-transform:uppercase; }
-      h1::before, h1::after { content:""; width:.95em; aspect-ratio:72 / 56; background:var(--cream); -webkit-mask:url("./finial.webp") center / 100% 100%; mask:url("./finial.webp") center / 100% 100%; filter:drop-shadow(0 1px 2px #120a06); }
+      h1::before, h1::after { content:""; width:.95em; aspect-ratio:72 / 56; background:var(--cream); -webkit-mask:var(--piece) center / 100% 100%; mask:var(--piece) center / 100% 100%; filter:drop-shadow(0 1px 2px #120a06); }
       h1::after { scale:-1 1; }
       #subtitle:empty { display:none; }
       .menu-actions { flex-direction:row; flex-wrap:wrap; justify-content:center; gap:10px; max-width:none; }
@@ -83,7 +103,7 @@
   .game-dialog::backdrop { background:#0d0907a8; }
   .game-dialog h2 { font:34px/1 var(--type); text-align:left; }
   .game-dialog h2::first-letter {
-    float:left; margin:0 10px 6px 0; padding:9px 14px 7px; background:url("./block.webp") center / 100% 100%; color:#f3e7cb; font-size:54px; line-height:1;
+    float:left; margin:0 10px 6px 0; padding:9px 14px 7px; background:var(--block) center / 100% 100%; color:#f3e7cb; font-size:54px; line-height:1;
     text-shadow:0 0 3px var(--ink),0 0 3px var(--ink),0 0 5px var(--ink),2px 2px 2px var(--ink),-2px -1px 2px var(--ink),1px -2px 2px var(--ink);
   }
   .game-dialog p { font:19px/1.35 var(--type); text-align:left; }
@@ -134,9 +154,9 @@
     .book-front .book-imprint { font-size:.92em; }
     .book-front b { display:block; font-weight:400; text-transform:uppercase; letter-spacing:.06em; }
     .book-front b + b { font-size:1.3em; }
-    > .book-head { display:block; align-self:start; aspect-ratio:960 / 108; margin-bottom:18px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
+    > .book-head { display:block; align-self:start; aspect-ratio:960 / 108; margin-bottom:18px; background:var(--band) center / 100% 100%; opacity:.93; }
     > .book-end { display:flex; flex-direction:column; justify-content:end; align-items:center; gap:8px; }
-    .book-end i { width:100%; height:90px; background:url("./tail.webp") center / auto 100% no-repeat; }
+    .book-end i { width:100%; height:90px; background:var(--tail) center / auto 100% no-repeat; }
     .book-end span { display:none; font:italic 24px/1 var(--type); }
     > h1, > h2 { margin:0; font:40px/1.05 var(--type); text-align:center; }
   }
@@ -241,7 +261,7 @@
     nav section button { min-height:34px; padding:4px 2px; border:0; border-bottom:1px dotted #5b463699; color:var(--ink); font:18px/1.15 var(--type); }
     nav section button[aria-current="true"] { background:none; color:var(--red); font-style:italic; }
     h3 { grid-area:1 / 2; margin:0; font:38px/1.05 var(--type); }
-    h3::before { content:""; display:block; aspect-ratio:960 / 108; margin:4px 0 16px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
+    h3::before { content:""; display:block; aspect-ratio:960 / 108; margin:4px 0 16px; background:var(--band) center / 100% 100%; opacity:.93; }
     .schemes { grid-area:4 / 2; margin:14px 0 0; }
     .schemes button { border:0; padding:4px 18px 4px 0; color:var(--faint); font:italic 18px/1.1 var(--type); }
     .schemes button[aria-pressed="true"] { background:none; color:var(--red); text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:4px; }
@@ -249,11 +269,11 @@
     .how + p { grid-area:3 / 2; margin:12px 0 0 !important; color:var(--ink) !important; }
     p:not(.missing) { font:20px/1.38 var(--type); text-align:justify; hyphens:auto; }
     .how:not(:empty)::first-letter, .how:empty + p::first-letter {
-      float:left; margin:4px 9px 0 0; padding:8px 14px 6px; background:url("./block.webp") center / 100% 100%; color:#f3e7cb; font-size:50px; line-height:1;
+      float:left; margin:4px 9px 0 0; padding:8px 14px 6px; background:var(--block) center / 100% 100%; color:#f3e7cb; font-size:50px; line-height:1;
       text-shadow:0 0 3px var(--ink),0 0 3px var(--ink),0 0 5px var(--ink),2px 2px 2px var(--ink),-2px -1px 2px var(--ink),1px -2px 2px var(--ink);
     }
     .how:not(:empty) + p { font-style:italic; }
-    .pages::after { content:""; grid-area:5 / 2; align-self:end; height:96px; margin:20px 0 10px; background:url("./tail.webp") bottom / auto 96px no-repeat; opacity:.9; }
+    .pages::after { content:""; grid-area:5 / 2; align-self:end; height:96px; margin:20px 0 10px; background:var(--tail) bottom / auto 96px no-repeat; opacity:.9; }
     > .menu-actions { position:absolute; top:6px; right:26px; }
     > .menu-actions button { font-size:21px; }
   }
@@ -316,7 +336,7 @@
     position:absolute; inset:auto 0 0; width:min(500px,100%); height:auto; margin:0 auto; padding:16px max(30px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(30px,env(safe-area-inset-left));
     display:grid; grid-template-columns:minmax(0,1fr); background:var(--paper); background-attachment:local; box-shadow:0 -1px 0 #b79f74,0 -12px 50px #0009; color:var(--ink); font-family:var(--type);
   }
-  #waiting-sheet::before { content:""; aspect-ratio:960 / 108; margin-bottom:14px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
+  #waiting-sheet::before { content:""; aspect-ratio:960 / 108; margin-bottom:14px; background:var(--band) center / 100% 100%; opacity:.93; }
   #waiting-title, &[data-company] h1 { margin:0; font:28px/1.15 var(--type); color:var(--ink); text-align:left; }
   #waiting-note, &[data-company] .menu #subtitle { font:19px/1.3 var(--type); color:var(--faint); text-align:left; }
   #waiting-room button, &[data-company] .menu-actions button { border:1.5px solid var(--ink); outline:1px solid #23171155; outline-offset:-5px; background:#fff3; color:var(--ink); font:20px/1.2 var(--type); text-align:center; }
@@ -338,7 +358,7 @@
   :is(header,#boss-hud) .bar i { background:repeating-linear-gradient(118deg,#0000 0 2.6px,#3a080566 2.6px 3.8px), linear-gradient(#cf5138,#8d2416); }
   /* A little leafwork at the ends of each bar. */
   :is(header,#boss-hud) .bar::before, :is(header,#boss-hud) .bar::after {
-    content:""; position:absolute; top:50%; left:100%; width:34px; height:27px; translate:-1px -50%; background:var(--cream); -webkit-mask:url("./finial.webp") center / 100% 100%; mask:url("./finial.webp") center / 100% 100%; scale:-1 1; filter:drop-shadow(0 1px 1px #000a);
+    content:""; position:absolute; top:50%; left:100%; width:34px; height:27px; translate:-1px -50%; background:var(--cream); -webkit-mask:var(--piece) center / 100% 100%; mask:var(--piece) center / 100% 100%; scale:-1 1; filter:drop-shadow(0 1px 1px #000a);
   }
   .vitals .bar::before { display:none; }
   #boss-hud .bar::before { left:auto; right:100%; translate:1px -50%; scale:1 1; }
@@ -346,7 +366,7 @@
   #partner-vitals .bar { height:9px; padding:1.5px; }
   #partner-vitals .bar i { background:repeating-linear-gradient(118deg,#0000 0 2.6px,#0005 2.6px 3.8px), var(--partner); }
   .wave { gap:16px; font:clamp(24px,3.4vw,38px)/1 var(--type); font-variant:normal; letter-spacing:.03em; visibility:visible; }
-  .rule { width:clamp(34px,5vw,58px); height:auto; aspect-ratio:72 / 56; background:var(--cream); -webkit-mask:url("./finial.webp") center / 100% 100%; mask:url("./finial.webp") center / 100% 100%; }
+  .rule { width:clamp(34px,5vw,58px); height:auto; aspect-ratio:72 / 56; background:var(--cream); -webkit-mask:var(--piece) center / 100% 100%; mask:var(--piece) center / 100% 100%; }
   .eyebrow { color:inherit; font:20px/1 var(--type); letter-spacing:0; text-transform:none; }
   .tally { gap:9px; }
   .tally strong { font:31px/1 var(--small); font-variant-numeric:lining-nums tabular-nums; }

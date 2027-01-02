@@ -6,6 +6,7 @@ from PIL import Image
 from scipy import ndimage as nd
 from engrave import grid
 from ornament import Plate, band, block, flower, leaf, scroll
+import sets
 
 
 def noise(h, w, size, seed, mode="wrap"):
@@ -57,7 +58,15 @@ if __name__ == "__main__":
     out = sys.argv[1]
     Image.fromarray((paper(512) * 255).astype("uint8")).save(f"{out}/paper.webp", quality=78, method=6)
     # A woodcut prints its ground, so these are turned round.
-    stamp(1 - band(960, 108, 4, 2.4), f"{out}/band.webp")
-    stamp(1 - block(216, 2.4), f"{out}/block.webp")
-    stamp(finial(72, 56), f"{out}/finial.webp")
-    stamp(tail(360, 130), f"{out}/tail.webp")
+    stamp(1 - band(960, 108, 4, 2.4), f"{out}/ornaments/vine-band.webp")
+    stamp(1 - block(216, 2.4), f"{out}/ornaments/vine-block.webp")
+    stamp(tail(360, 130), f"{out}/ornaments/vine-tail.webp")
+    stamp(finial(72, 56), f"{out}/ornaments/finial.webp")
+    for name, draw in sets.bands.items():
+        stamp(1 - draw(960, 108), f"{out}/ornaments/{name}-band.webp")
+    for name, draw in sets.tails.items():
+        stamp(draw(360, 130), f"{out}/ornaments/{name}-tail.webp")
+    for name, draw in sets.blocks.items():
+        stamp(1 - draw(216), f"{out}/ornaments/{name}-block.webp")
+    for name, draw in sets.pieces.items():
+        stamp(sets.sprig(72, 56, draw), f"{out}/ornaments/over-{name}.webp")
