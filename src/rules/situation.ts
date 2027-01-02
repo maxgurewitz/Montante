@@ -10,10 +10,9 @@ import { bossesSeen } from "./companionSenses";
 import { cyclopsAimPoint } from "./cyclops";
 import type { Entity } from "./ecs";
 import { owns, swingOf } from "./fighter";
-import { comingAt, slidePast } from "./relics";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { grizzlyAimPoint } from "./grizzlyWounds";
-import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study, Sword, Wheeling } from "./schema";
+import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study } from "./schema";
 
 // What a strike has to answer. The player says where. What lies there, and
 // which way the fighter is going, say how. The same moment always gets the same
@@ -144,10 +143,6 @@ const closing = (f: Entity, toward: number) => {
 };
 const gapAtContact = (f: Entity, toward: number, gap: number) => gap - contactIn * Math.max(0, closing(f, toward));
 
-// The side that the sword is on when this strike begins. The one before it may
-// still be on its way there.
-const nextSide = (f: Entity) => Wheeling.has(f) && Wheeling.clock[f] > 0 ? -Sword.side[f] : Sword.side[f];
-
 // The first of these that holds.
 export function readMoment(f: Entity, facing: number, toward: number): { situation: Situation; high: boolean; crowded: boolean } {
   if (!Study.answers[arena]) return { situation: "plain", high: false, crowded: true };
@@ -160,11 +155,8 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const straight = !!Study.straight[arena] && !!target?.alone && aside < straightWithin(target.gap - extra);
   const situation: Situation =
     target?.open && gap <= sure ? "open"
-    // Whoever is at a sprint himself goes by under them.
-    : aside < widest && comingAt(f, toward) && !slidePast(f, toward, nextSide(f)) ? "charged"
     : speed > 1 && closing(f, toward) < -.4 * speed ? "yielding"
     : aside < (swingOf(f) > 0 ? turnsInto : pommelAim) && skullInReach(f, toward) ? "tight"
-    : aside < widest && slidePast(f, toward, nextSide(f)) ? "running"
     // His distance at the press decides between the two, however fast he is met.
     : straight && target!.gap > sure && target!.gap <= step ? "near"
     : straight && target!.gap > step && gap < pointReach + longestLunge + extra ? "lone"

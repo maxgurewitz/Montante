@@ -8,30 +8,24 @@ import { BeltFitting, CloakFitting, CollarFitting, PairedFitting, PistolFitting,
 import { moccasin } from "../rewardModels";
 import { wornArmband } from "../armbands";
 import { bakedGlove } from "../giftModels";
-import { amethystSeat, bladeGlow, swordAmethyst } from "../swordAmethyst";
+import { amethystSeat, swordAmethyst } from "../swordAmethyst";
 import { Wheellock } from "../wheellock";
-import { arena, Study } from "../rules/schema";
 import { HoundView } from "./houndView";
 import type { Stage } from "./stage";
 
 // What the keeper has given a fighter, on their body. Each piece is modelled
 // the first time somebody reaches for it, and only shows once it is theirs.
-// The seconds that the red takes from the stone to the point.
-const climbs = .3;
 export class Kit {
   readonly bombs: CinderBombs;
   // A drop that flies home lights the stone up for a moment.
   readonly gemFlash = { value: 0 };
   private readonly gemGone = { value: 0 };
-  // How long it has been drinking from the last one who died.
-  private sated = Infinity;
   pistol?: Wheellock;
   hound?: HoundView;
   private armbands?: T.Mesh[];
   private gloves?: T.Mesh[];
   private boots?: T.Mesh[];
   private gem?: T.Group;
-  private glow?: T.Mesh;
   private readonly worn = new Set<GiftId>();
 
   constructor(private readonly figure: Figure, private readonly stage: Stage, private readonly livery: Livery,
@@ -105,11 +99,6 @@ export class Kit {
           this.figure.bladeHeel.parent!.add(this.gem);
         }
         this.gem.visible = on;
-        this.figure.drunk.value.set(0, 0);
-        if (on && Study.relics[arena] && !this.glow) {
-          this.glow = bladeGlow(this.figure.drunk, this.figure.steel);
-          this.figure.weapon!.node.add(this.glow);
-        }
         this.gemGone.value = 0;
         this.gemFlash.value = on ? .16 : 0;
         return;
@@ -124,24 +113,6 @@ export class Kit {
   private dog() {
     if (!this.hound) this.stage.scene.add((this.hound = new HoundView(this.stage, this.livery)).root);
     return this.hound;
-  }
-  // Blood reaches the stone. What comes late only goes into it, and holds up nothing.
-  drink(first: boolean) {
-    const { value } = this.figure.drunk;
-    if (value.y <= 0) value.x = .45;
-    if (first) this.sated = 0;
-    if (this.sated < climbs) value.y = Math.min(1, value.y + .2);
-  }
-  // The stone goes dark again, and what it drank climbs to the point and fades.
-  calmGem(dt: number) {
-    const { value } = this.figure.drunk, { gemFlash } = this;
-    gemFlash.value = Math.max(0, gemFlash.value - dt * 4);
-    if (this.glow) this.glow.visible = value.y > 0;
-    if (value.y <= 0) return;
-    this.sated += dt;
-    value.x = Math.min(1.3, value.x + dt / (1.8 * climbs));
-    if (this.sated > climbs) value.y = Math.max(0, value.y - dt / .95);
-    gemFlash.value = Math.max(gemFlash.value, Math.min(1, 1.2 * value.y));
   }
   // Left out overnight with the sword, the stone fades away, from 0 to 1.
   fadeGem(amount: number) {

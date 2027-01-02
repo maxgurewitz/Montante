@@ -1,4 +1,3 @@
-import { amethystLight } from "./greatsword";
 import { killFlash, killGrade } from "./killFlash";
 import * as T from "three";
 
@@ -57,8 +56,6 @@ export class AirWake {
         sceneDepth: { value: null },
         dimensions: { value: new T.Vector2() },
         billow: { value: billow },
-        // The blade has drunk, and draws it through the air.
-        drunk: { value: 0 },
       },
       vertexShader: `
         attribute vec3 axis;attribute vec4 wake;
@@ -78,7 +75,7 @@ export class AirWake {
         }`,
       fragmentShader: `
         ${killGrade}
-        uniform sampler2D sceneColor,sceneDepth;uniform vec2 dimensions;uniform float billow,drunk;
+        uniform sampler2D sceneColor,sceneDepth;uniform vec2 dimensions;uniform float billow;
         varying float across,age,strength,phase;varying vec2 bend;
         void main(){
           vec2 uv=gl_FragCoord.xy/dimensions;
@@ -92,8 +89,7 @@ export class AirWake {
           vec3 c=texture2D(sceneColor,warped).rgb;
           float crest=exp(-22.*(across-.27)*(across-.27));
           c+=vec3(.14,.16,.17)*(crest+billow*(.16+.75*crest))*air;
-          c=mix(c,c*.55+${amethystLight},.8*drunk*air);
-          gl_FragColor=vec4(gradeScene(c),air*mix(.78,1.,drunk));
+          gl_FragColor=vec4(gradeScene(c),air*.78);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

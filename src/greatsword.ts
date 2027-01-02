@@ -37,6 +37,3 @@ export function bladeHalfWidthAt(y: number, extended: boolean) {
 export const pointCenter = (swordPoint.socket + swordPoint.tip) / 2;
 // A level blade seats into the sleeve with the fighter crouched behind the grip.
 export const pointStandZ = .98 + pointCenter + .55;
-
-// The light of the sanguine amethyst, and of the whole sword once it has drunk.
-export const amethystLight = "vec3(.49,.022,1.)";

@@ -4,7 +4,6 @@ import { aimPommel, aimWheelHeight, pullSearch, pullWheel, wheelAimHeading, whee
 import { stepAcid } from "./acid";
 import { stepBombs, stepRounds, stepSlamWaves } from "./arsenal";
 import { skullHeight } from "./bodies";
-import { settleRelics } from "./relics";
 import { skullInReach, longestStep, targetAlong, exposeBosses } from "./situation";
 import { buryCentipede, recallCentipede, showCentipede, stepCentipede, woundCentipede } from "./centipede";
 import { recallChimera, showChimera, stepChimera } from "./chimera";
@@ -76,7 +75,6 @@ function play(dt: number) {
   stepDrill();
   followInputs();
   turnBack(dt);
-  settleRelics();
   settleSwords(dt);
   tumble(dt);
   runFighters(dt);
