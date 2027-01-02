@@ -41,6 +41,11 @@ canvas, #pads, #reward-choices {
   --terrain-frame: min(74vmax, 128vh);
   background: #4a392e url("./loading-terrain.webp") center / max(100%, calc(2 * var(--terrain-frame) / .74)) auto no-repeat;
 }
+/* The page has drawn the season by now (opening.ts). tools/bake_loading.mjs takes these. */
+[data-season="spring"] #game:is([data-boot="loading"], [data-mode="ready"]) { background-color: #5f5645; background-image: url("./loading-spring.webp"); }
+[data-season="summer"] #game:is([data-boot="loading"], [data-mode="ready"]) { background-color: #534836; background-image: url("./loading-summer.webp"); }
+[data-season="autumn"] #game:is([data-boot="loading"], [data-mode="ready"]) { background-color: #5e4835; background-image: url("./loading-autumn.webp"); }
+[data-season="winter"] #game:is([data-boot="loading"], [data-mode="ready"]) { background-color: #868084; background-image: url("./loading-winter.webp"); }
 @media (pointer: coarse) {
   #game:is([data-boot="loading"], [data-mode="ready"]) { --terrain-frame: 100vmax; }
 }

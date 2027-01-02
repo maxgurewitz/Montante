@@ -258,13 +258,14 @@ Asking for a copy: the browser replies on the reliable channel with its verified
 
 ## 9. Camera data
 
-The rules look at each player's camera in eight places, for example to bring enemies and bosses in from outside every player's view, to keep a lift in view, and to steer archers toward the clear side of the screen. So the camera is part of the input, and both browsers must feed the rules the same camera.
+The rules look at each player's camera in nine places, for example to bring enemies and bosses in from outside every player's view, to keep a lift in view, and to steer archers toward the clear side of the screen. So the camera is part of the input, and both browsers must feed the rules the same camera.
 
 | Use | What the camera decides | Where |
 | --- | --- | --- |
 | Enemies arriving | They appear outside every player's view. | `rules/enemies.ts`, spawn |
 | Bosses arriving | They walk in from just outside every view, down a visible lane. | `rules/entrance.ts` |
 | Ranged enemies | They come onto the screen before they throw or shoot. | `rules/enemies.ts`, `inView` |
+| Every other enemy | It begins an attack only inside the picture, and comes closer until it is. | `rules/hunting.ts`, `inPicture` |
 | Jackal archers | They work around toward the clearer side of the screen. | `rules/enemies.ts`, `archerLane` |
 | The gift lift | It rises in view and faces the camera. | `rules/gifts.ts` |
 | A partner walking in | They enter from just out of sight. | `rules/presence.ts`, `walkIn` |

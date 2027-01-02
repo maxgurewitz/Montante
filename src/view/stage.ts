@@ -131,6 +131,9 @@ export class Stage {
   // A dawn return keeps the patch around the fallen sword as it was.
   plant(next: Country, clearing?: ReturnSite) {
     const { scene, ground, trees, shadows } = this, { seed, varied, grass, season } = next, now = this.country;
+    // The title comes into focus from a picture of this season.
+    const { dataset } = document.documentElement;
+    if (season) dataset.season = season; else delete dataset.season;
     const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass && !now.season === !season;
     this.country = { ...next, cleared: !!clearing };
     if (!same) {

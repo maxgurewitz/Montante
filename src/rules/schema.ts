@@ -360,6 +360,9 @@ export const Enemy = component("Enemy", group({
   timer: num(), ordinaryBeforeHeavy: tiny(),
   // The wolf means to come close enough for its claws, and not to pounce.
   closes: flag(), attackSide: sign(), prey: entity(), lastMove: maybeName("backhand", "stomp"),
+  // Whether its prey could see it, the last time that it was about to strike: 1 if
+  // so, 2 if it was outside the picture, and 0 if it is not about to.
+  sight: tiny(),
 }), enemies);
 
 // What an enemy is like between its attacks. See temper.ts.
