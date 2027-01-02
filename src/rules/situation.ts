@@ -1,8 +1,9 @@
 import { MathUtils, type Vector3 } from "three";
 import { greatsword, swordPoint } from "../greatsword";
 import { bestiary } from "../bestiary";
+import { sprintSpeed } from "../motion";
 import { closestDive, lungeStance, shortestDive } from "../slashSteps";
-import { pommelAim, type Situation } from "../wheelingStroke";
+import { pommelAim, roundTo, type Situation, wheelParting } from "../wheelingStroke";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
 import { skullOf } from "./bodies";
@@ -12,7 +13,7 @@ import type { Entity } from "./ecs";
 import { owns, swingOf } from "./fighter";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { grizzlyAimPoint } from "./grizzlyWounds";
-import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study } from "./schema";
+import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study, Sword, Velocity, Wheeling } from "./schema";
 
 // What a strike has to answer. The player says where. What lies there, and
 // which way the fighter is going, say how. The same moment always gets the same
@@ -105,15 +106,24 @@ export function bossAimPoint(from: Vector3, reach: number, within: (point: Vecto
 // An attack that is over, or that was broken off, leaves its boss open.
 export function exposeBosses(dt: number) {
   if (!Study.answers[arena]) return;
-  for (const { id, landsIn } of bossesSeen()) {
+  for (const { id, landsIn, x, z } of bossesSeen()) {
+    const known = Exposed.has(id);
     Exposed.ensure(id);
+    const at = Exposed.at.at(id), velocity = Exposed.velocity.at(id);
+    if (known && dt > 0) {
+      velocity.x = MathUtils.damp(velocity.x, MathUtils.clamp((x - at.x) / dt, -15, 15), 10, dt);
+      velocity.y = MathUtils.damp(velocity.y, MathUtils.clamp((z - at.y) / dt, -15, 15), 10, dt);
+    }
+    at.set(x, z);
     if (landsIn !== undefined) Exposed.left[id] = openSeconds;
     else Exposed.left[id] = Math.max(0, Exposed.left[id] - dt);
     Exposed.striking[id] = Number(landsIn !== undefined);
   }
 }
 
-type Target = { gap: number; height: number; boss: boolean; beside: boolean; open: boolean; alone: boolean };
+// How fast somebody who moves like this comes along the line of the aim.
+const comingOn = (toward: number, x: number, z: number) => Math.sin(toward) * x + Math.cos(toward) * z;
+type Target = { coming: number; gap: number; height: number; boss: boolean; beside: boolean; open: boolean; alone: boolean };
 function targetOf(f: Entity, toward: number): Target | undefined {
   const at = Position.at(f), dx = -Math.sin(toward), dz = -Math.cos(toward), extra = extraReach(f), room = tooNear + extra, limit = farthest + extra;
   const ahead = (p: { x: number; z: number }) => Math.abs(turnTo(toward, heading(p.x - at.x, p.z - at.z))) < cone;
@@ -121,7 +131,7 @@ function targetOf(f: Entity, toward: number): Target | undefined {
   for (const e of living.enemies) {
     const p = Position.at(e), gap = Math.hypot(p.x - at.x, p.z - at.z);
     if (gap < (target?.gap ?? limit) && ahead(p)) {
-      target = { gap, height: tall(e), boss: false, beside: false, open: false, alone: false };
+      target = { coming: comingOn(toward, Velocity.x[e], Velocity.z[e]), gap, height: tall(e), boss: false, beside: false, open: false, alone: false };
       nearest = e;
     }
   }
@@ -134,7 +144,7 @@ function targetOf(f: Entity, toward: number): Target | undefined {
   const spot = part ?? { x: at.x + dx * gap, z: at.z + dz * gap };
   const boss = bosses.reduce((a, b) => Math.hypot(b.x - spot.x, b.z - spot.z) < Math.hypot(a.x - spot.x, a.z - spot.z) ? b : a);
   const round = Math.abs(turnTo(Facing.yaw[boss.body], heading(at.x - boss.x, at.z - boss.z)));
-  return { gap, height: part ? part.y - at.y : shoulderHigh, boss: true, beside: round > .9 && round < 2.4,
+  return { coming: Exposed.has(boss.id) ? comingOn(toward, Exposed.velocity.x[boss.id], Exposed.velocity.y[boss.id]) : 0, gap, height: part ? part.y - at.y : shoulderHigh, boss: true, beside: round > .9 && round < 2.4,
     open: Exposed.has(boss.id) && !Exposed.striking[boss.id] && Exposed.left[boss.id] > 0, alone: aloneAt(at, toward, spot, room) };
 }
 const closing = (f: Entity, toward: number) => {
@@ -142,6 +152,36 @@ const closing = (f: Entity, toward: number) => {
   return -Math.sin(toward) * velocity.x - Math.cos(toward) * velocity.y;
 };
 const gapAtContact = (f: Entity, toward: number, gap: number) => gap - contactIn * Math.max(0, closing(f, toward));
+
+// The side that the sword is on when this strike begins. The one before it may
+// still be on its way there.
+const nextSide = (f: Entity) => Wheeling.has(f) && Wheeling.clock[f] > 0 ? -Sword.side[f] : Sword.side[f];
+
+// ---- On the way away from them
+// He backs off with his front to them, or he runs and they are behind him. A stick
+// that is pushed all the way makes both of them equally fast, so it goes by which
+// way his hips face. Without a strike they turn to where he goes in a third of a second.
+const runs = .3 * sprintSpeed, runsAhead = 1.4;
+// How far round to the side of the sword he gets at somebody from there. That is
+// more than half of the way, so the other side of straight behind is in it as well.
+const behindFrom = 2, behindTo = 4.1;
+function flees(f: Entity, facing: number, toward: number) {
+  const { x, y } = Runner.velocity.at(f), course = heading(x, y);
+  if (Math.hypot(x, y) < runs || !(Wheeling.has(f) && wheelParting(Wheeling, f)) && Math.abs(turnTo(facing, course)) > runsAhead) return false;
+  const round = roundTo(course, toward, nextSide(f));
+  return round > behindFrom && round < behindTo;
+}
+// Somebody comes after him who will still be near enough when the blade gets there.
+const comesAfter = 1.2, fendsIn = .38;
+const chases = (f: Entity, toward: number, target: Target) => target.coming > comesAfter && target.gap - fendsIn * (target.coming + closing(f, toward)) < sureReach + extraReach(f);
+// How much faster or slower than usual that strike has to be, to meet them where
+// the far half of the blade is.
+const meetsAt = 2.5, soonest = .32, latest = .60, whipLasts = .07;
+export function hasteFor(f: Entity, toward: number) {
+  const target = targetOf(f, toward), net = target ? target.coming + closing(f, toward) : 0;
+  const wait = net > .3 ? (target!.gap - meetsAt - extraReach(f)) / net : soonest;
+  return (fendsIn - whipLasts) / (MathUtils.clamp(wait, soonest, latest) - whipLasts);
+}
 
 // The first of these that holds.
 export function readMoment(f: Entity, facing: number, toward: number): { situation: Situation; high: boolean; crowded: boolean } {
@@ -153,9 +193,11 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const crowded = !Study.straight[arena] || crowdedAt(Position.at(f), crowdRoom + extra);
   const aside = Math.abs(turnTo(facing, toward));
   const straight = !!Study.straight[arena] && !!target?.alone && aside < straightWithin(target.gap - extra);
+  const backs = speed > 1 && closing(f, toward) < -.4 * speed;
   const situation: Situation =
-    target?.open && gap <= sure ? "open"
-    : speed > 1 && closing(f, toward) < -.4 * speed ? "yielding"
+    Study.leaving[arena] && flees(f, facing, toward) ? "fleeing"
+    : target?.open && gap <= sure ? "open"
+    : backs ? !Study.leaving[arena] || !target ? "yielding" : chases(f, toward, target) ? "chased" : "backing"
     : aside < (swingOf(f) > 0 ? turnsInto : pommelAim) && skullInReach(f, toward) ? "tight"
     // His distance at the press decides between the two, however fast he is met.
     : straight && target!.gap > sure && target!.gap <= step ? "near"

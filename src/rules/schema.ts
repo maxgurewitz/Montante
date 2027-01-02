@@ -120,7 +120,9 @@ export const BossStory = component("BossStory", group({
 export const SpawnBag = component("SpawnBag", group({ forms: list({ form: tiny() }, 48) }), arenas);
 
 // How long a boss still stays open after its attack.
-export const Exposed = component("Exposed", group({ left: num(), striking: flag() }), across(crawlers, chimeras));
+export const Exposed = component("Exposed", group({ left: num(), striking: flag(),
+  // Where it was a tick ago, and how it moves.
+  at: vec2(), velocity: vec2() }), across(crawlers, chimeras));
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", group({
@@ -131,12 +133,14 @@ export const Study = component("Study", group({
   answers: flag(true),
   // And two of the answers go in a straight line, a stab and an overhead cut.
   straight: flag(true),
+  // And three are for somebody he moves away from.
+  leaving: flag(),
   // Whom to fight and how many of them, where that can be picked.
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of horns they stand and are looked at.
   still: flag(true),
   // That is set up and shown, over and over. It can wait for the player.
-  drill: flag(), drillAuto: flag(true),
+  drill: flag(), drillAuto: flag(true), shown: name("pommel", "longCut", "fend", "parting"),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // How long it stays quiet between two packs, in seconds.
@@ -147,7 +151,7 @@ export const Study = component("Study", group({
 
 // One strike, set up so that it has to happen (src/rules/drill.ts).
 export const Drill = component("Drill", group({
-  stage: name("set", "ready", "on", "after"), age: num(),
+  stage: name("set", "ready", "run", "on", "after"), age: num(),
   // Which guard it begins from, and who stands there.
   side: sign(), foe: entity(), strike: int(),
   x: num(), z: num(), yaw: num(),

@@ -23,6 +23,8 @@ export interface Fixture {
   picks?: true;
   // The pommel is shown here.
   pommel?: true;
+  // The strikes at somebody he moves away from, which only this one has so far.
+  leaving?: true;
   // A study of horns and teeth. One of each kind stands in an arc, in front of a
   // low sun, and they can hold still.
   horns?: true;
@@ -64,6 +66,7 @@ export const fixtures = [
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
   { id: "pommel", label: "Pommel strike", wave: 3, picks: true, pommel: true },
+  { id: "leaving", label: "Strikes while moving away", wave: 3, picks: true, leaving: true },
   { id: "horns", label: "Horns and teeth · new surface", wave: 3, picks: true, horns: true, stand: [15, 10] },
   { id: "looks", label: "Nine new looks", wave: 3, looks: true, ponds: true },
   // Where the recordings of the encyclopedia are made.

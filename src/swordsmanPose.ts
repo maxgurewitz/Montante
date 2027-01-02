@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelLeansIn, wheelLooksBack, wheelParting, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -450,7 +450,7 @@ function swordsmanPose(
     const wind = smootherstep(a, .04, .24) * (1 - crossed) * (1-passWeight);
     // A straight strike has hardly any turn in it.
     const straight = wheelThrusting(wheel, e) || wheelOverhead(wheel, e) || wheelPommel(wheel, e), lunge = wheelLunge(wheel, e), tip = wheelTip(wheel, e);
-    const turn = d * weight * (wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
+    const turn = d * weight * (wheelParting(wheel, e) ? 0 : wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
     const hips = lerp(smootherstep(a, .14, .45), 1, rewind);
     const chest = lerp(smootherstep(a, .34, .62), 1, rewind);
     const recover = lerp(smootherstep(a, .66, .95), 1, rewind);
@@ -473,6 +473,18 @@ function swordsmanPose(
     hip.position.z -= weight * (.10 * tip + .09 * lunge);
     hip.rotation.x -= weight * (.05 * lunge + .22 * tip);
     rig.spine.rotation.x -= weight * (.14 * lunge + .34 * tip);
+    // After somebody who stays behind, with the chest and the hips.
+    const leans = weight * wheelLeansIn(wheel, e);
+    hip.position.z -= .13 * leans;
+    hip.position.y -= .05 * leans;
+    hip.rotation.x -= .14 * leans;
+    rig.spine.rotation.x -= .36 * leans;
+    // Back over the shoulder, and up out of the lean of the run.
+    const back = weight * wheelLooksBack(wheel, e);
+    hip.rotation.y -= d * .60 * back;
+    hip.rotation.x += .16 * back;
+    rig.spine.rotation.y -= d * .95 * back;
+    rig.spine.rotation.x += .26 * back;
     // He stretches up under the sword, and then the weight comes down with the
     // pommel. For somebody small he bends at the hips and the knees as well.
     const shove = weight * wheelShove(wheel, e);
@@ -576,6 +588,7 @@ function swordsmanPose(
     rig.head.rotation.x += .18 * (unwind-follow);
     rig.head.rotation.z -= .12 * d * raisedHilt;
   }
+  if (wheel) rig.head.rotation.y -= d * .55 * wheelLooksBack(wheel, e);
   if (guarded) {
     // Steering, the open guard and a loaded pivot can all wind the trunk
     // in the same direction. Share the end of the turn with the pelvis.

@@ -6,7 +6,7 @@ import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
 import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
-import { drillAgain, inReach } from "./rules/drill";
+import { drillAgain, shownOn } from "./rules/drill";
 import { destroy } from "./rules/ecs";
 import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { swingOf } from "./rules/fighter";
@@ -70,6 +70,7 @@ export class StudyTools {
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly demo = input("pommel-demo");
+  private readonly shown = el("leaving-show") as HTMLSelectElement;
   private readonly auto = input("pommel-auto");
   private readonly speed = el("pommel-speed") as HTMLSelectElement;
   private readonly newHorns = input("horns-new");
@@ -219,6 +220,9 @@ export class StudyTools {
     on(button("fight-again"), fight);
     this.demo.checked = query.get("demo") !== "0";
     this.demo.onchange = () => { this.demo.blur(); fight(); };
+    const first = query.get("show");
+    if (first && [...this.shown.options].some(({ value }) => value === first)) this.shown.value = first;
+    this.shown.onchange = () => { this.shown.blur(); fight(); };
     this.auto.onchange = () => { this.auto.blur(); this.showFight(); this.tell(); };
     this.speed.onchange = () => this.speed.blur();
     // The fight goes on with the other sword.
@@ -229,15 +233,16 @@ export class StudyTools {
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
     const { foe, count, point } = this, asks = new URL(location.href);
-    for (const node of document.querySelectorAll<HTMLElement>(".for-pommel")) node.hidden = !this.scene.pommel;
+    for (const node of document.querySelectorAll<HTMLElement>(".for-pommel, .for-leaving")) node.hidden = !(this.scene.pommel && node.matches(".for-pommel") || this.scene.leaving && node.matches(".for-leaving"));
     this.auto.closest("label")!.hidden = !this.shows;
-    // Only somebody whose head he can get at is shown.
-    for (const option of foe.querySelectorAll("option")) option.disabled = option.hidden = this.shows && !!option.value && !inReach(option.value as Foe);
-    if (this.shows && !inReach(foe.value as Foe)) foe.value = "";
+    // Only somebody whom the strike is for is shown.
+    const fit = this.shows ? shownOn(this.strike) : foes;
+    for (const option of foe.querySelectorAll("option")) option.disabled = option.hidden = !!option.value && !fit.includes(option.value as Foe);
+    if (!fit.includes(foe.value as Foe)) foe.value = "";
     el("fight-many").hidden = !!this.scene.horns || this.shows || isBoss(foe.value as Foe);
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
-    foe.options[0].textContent = this.shows ? "Hyena" : this.scene.horns ? "One of each" : "A mix of enemies";
-    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["demo", this.scene.pommel && !this.demo.checked ? "0" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    foe.options[0].textContent = this.shows ? foeNames[fit[0]] : this.scene.horns ? "One of each" : "A mix of enemies";
+    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["show", this.scene.leaving ? this.shown.value : ""], ["demo", this.scene.pommel && !this.demo.checked ? "0" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
@@ -407,7 +412,7 @@ export class StudyTools {
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || this.shows || !!this.scene.looks || !!this.scene.vista && !this.waves, drill: this.shows, drillAuto: this.auto.checked,
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || this.shows || !!this.scene.looks || !!this.scene.vista && !this.waves, drill: this.shows, drillAuto: this.auto.checked, shown: this.strike,
       ...this.scene.vista && { quiet: this.vistaQuiet.valueAsNumber },
       still: this.scene.looks ? !!this.looks?.scene.still : this.still.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
@@ -421,9 +426,10 @@ export class StudyTools {
     const gloves = query.get("gloves") === "1" && this.pistol, point = this.picksFoe && this.point.checked;
     return { fixture, study: this.settings(), ...((gloves || point) && { gifts: [...this.scene.gifts ?? [], ...gloves ? ["gale-gloves"] as const : [], ...point ? ["grafted-point"] as const : []] }) };
   }
-  // The pommel is being shown, and how fast the whole game goes there.
-  private get shows() { return !!this.scene.pommel && this.demo.checked; }
-  get pace() { return devFixtures && this.scene.looks ? Number(this.lookPace.value) : devFixtures && this.scene.pommel ? Number(this.speed.value) : 1; }
+  // A strike is being shown, which one that is, and how fast the whole game goes there.
+  private get shows() { return !!this.scene.pommel && this.demo.checked || !!this.scene.leaving && !!this.shown.value; }
+  private get strike() { return this.scene.leaving && this.shown.value ? this.shown.value as "longCut" | "fend" | "parting" : "pommel"; }
+  get pace() { return devFixtures && this.scene.looks ? Number(this.lookPace.value) : devFixtures && (this.scene.pommel || this.scene.leaving) ? Number(this.speed.value) : 1; }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 
   // ---- What the player sees
