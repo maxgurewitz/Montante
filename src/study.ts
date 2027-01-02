@@ -27,7 +27,7 @@ export const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 export const query = new URLSearchParams(location.search);
 const foeNames: Record<Foe, string> = {
   bull: "Minotaur", crocodile: "Crocodile", goat: "Ram", wolf: "Wolf", hyena: "Hyena", monkey: "Macaque", jackal: "Jackal archer",
-  "turkey-vulture": "Turkey vulture", chimera: "The Hollow Chimera", centipede: "The Contankerous Centipede",
+  "turkey-vulture": "Turkey vulture", chimera: "The Motley Chimera", centipede: "The Contankerous Centipede",
   cyclops: "The Mistaken Cyclops", grizzly: "The Hungry Bear",
 };
 

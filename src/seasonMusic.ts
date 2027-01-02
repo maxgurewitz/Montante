@@ -22,7 +22,7 @@ export const themes: Record<SeasonName, readonly Theme[]> = {
   winter: [theme("Under Ice", "ice"), theme("The Lone Sleigh", "sleigh"), theme("Ghost Mazurka", "mazurka"), theme("The Blizzard", "blizzard")],
 };
 export const bossThemes: Record<BossKind, Theme> = {
-  chimera: theme("The Hollow Chimera", "battle"),
+  chimera: theme("The Motley Chimera", "battle"),
   centipede: theme("A Hundred Feet", "oberek"),
   cyclops: theme("One-Eyed Polonaise", "polonaise"),
   grizzly: theme("After You", "goral"),

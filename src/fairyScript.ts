@@ -15,7 +15,7 @@ function line(text: string, delivery: Delivery = "explain"): FairyText {
 
 export const fairyWords = {
   invitation: line("Go on, choose a gift!", "invite"),
-  boss: line("Look out! The Hollow Chimera!", "alert"),
+  boss: line("Look out! The Motley Chimera!", "alert"),
   centipede: line("Hush… I know those hands.", "hushed"),
   grizzly: line("It’s starving. Don’t listen to it!", "alert"),
   grizzlyVictory: line("There. It won’t be hungry again.", "relief"),

@@ -84,7 +84,7 @@ export const entries: readonly Entry[] = [
     about: "Jackals once guarded this country’s dead. When the mourners stopped coming, they dug up the greatbows buried there and went looking for new graves to fill. It shoots from afar, and its arrows burst where they land. Up close it stomps and strikes." },
   { id: "turkey-vulture", kind: "enemy", name: "Turkey vulture",
     about: "It followed every army that crossed this country and never went hungry. Now the armies are gone, and it has lost the patience to wait for a meal to die. It spits a long stream of acid that follows you as you run and can knock you down." },
-  { id: "chimera", kind: "enemy", name: "The Hollow Chimera",
+  { id: "chimera", kind: "enemy", name: "The Motley Chimera",
     about: "Three beasts were sewn into one hide, and none of them agreed to it. Nothing has ever filled the hollow between them. The lion pounces and claws, the ram charges, and the serpent strikes from the tail. Each head has to be killed on its own." },
   { id: "centipede", kind: "enemy", name: "The Contankerous Centipede",
     about: "It walks on hands, and the fairy knows whose they are. It bites, charges and lashes with its forked tail. Cut away two legs and it splits in two. Kill the eldest and the whole brood dies with it." },
