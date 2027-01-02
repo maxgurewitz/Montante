@@ -13,7 +13,7 @@ import { swingOf } from "./rules/fighter";
 import { wear } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, openLifts, Study, Wave } from "./rules/schema";
-import { bossFalling, call, nextWave, pickFight } from "./rules/waves";
+import { bossFalling, call, dismissKeeper, nextWave, pickFight } from "./rules/waves";
 import { centipedeLives } from "./rules/centipede";
 import { chimeraLives } from "./rules/chimera";
 import { cyclopsLives } from "./rules/cyclops";
@@ -70,12 +70,9 @@ export class StudyTools {
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
   private readonly demo = input("pommel-demo");
+  private readonly shown = el("leaving-show") as HTMLSelectElement;
   private readonly auto = input("pommel-auto");
   private readonly speed = el("pommel-speed") as HTMLSelectElement;
-  // The strikes that gifts bring along, and the gifts themselves.
-  private readonly shown = el("relics-show") as HTMLSelectElement;
-  private readonly amethyst = input("fight-amethyst");
-  private readonly moccasins = input("fight-moccasins");
   private readonly newHorns = input("horns-new");
   private readonly closer = input("horns-close");
   private readonly still = input("horns-still");
@@ -144,7 +141,9 @@ export class StudyTools {
     };
     on(button("vista-move"), () => { this.asked = !this.overlooks(); });
     // It turns the view that there is now, and each keeps its own angle.
-    this.vistaAngle.oninput = () => { this.cameraman.angles[this.cameraman.showing] = steepest - this.vistaAngle.valueAsNumber; this.keepAngles(); };
+    this.vistaAngle.oninput = () => { this.cameraman.angles[this.cameraman.showing] = steepest - this.vistaAngle.valueAsNumber; this.showAngle(); };
+    // Some browsers refuse an address that changes too often.
+    this.vistaAngle.onchange = () => this.keepAngles();
     on(button("vista-usual"), () => { delete this.cameraman.angles[this.cameraman.showing]; this.keepAngles(); });
     for (const slider of [this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.oninput = () => this.showVista();
     input("vista-waves").onchange = () => { const box = input("vista-waves"); box.blur(); look(box.checked); };
@@ -170,7 +169,7 @@ export class StudyTools {
       this.vistaBoss.blur();
       if (kind) change(() => call(kind));
     };
-    on(button("vista-keeper"), () => change(() => call(undefined)));
+    on(button("vista-keeper"), () => change(() => { if (openLifts.count) dismissKeeper(); else call(undefined); }));
     this.vistaShoes.onchange = () => { const on = this.vistaShoes.checked; this.vistaShoes.blur(); change(() => wear(living.fighters.first, "feathered-moccasins", on)); };
     this.vistaQuiet.oninput = () => { this.showVista(); this.tell(); };
     for (const slider of [this.vistaAngle, this.vistaTime, this.vistaQuiet, this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.onpointerup = () => slider.blur();
@@ -221,27 +220,20 @@ export class StudyTools {
     on(button("fight-again"), fight);
     this.demo.checked = query.get("demo") !== "0";
     this.demo.onchange = () => { this.demo.blur(); fight(); };
+    const first = query.get("show");
+    if (first && [...this.shown.options].some(({ value }) => value === first)) this.shown.value = first;
+    this.shown.onchange = () => { this.shown.blur(); fight(); };
     this.auto.onchange = () => { this.auto.blur(); this.showFight(); this.tell(); };
     this.speed.onchange = () => this.speed.blur();
     // The fight goes on with the other sword.
     this.point.checked = query.get("point") === "1";
-    for (const [box, gift] of [[this.amethyst, "sanguine-amethyst"], [this.point, "grafted-point"], [this.moccasins, "feathered-moccasins"]] as const)
-      box.onchange = () => { box.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) wear(me, gift, box.checked); }); };
-    const first = query.get("show") === "none" ? "" : query.get("show");
-    if (first !== null && [...this.shown.options].some(({ value }) => value === first)) this.shown.value = first;
-    // Whatever it takes for that strike is put on with it.
-    this.shown.onchange = () => {
-      this.shown.blur();
-      const box = { drink: this.amethyst, brace: this.point, slide: this.moccasins }[this.shown.value];
-      if (box && !box.checked) { box.checked = true; box.dispatchEvent(new Event("change")); }
-      fight();
-    };
+    this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) wear(me, "grafted-point", this.point.checked); }); };
     el("fight-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
   }
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
     const { foe, count, point } = this, asks = new URL(location.href);
-    for (const node of document.querySelectorAll<HTMLElement>(".for-pommel, .for-relics")) node.hidden = !(this.scene.pommel && node.matches(".for-pommel") || this.scene.relics && node.matches(".for-relics"));
+    for (const node of document.querySelectorAll<HTMLElement>(".for-pommel, .for-leaving")) node.hidden = !(this.scene.pommel && node.matches(".for-pommel") || this.scene.leaving && node.matches(".for-leaving"));
     this.auto.closest("label")!.hidden = !this.shows;
     // Only somebody whom the strike is for is shown.
     const fit = this.shows ? shownOn(this.strike) : foes;
@@ -250,7 +242,7 @@ export class StudyTools {
     el("fight-many").hidden = !!this.scene.horns || this.shows || isBoss(foe.value as Foe);
     for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
     foe.options[0].textContent = this.shows ? foeNames[fit[0]] : this.scene.horns ? "One of each" : "A mix of enemies";
-    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked && !this.scene.relics ? "1" : ""], ["show", this.scene.relics ? this.shown.value || "none" : ""], ["demo", this.scene.pommel && !this.demo.checked ? "0" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["show", this.scene.leaving ? this.shown.value : ""], ["demo", this.scene.pommel && !this.demo.checked ? "0" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
@@ -427,33 +419,25 @@ export class StudyTools {
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
-    this.enter(fixture);
+    this.scene = fixtureOf(fixture);
     if (this.scene.campaign) return { fixture };
     if (this.scene.vista && this.vistaShoes.checked) return { fixture, study: this.settings(), gifts: ["feathered-moccasins"] };
-    if (this.scene.looks) return { fixture, study: { ...this.settings(), relics: true }, gifts: [...this.looks?.scene.gifts ?? []] };
+    if (this.scene.looks) return { fixture, study: this.settings(), gifts: [...this.looks?.scene.gifts ?? []] };
     const gloves = query.get("gloves") === "1" && this.pistol, point = this.picksFoe && this.point.checked;
-    if (this.scene.relics) return { fixture, study: this.settings(), gifts: [...this.amethyst.checked ? ["sanguine-amethyst"] as const : [], ...point ? ["grafted-point"] as const : [], ...this.moccasins.checked ? ["feathered-moccasins"] as const : []] };
     return { fixture, study: this.settings(), ...((gloves || point) && { gifts: [...this.scene.gifts ?? [], ...gloves ? ["gale-gloves"] as const : [], ...point ? ["grafted-point"] as const : []] }) };
   }
   // A strike is being shown, which one that is, and how fast the whole game goes there.
-  private get shows() { return !!this.scene.pommel && this.demo.checked || !!this.scene.relics && !!this.shown.value; }
-  private get strike() { return this.scene.relics && this.shown.value ? this.shown.value as "drink" | "brace" | "slide" : "pommel"; }
-  get pace() { return devFixtures && this.scene.looks ? Number(this.lookPace.value) : devFixtures && (this.scene.pommel || this.scene.relics) ? Number(this.speed.value) : 1; }
+  private get shows() { return !!this.scene.pommel && this.demo.checked || !!this.scene.leaving && !!this.shown.value; }
+  private get strike() { return this.scene.leaving && this.shown.value ? this.shown.value as "longCut" | "fend" | "parting" : "pommel"; }
+  get pace() { return devFixtures && this.scene.looks ? Number(this.lookPace.value) : devFixtures && (this.scene.pommel || this.scene.leaving) ? Number(this.speed.value) : 1; }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
-
-  // Where the gifts are shown he begins with all of them on.
-  private enter(fixture: FixtureId | undefined) {
-    const scene = fixtureOf(fixture);
-    if (!!scene.relics !== !!this.scene.relics) this.point.checked = !!scene.relics || query.get("point") === "1";
-    this.scene = scene;
-  }
 
   // ---- What the player sees
   // Before a fixture is laid out, everything goes back to how it starts.
   reset(fixture: FixtureId | undefined) {
     // Nobody disturbs the music until they are asked to.
     if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
-    this.enter(fixture);
+    this.scene = fixtureOf(fixture);
     if (devFixtures && this.scene.vista) {
       this.waves = query.get("view") === "waves";
       void this.fetchFarLand();
@@ -514,6 +498,8 @@ export class StudyTools {
     if (!devFixtures || !farLand || !this.scene.vista) return;
     farLand.fight = this.waves ? { fighting: !Wave.intermission[arena], quiet: Study.quiet[arena] } : undefined;
     this.showAngle();
+    const keeper = button("vista-keeper"), calls = openLifts.count ? "Send the keeper away" : "Call the keeper";
+    if (keeper.textContent !== calls) keeper.textContent = calls;
     const ms = this.rate.frame(lifted);
     if (ms && lifted === 1) farLand.timed(ms);
     if (!this.rate.due) return;

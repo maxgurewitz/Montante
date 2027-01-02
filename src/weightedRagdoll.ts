@@ -5,7 +5,7 @@ import type { Blow } from "./sever";
 
 type Body = {points:Particle[]; center:Vector3; mass:number};
 export interface FallMotion {
-  history: Pick<PoseHistory, "velocity">;
+  history: PoseHistory;
   drive: Vector3;
   away: Vector3;
   contact: (point:Vector3, velocity:Vector3, strength:number, boss:boolean)=>void;

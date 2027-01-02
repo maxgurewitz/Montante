@@ -1,45 +1,10 @@
 import * as T from "three";
-import { amethystLight, greatsword } from "./greatsword";
 import { cloud, type Splat } from "./splats";
 
 // A through-set stone at the iron heel, clear of the two gripping hands.
 export const amethystSeat = new T.Vector3(0, .286, 0);
 export const amethystOnCloth = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -Math.PI / 2);
 const v = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
-
-// The blood that the stone has drunk, and how it climbs the sword: how far up it is,
-// from the pommel to the point, and how much of it there is.
-export type Drunk = { readonly value: T.Vector2 };
-// The blade is a thread at the gameplay zoom. This is the light round it.
-export function bladeGlow(drunk: Drunk, length: { value: number }) {
-  const material = new T.ShaderMaterial({
-    uniforms: { drunk, cuttingLength: length }, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
-    vertexShader: `
-      uniform float cuttingLength;
-      varying vec2 at;
-      void main(){
-        at=vec2(position.x*2.,position.y+.5);
-        vec4 eye=modelViewMatrix*vec4(0.,mix(${greatsword.pommel},cuttingLength+${greatsword.heel},at.y),0.,1.);
-        vec3 along=normalize(mat3(modelViewMatrix)*vec3(0.,1.,0.));
-        eye.xyz+=normalize(cross(along,normalize(eye.xyz)))*at.x*.19;
-        gl_Position=projectionMatrix*eye;
-      }`,
-    fragmentShader: `
-      uniform vec2 drunk;
-      varying vec2 at;
-      void main(){
-        float there=smoothstep(drunk.x,drunk.x-.10,at.y)*smoothstep(0.,.03,at.y)*(1.-smoothstep(.93,1.,at.y));
-        float crest=exp(-pow((at.y-drunk.x+.05)/.07,2.))*(1.-smoothstep(1.02,1.25,drunk.x));
-        float glow=exp(-5.5*at.x*at.x)*(1.-smoothstep(.7,1.,abs(at.x)));
-        gl_FragColor=vec4(${amethystLight},drunk.y*glow*(.50*there+.8*crest));
-      }`,
-  });
-  const halo = new T.Mesh(new T.PlaneGeometry(1, 1, 1, 8), material);
-  halo.renderOrder = 3;
-  halo.frustumCulled = false;
-  halo.name = "Blood in the blade";
-  return halo;
-}
 
 function absorptionGlow(pulse:{value:number}) {
   // A soft, depth-tested glow keeps the small stone legible at the gameplay zoom.
@@ -60,7 +25,7 @@ function absorptionGlow(pulse:{value:number}) {
       void main(){
         float r2=dot(offset,offset);
         float glow=exp(-3.8*r2)*(1.-smoothstep(.65,1.,r2));
-        gl_FragColor=vec4(${amethystLight},pulse*glow);
+        gl_FragColor=vec4(.49,.022,1.,pulse*glow);
       }`
   });
   const halo=new T.Mesh(new T.PlaneGeometry(),material);

@@ -25,7 +25,7 @@ import { seasonShader, yearShader } from "./season";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
-import { amethystLight, greatsword, swordPoint } from "./greatsword";
+import { greatsword, swordPoint } from "./greatsword";
 import steelFinishUrl from "./steel-finish.webp?url";
 
 let ironSampler: THREE.IUniform<THREE.Texture> | undefined;
@@ -1060,8 +1060,6 @@ ${rewardLampShader}
 uniform float cuttingLength;
 // How far the steel that was added to the blade has rusted away.
 uniform float graftRust;
-// How far up the blood has come that the amethyst drank, and how much of it.
-uniform vec2 drunk;
 #endif
 #ifdef SWORD_AMETHYST
 uniform float amethystPulse;
@@ -2674,12 +2672,6 @@ void main() {
   #ifdef SWORD_BLADE
     // Rust is dull. It only takes the light that falls on it.
     lit=mix(lit,mix(vec3(.085,.026,.011),vec3(.33,.125,.036),flake)*illumination,.96*rusty);
-    if(drunk.y>.0001){
-      float up=(surface.y-(${greatsword.pommel}))/(cuttingLength+${(greatsword.heel-greatsword.pommel).toFixed(4)});
-      float crest=(up-drunk.x+.04)/.06;
-      lit=mix(lit,lit*vec3(.60,.20,1.1)+1.15*${amethystLight},drunk.y*.9*smoothstep(drunk.x,drunk.x-.08,up));
-      lit+=(2.2*${amethystLight}+.15)*drunk.y*exp(-crest*crest);
-    }
     if(surface.y>=${greatsword.heel} && killPulse.x>.0001){
       float along=(surface.y-${greatsword.heel})/cuttingLength + surface.x*.34;
       float band=(along-mix(-.13,1.15,killPulse.y))/.081;

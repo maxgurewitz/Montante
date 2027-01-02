@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelSlide, wheelKneel, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelLeansIn, wheelLooksBack, wheelParting, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -128,7 +128,6 @@ export function forgetStance(rig: HeroRig) {
   keepStance(rig);
 }
 
-const inSlide = new Vector3();
 // How far the hips, the chest and the head turn around the pistol, for a camera
 // high above.
 const bigTurn={hipWaits:.30,chestWaits:.44,headWaits:-.76,hipAims:-.48,chestAims:-.78,lean:-.27,twist:.30,rock:.30};
@@ -451,7 +450,7 @@ function swordsmanPose(
     const wind = smootherstep(a, .04, .24) * (1 - crossed) * (1-passWeight);
     // A straight strike has hardly any turn in it.
     const straight = wheelThrusting(wheel, e) || wheelOverhead(wheel, e) || wheelPommel(wheel, e), lunge = wheelLunge(wheel, e), tip = wheelTip(wheel, e);
-    const turn = d * weight * (wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
+    const turn = d * weight * (wheelParting(wheel, e) ? 0 : wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
     const hips = lerp(smootherstep(a, .14, .45), 1, rewind);
     const chest = lerp(smootherstep(a, .34, .62), 1, rewind);
     const recover = lerp(smootherstep(a, .66, .95), 1, rewind);
@@ -474,6 +473,18 @@ function swordsmanPose(
     hip.position.z -= weight * (.10 * tip + .09 * lunge);
     hip.rotation.x -= weight * (.05 * lunge + .22 * tip);
     rig.spine.rotation.x -= weight * (.14 * lunge + .34 * tip);
+    // After somebody who stays behind, with the chest and the hips.
+    const leans = weight * wheelLeansIn(wheel, e);
+    hip.position.z -= .13 * leans;
+    hip.position.y -= .05 * leans;
+    hip.rotation.x -= .14 * leans;
+    rig.spine.rotation.x -= .36 * leans;
+    // Back over the shoulder, and up out of the lean of the run.
+    const back = weight * wheelLooksBack(wheel, e);
+    hip.rotation.y -= d * .60 * back;
+    hip.rotation.x += .16 * back;
+    rig.spine.rotation.y -= d * .95 * back;
+    rig.spine.rotation.x += .26 * back;
     // He stretches up under the sword, and then the weight comes down with the
     // pommel. For somebody small he bends at the hips and the knees as well.
     const shove = weight * wheelShove(wheel, e);
@@ -577,6 +588,7 @@ function swordsmanPose(
     rig.head.rotation.x += .18 * (unwind-follow);
     rig.head.rotation.z -= .12 * d * raisedHilt;
   }
+  if (wheel) rig.head.rotation.y -= d * .55 * wheelLooksBack(wheel, e);
   if (guarded) {
     // Steering, the open guard and a loaded pivot can all wind the trunk
     // in the same direction. Share the end of the turn with the pelvis.
@@ -764,36 +776,6 @@ function swordsmanPose(
     const pivot = slash ? d*(i === slash.braceFoot[e] ? .24 : .35)*(slash.coil[e]-slash.drive[e]) : 0;
     return trackYaw - (i ? 1 : -1)*(.12*(1-run) + .12*sidestep) + pivot;
   });
-  // Down on one hip with a leg out in front, leaning back, like somebody who slides
-  // into base. The leg underneath is on the side where the sword goes.
-  const slid = wheel ? wheelSlide(wheel, e) : 0, folds = Number(d < 0);
-  if (slid) {
-    const turned = smootherstep(a, .42, .62);
-    hip.position.set(lerp(hip.position.x, 0, slid), lerp(hip.position.y, .34, slid), lerp(hip.position.z, .10, slid));
-    hip.rotation.x = lerp(hip.rotation.x, .34, slid);
-    hip.rotation.y = lerp(hip.rotation.y, d * lerp(-.10, .22, turned), slid);
-    hip.rotation.z = lerp(hip.rotation.z, d * .16, slid);
-    rig.spine.rotation.x = lerp(rig.spine.rotation.x, .10, slid);
-    rig.spine.rotation.y = lerp(rig.spine.rotation.y, d * lerp(-.42, .55, turned), slid);
-    rig.spine.rotation.z = lerp(rig.spine.rotation.z, d * .05, slid);
-    rig.head.rotation.x = lerp(rig.head.rotation.x, -.34, slid);
-    rig.head.rotation.y = lerp(rig.head.rotation.y, d * lerp(.35, .30, turned), slid);
-  }
-  // Down to the knee that is on the side of the sword, bent over the hilt and leaning
-  // into it. Then up through the legs and round after the blade.
-  const kneel = wheel ? wheelKneel(wheel, e) : undefined, knelt = kneel?.legs ?? 0, back = Number(d > 0);
-  if (kneel && (knelt || kneel.chest || kneel.thrown)) {
-    const { chest, sunk, hit, thrown } = kneel;
-    hip.position.set(lerp(hip.position.x, d * lerp(.07, .02, sunk), knelt), lerp(hip.position.y, lerp(.52, .40, sunk) - .03 * hit, knelt), lerp(hip.position.z, lerp(.20, .05, sunk) + .12 * hit, knelt));
-    hip.rotation.x = lerp(hip.rotation.x, lerp(-.26, -.46, sunk) + .12 * hit, knelt) + .10 * thrown;
-    hip.rotation.y = lerp(hip.rotation.y, -d * lerp(.48, .22, sunk), knelt) + d * .34 * thrown;
-    hip.rotation.z = lerp(hip.rotation.z, 0, knelt);
-    rig.spine.rotation.x = lerp(rig.spine.rotation.x, lerp(-.50, -.76, sunk) + .20 * hit, chest) + .22 * thrown;
-    rig.spine.rotation.y = lerp(rig.spine.rotation.y, -d * lerp(.46, .24, sunk), chest) + d * .36 * thrown;
-    rig.spine.rotation.z = lerp(rig.spine.rotation.z, -d * lerp(.10, .26, sunk), chest);
-    rig.head.rotation.x = lerp(rig.head.rotation.x, lerp(.62, .86, sunk), chest);
-    rig.head.rotation.y = lerp(rig.head.rotation.y, d * lerp(.72, .42, sunk), chest) + d * .20 * thrown;
-  }
   // Solve each leg against its own ground contact; in flight both knees
   // may fold. The lead and trailing feet pass under the body's midline.
   const ankleTargets = rig.thighs.map((thigh, i) => {
@@ -979,16 +961,6 @@ function swordsmanPose(
       const reach=1-smoothstep(target.distanceTo(anchor),.14,.38);
       target.lerp(anchor,grounded*reach*(1-smoothstep(whirlEntryAge(whirl, e),.05,.20)));
     }
-    if (slid) {
-      // One boot goes first, on its heel. The other is folded in below the thigh.
-      const folded = i === folds;
-      target.lerp(folded ? inSlide.set(-sign * .03, body.ankleY + .03, hip.position.z - .24) : inSlide.set(sign * .17, body.ankleY + .05, hip.position.z - .84), slid);
-      feet[i].pitch = lerp(feet[i].pitch, folded ? -1.15 : .62, slid);
-    }
-    if (knelt) {
-      target.lerp(i === back ? inSlide.set(sign * .13, body.ankleY + .05, .44) : inSlide.set(sign * .17, body.ankleY, -.40), knelt);
-      feet[i].pitch = lerp(feet[i].pitch, i === back ? -1.0 : 0, knelt);
-    }
     const socket = thigh.position
       .clone()
       .applyQuaternion(hip.quaternion);
@@ -997,7 +969,7 @@ function swordsmanPose(
     // Pull a trailing leg into its recovery step before a stale contact
     // can force the pelvis down to the level of the knee.
     const span = Math.hypot(x, z);
-    const stride = lerp(long ? .72 : .54, .90, Math.max(slid, knelt));
+    const stride = long ? .72 : .54;
     if (guarded && !gait?.plant && span > stride) {
       const scale = (stride + .12 * Math.tanh((span - stride) / .12)) / span;
       target.x += x * (scale - 1);
@@ -1018,8 +990,6 @@ function swordsmanPose(
     target.sub(hip.position).applyQuaternion(hip.quaternion.clone().invert());
     const kneePole=new Vector3(sign * (0.22 - 0.205 * run), 0, -1);
     if (guarded) kneePole.applyAxisAngle(axisY, trackYaw - hip.rotation.y);
-    if (slid) kneePole.lerp(i === folds ? inSlide.set(sign, .10, -.45) : inSlide.set(sign * .1, 1, -.3), slid);
-    if (knelt) kneePole.lerp(i === back ? inSlide.set(sign * .1, -1, -.6) : inSlide.set(sign * .2, .5, -1), knelt);
     if (entry) trackPoint(entry, e, entry.kneePoles, e * 2 + i, kneePole);
     solveLimb(
       rig.thighs[i],
@@ -1094,11 +1064,6 @@ function swordsmanPose(
   );
   if (wheel) {
     wheelBlade(wheel, e, blade, d, rightYaw, rightPitch);
-    if (kneel?.blade) {
-      // It dips as he goes down, and comes up to meet their chest.
-      const level = kneel.level - .12 * (1 - kneel.sunk), across = d * lerp(.20, -.06, kneel.sunk);
-      blade.lerp(inSlide.set(across, Math.sin(level), -Math.cos(level)).normalize(), kneel.blade).normalize();
-    }
     if (blade.y < 0) {
       // Budget the same vertical drop for the long graft. The point can
       // hang below the pommel without burying the extra length in the dirt.
@@ -1216,8 +1181,6 @@ function swordsmanPose(
   );
   wrist.z -= .035 * leftCatch;
   if (wheel) poseWheelGrip(wheel, e, wrist, bladeInChest, handSpacing, d);
-  // The pommel against the back foot.
-  if (kneel?.hands) wrist.lerp(rig.spine.worldToLocal(rig.root.localToWorld(inSlide.set(d * .30, .14, .40).addScaledVector(blade, handSpacing + .10))), kneel.hands);
   if (redirect) {
     const catchGrip = new Vector3(.17*bladeInChest.x,-.20+.06*bladeInChest.y,-.32);
     catchGrip.addScaledVector(rig.arms[0].position,.5).addScaledVector(rig.arms[1].position,.5);

@@ -1,5 +1,3 @@
-import { greatsword } from "./greatsword";
-import { amethystSeat } from "./swordAmethyst";
 import { jetFlight, jetTurnsAt, returningJets, vitalityPerJet } from "./bloodReturn";
 import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
@@ -259,20 +257,12 @@ type BleedPoint = {
   radius: number;
   credit: number;
 };
-export type BloodReceiver = { torso:T.Object3D; alive:()=>boolean; absorb:(health:number)=>void;
-  // It goes into the stone on this sword and not to the chest, and out of a skull
-  // that the pommel broke it winds itself up the hilt on the way.
-  sword?:T.Object3D; winds?:boolean };
+export type BloodReceiver = { torso:T.Object3D; alive:()=>boolean; absorb:(health:number)=>void };
 type ReturnArc = {
   start:T.Vector3; control:T.Vector3; curl:T.Vector3; turnAt:number; duration:number;
   radius:number; heal:number;
-  // Where it is on its way round the hilt when it begins.
-  wind?:number;
 };
 const dropsPerJet = 3;
-// What is drawn up the hilt: so many drops in two streams, how often each goes round
-// it and how long that takes, and how long more of it follows.
-const windingDrops = 56, windings = 1, windingFlight = 1.1, windingFrom = .08, windingLasts = .7, windingStretch = 1.7;
 type Drop = { p:T.Vector3; v:T.Vector3; radius:number; deposit:number; arc?:ReturnArc };
 type Pool = { p: T.Vector3; area: number; shown: number; yaw: number };
 
@@ -401,33 +391,7 @@ export class BloodSpill {
   }
   get isReturning() { return this.returning>0; }
 
-  // Two thin streams climb the hilt without haste, one behind the other round it.
-  // They cling to the sword, wherever it goes meanwhile.
-  private windUp(receiver: BloodReceiver) {
-    if (this.receiver || this.age > 0 || !receiver.alive()) return;
-    this.receiver = receiver;
-    for (let i = 0; i < windingDrops; i++) {
-      const along = i / (windingDrops - 1), at = new T.Vector3();
-      this.drops.push({ p: at, v: new T.Vector3(), radius: 0, deposit: 0,
-        arc: { start: at, control: at, curl: at, turnAt: windingFrom + windingLasts * along, duration: windingFlight,
-          radius: .004 + .011 * Math.sin(Math.PI * (.06 + .88 * along)) * (.7 + .3 * Math.sin(23 * along)) + .002 * Math.random(), heal: 0, wind: i % 2 * Math.PI } });
-      this.returning++;
-    }
-  }
-  private onHilt(t: number, wind: number, out: T.Vector3) {
-    const round = wind + 2 * Math.PI * windings * t, wide = .032 + .046 * Math.sin(Math.PI * Math.min(1, .08 + .92 * t));
-    return this.receiver!.sword!.localToWorld(out.set(wide * Math.cos(round), T.MathUtils.lerp(greatsword.pommel, amethystSeat.y, t), wide * Math.sin(round)));
-  }
-  private followWind(drop: Drop, arc: ReturnArc) {
-    const t = Math.min(1, (this.age - arc.turnAt) / arc.duration);
-    this.onHilt(t, arc.wind!, drop.p);
-    // It lies along the stream, and not along the way that the sword flies.
-    this.onHilt(t + .02, arc.wind!, drop.v).sub(drop.p).setLength(windingStretch);
-    drop.radius = arc.radius * T.MathUtils.smoothstep(t, 0, .10) * (1 - .6 * T.MathUtils.smoothstep(t, .88, 1));
-    return t === 1;
-  }
   recall(receiver: BloodReceiver) {
-    if (receiver.winds && this.drops.length) { this.windUp(receiver); return; }
     if (!this.lethal || this.receiver || this.age > 0 || !receiver.alive()) return;
     this.receiver = receiver;
     // Draw four jets out of the fatal fan. Their satellite drops follow a
@@ -580,10 +544,7 @@ export class BloodSpill {
       else if (this.drops.length < 96) this.drops.push(d);
     }
     if(this.receiver){
-      if(this.receiver.alive()){
-        if(this.receiver.sword)this.receiver.sword.localToWorld(this.chest.copy(amethystSeat));
-        else this.receiver.torso.localToWorld(this.chest.set(0,.16,-.025));
-      }
+      if(this.receiver.alive())this.receiver.torso.localToWorld(this.chest.set(0,.16,-.025));
       else {
         for(const drop of this.drops)drop.arc=undefined;
         this.receiver=undefined;
@@ -593,15 +554,13 @@ export class BloodSpill {
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       if(d.arc && this.age>=d.arc.turnAt){
-        if(d.arc.wind===undefined ? this.followArc(d,d.arc,dt) : this.followWind(d,d.arc)){
-          if(d.arc.heal || d.arc.wind!==undefined)this.receiver!.absorb(d.arc.heal);
+        if(this.followArc(d,d.arc,dt)){
+          if(d.arc.heal)this.receiver!.absorb(d.arc.heal);
           if(--this.returning===0)this.receiver=undefined;
           this.drops.splice(i,1);
         }
         continue;
       }
-      // Still in the wound.
-      if(d.arc?.wind!==undefined)continue;
       d.p.addScaledVector(d.v, dt);
       d.p.y -= 4.9 * dt * dt;
       d.v.y -= 9.8 * dt;

@@ -102,6 +102,8 @@ export function call(boss: BossKind | undefined) {
     beginReward(f, Position.at(f).clone().add(entry.set(-5 * Math.sin(yaw), 0, -5 * Math.cos(yaw))));
   }
 }
+// The keeper goes at once, and takes his gifts along.
+export function dismissKeeper() { for (const f of everyFighter()) closeLift(f); }
 export function nextWave(staged = false, lead = 0) {
   const scene = fixture();
   Wave.packLead[arena] = lead;

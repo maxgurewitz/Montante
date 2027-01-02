@@ -4,10 +4,9 @@ import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeili
 import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
-import { beginWheel, wheelBracing, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelPommel, wheelSliding, wheelThrusting } from "../wheelingStroke";
+import { beginWheel, setCourse, wheelFending, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelPommel, wheelThrusting } from "../wheelingStroke";
 import { drillHeading, drillSetsOff } from "./drill";
-import { beginBrace, beginSlide } from "./relics";
-import { bossAimPoint, diveNeeded, lungeNeeded, nobodyNear, pushNeeded, readMoment, stepNeeded } from "./situation";
+import { bossAimPoint, diveNeeded, hasteFor, lungeNeeded, nobodyNear, pushNeeded, readMoment, stepNeeded } from "./situation";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
@@ -35,12 +34,12 @@ export const slamCutLead = { slam: .15, backSlam: .12 };
 export const jumpInvincibilitySeconds = .5;
 
 export function perform(f: Entity, act: Act) {
-  if (act.k === "strike" && drillSetsOff()) return;
   if (act.k === "strike") act = { ...act, heading: drillHeading(f) ?? act.heading };
   if (act.k === "strike") asked(f);
   else if (act.k === "leap" || act.k === "whirl" || act.k === "press" || act.k === "take") breakFlow(f);
   switch (act.k) {
     case "strike":
+      if (drillSetsOff()) return;
       if (grizzlyHolds(f)) { struggle(); return; }
       if (drawsInstead(f)) {
         putRow(Drawing.held, f, { heading: act.heading, at: now });
@@ -212,11 +211,10 @@ export function weighUp(f: Entity, toward: number, pressed = true, facing = Whee
 // This strike is under way.
 export function committed(f: Entity) {
   const { steps } = Footwork, toward = Wheeling.inputHeading[f];
+  Wheeling.haste[f] = wheelFending(Wheeling, f) ? hasteFor(f, toward) : 1;
   steps.dives[f] = Number(wheelOverhead(Wheeling, f));
   steps.thrust[f] = Number(wheelThrusting(Wheeling, f));
   if (wheelFlowing(Wheeling, f)) setOut(f);
-  else if (wheelSliding(Wheeling, f)) beginSlide(f, toward);
-  else if (wheelBracing(Wheeling, f)) beginBrace(f, toward);
   else if (steps.thrust[f]) steps.lunge[f] = lungeNeeded(f, toward);
   else if (steps.dives[f]) steps.lunge[f] = diveNeeded(f, toward);
   else if (wheelPommel(Wheeling, f)) steps.lunge[f] = pushNeeded(f, toward);
@@ -370,6 +368,7 @@ export function strike(f: Entity, toward?: number): boolean {
     if (Study.wheel[arena]) {
       Wheeling.add(f);
       weighUp(f, Sword.aim[f], true, Sword.spinStart[f]);
+      setCourse(Wheeling, f, heading(Runner.velocity.x[f], Runner.velocity.y[f]));
       beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1);
       committed(f);
     }

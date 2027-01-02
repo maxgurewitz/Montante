@@ -120,7 +120,9 @@ export const BossStory = component("BossStory", group({
 export const SpawnBag = component("SpawnBag", group({ forms: list({ form: tiny() }, 48) }), arenas);
 
 // How long a boss still stays open after its attack.
-export const Exposed = component("Exposed", group({ left: num(), striking: flag() }), across(crawlers, chimeras));
+export const Exposed = component("Exposed", group({ left: num(), striking: flag(),
+  // Where it was a tick ago, and how it moves.
+  at: vec2(), velocity: vec2() }), across(crawlers, chimeras));
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", group({
@@ -131,14 +133,14 @@ export const Study = component("Study", group({
   answers: flag(true),
   // And two of the answers go in a straight line, a stab and an overhead cut.
   straight: flag(true),
-  // Some of the keeper's gifts have a strike of their own.
-  relics: flag(),
+  // And three are for somebody he moves away from.
+  leaving: flag(),
   // Whom to fight and how many of them, where that can be picked.
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // In the study of horns they stand and are looked at.
   still: flag(true),
   // That is set up and shown, over and over. It can wait for the player.
-  drill: flag(), drillAuto: flag(true), shown: name("pommel", "drink", "brace", "slide"),
+  drill: flag(), drillAuto: flag(true), shown: name("pommel", "longCut", "fend", "parting"),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // How long it stays quiet between two packs, in seconds.
@@ -153,8 +155,6 @@ export const Drill = component("Drill", group({
   // Which guard it begins from, and who stands there.
   side: sign(), foe: entity(), strike: int(),
   x: num(), z: num(), yaw: num(),
-  // The other end of a run.
-  from: vec2(),
 }), arenas);
 
 // ---- A fighter: moving
@@ -242,14 +242,6 @@ export const Swinging = component("Swinging", group({
 export const Footwork = component("Footwork", group({ steps: group(slashSteps), active: flag() }), fighters);
 export const Redirecting = component("Redirecting", group(swingRedirect), fighters);
 export const Wheeling = component("Wheeling", group(wheelingStroke), fighters);
-
-// A slide past somebody: who that is, which way he goes, on which side his sword
-// was, how fast he is, and whether he has gone by.
-export const Sliding = component("Sliding", group({ past: entity(), yaw: num(), side: sign(), speed: num(), gone: flag() }), fighters);
-
-// Sinking to one knee with the pommel against his back foot: who is running at him, for
-// how long he has been at it, whether they have met the blade, and when he heaves anyway.
-export const Bracing = component("Bracing", group({ foe: entity(), age: num(), met: flag(), until: num() }), fighters);
 
 // What follows from a strike that killed somebody, or from one into an attack.
 export const Flow = component("Flow", group({

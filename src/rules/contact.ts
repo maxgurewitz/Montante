@@ -17,8 +17,7 @@ import { everyFighter, owns, rigOf } from "./fighter";
 import { strike } from "./hits";
 import { lastArc, withinArmReach } from "./moves";
 import { wheelPommel } from "../wheelingStroke";
-import { bracing } from "./relics";
-import { Bracing, Enemy, Facing, Gait, Health, living, Position, SlamWave, Sword, Whirling, Wheeling, Wounded } from "./schema";
+import { Enemy, Facing, Gait, Health, living, Position, SlamWave, Sword, Whirling, Wheeling, Wounded } from "./schema";
 import { Stepping } from "./stride";
 import { openness } from "./ways";
 import { wood } from "./wood";
@@ -48,16 +47,8 @@ export function finishCuts(dt: number) {
   for (const f of everyFighter()) finishWounds(f, dt, !Stepping.cutting[f] || Stepping.interval.y[f] < 1);
 }
 
-const along = new Vector3(), runs = 16;
 function swordBlow(f: Entity, point: Vector3, dt: number): Blow {
   const blow = bladeBlow(start, finish, point, dt);
-  if (bracing(f) && blow.speed < runs) {
-    // The sword stands still, and they bring all of the speed.
-    const edge = along.subVectors(finish.b, finish.c).normalize(), yaw = Facing.yaw[f];
-    blow.travel.set(-.8 * Math.sin(yaw), .6, -.8 * Math.cos(yaw)).addScaledVector(edge, -blow.travel.dot(edge)).normalize();
-    blow.speed = runs;
-    blow.plane.setFromNormalAndCoplanarPoint(across.crossVectors(edge, blow.travel).normalize(), point);
-  }
   if (Gait.special.of(f)) {
     const yaw = Facing.yaw[f] - Gait.armAim[f];
     blow.plane = new Plane().setFromNormalAndCoplanarPoint(across.set(Math.cos(yaw), 0, -Math.sin(yaw)), point);
@@ -160,10 +151,8 @@ function findHits(f: Entity, from: Matrix4, to: Matrix4, dt: number, slamReach: 
       if (!hit || !inReach(hit.point)) continue;
       const blow = swordBlow(f, hit.point, dt), hurt = damage * openness(e), survives = Health.left[e] > hurt;
       blow.edgeSide = Math.sign(blow.travel.dot(edgeAxis.setFromMatrixColumn(to, 0).normalize()));
-      if (bracing(f)) Bracing.met[f] = 1;
       if (!Wounded.has(e)) fx.cut(f, blow, !survives, true);
-      // Whoever runs onto the brace goes up with it at once.
-      if (survives || bracing(f)) {
+      if (survives) {
         Sword.struck.add(f, e);
         strike(e, f, hurt, blow, { source, strike: number, joint: i, patch, depth: Sword.damage[f], carry: Sword.carry[f],
           push: { x: at.x - Position.x[f], y: at.z - Position.z[f] } });

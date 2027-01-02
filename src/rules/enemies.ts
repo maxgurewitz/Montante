@@ -19,7 +19,6 @@ import { drawBlood } from "./gifts";
 import { blowIn, cutOf, Hits, Shoves, strike, trianglesOf, type Wounder } from "./hits";
 import { chooseTargets, grantAttackSlots, moveEnemies, sizeUp, slideBack, steer, stepFeet } from "./hunting";
 import { nearest } from "./hunt";
-import { heaves } from "./relics";
 import { cameraOf, viewOf } from "./input";
 import { giveLuck, roll } from "./luck";
 import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
@@ -220,8 +219,7 @@ function wound(e: Entity, i: number) {
   const by = Hits.by[i], carry = Hits.carry[i], source = Hits.source.of(i), ranged = source === "shot" || source === "blast" || source === "bite" || source === "pommel";
   const blow = blowIn(Hits, i), [a, b] = Hits.patched[i] ? trianglesOf(i) : [], depth = a && Hits.depth[i];
   const told: Struck = { skin: Hits.joint[i], carry, strike: Hits.strike[i], source, ranged, depth, a, b };
-  const thrown = source === "sword" && Health.left[e] <= Hits.damage[i] ? heaves(by, e) : undefined, past = source === "sword" && !thrown ? cutInto(by, e) : undefined;
-  if (thrown) fx.heaved(by, serial(e), thrown.past, thrown.large);
+  const past = source === "sword" ? cutInto(by, e) : undefined;
   if (source === "pommel") fx.pommel(by, e, blow.point, outward.set(blow.travel.x, blow.travel.z).normalize());
   const left = Health.left[e] = Math.max(0, Health.left[e] - Hits.damage[i]);
   if (left <= 0) {

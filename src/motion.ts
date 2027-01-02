@@ -21,12 +21,10 @@ export const slashArc = { start: .11, end: .85 } as const;
 const stepThroughArc = { start: .505, end: .755 } as const;
 // The point only counts once it is in front and on its way out.
 const thrustArc = { start: .39, end: .72 } as const;
-// Past somebody's legs.
-export const slideArc = { start: .34, end: .80 } as const;
-// From the moment the point is down in front of him until the blade is over his shoulder.
-export const braceArc = { start: .17, end: .76 } as const;
 // The pommel has no edge. It only tells on the way down.
 const pommelArc = { start: .445, end: .60 } as const;
+// At somebody behind him. Not on the way up, and not on the way over his head.
+export const partingArc = { start: .40, end: .68 } as const;
 export const slashDriveStart = .425;
 // The hands put the final drive into the edge as it crosses the aim line at mid-cut.
 export function slashDrivePhase(phase: number) {
