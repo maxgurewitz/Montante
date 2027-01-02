@@ -16,7 +16,7 @@ test("it is the whole campaign, with more quiet between the waves", () => {
     rules.layRun({ seed: 1, players: 1, fixture });
     return rules.Study.quiet[rules.arena];
   };
-  assert.equal(quiet("far-land-game"), 8);
+  assert.equal(quiet("far-land-game"), 10);
   assert.ok(quiet(undefined) < 3);
 });
 

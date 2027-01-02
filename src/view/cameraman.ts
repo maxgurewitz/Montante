@@ -28,6 +28,9 @@ const outlookFrame = { ...lookout, pitch: 1.4, down: .8 };
 const visitFrame = { height: 5.2, back: 7, aside: -3.4, pitch: 13.5 };
 // And so it goes down behind somebody who runs as fast as only the moccasins can.
 const chaseFrame = { height: 4.4, back: 8.6, pitch: 7 };
+// The title shows the fighter before the far land, who stands above the lettering and
+// beside the highest peak. It is as low as the grass allows, and level.
+const titleFrame = { height: 1.7, back: 6.2, aside: -1.9 };
 // How steeply each view looks down by itself. The frames above say where the camera
 // stands at the angle they were made for, and `turnedTo` takes it to these.
 const ownAngles = { keeper: 30, run: chaseFrame.pitch, lookout: 0 };
@@ -108,6 +111,9 @@ export class Cameraman implements Eyes {
   outlook = false;
   // The seconds that it takes to get up there.
   climb = 2.4;
+  // The title is on, and shows the far land. The game begins with the way down from it.
+  title = false;
+  private titled = false;
   get descent() { return outlookFrame.down * this.climb; }
   // How far it has come up, from 0 to 1, and how fast it moves.
   private raised = 0;
@@ -290,12 +296,19 @@ export class Cameraman implements Eyes {
   // above the middle. The ordinary view goes on underneath.
   private raise(dt: number) {
     const { outlook, stage: { camera, target }, yaw } = this;
-    if (!outlook && !this.raised) return;
+    if (this.title) { this.titled = true; this.raised = 1; this.raising = 0; }
+    if (!outlook && !this.raised) { this.titled = false; return; }
     this.raising = damp(this.raising, outlook ? 1 / this.climb : -1 / this.descent, 7, dt);
     this.raised = clamp(this.raised + this.raising * dt, 0, 1);
     if (this.raised === (outlook ? 1 : 0)) this.raising = 0;
     if (!this.raised) return;
-    const much = T.MathUtils.smootherstep(this.raised, 0, 1), { height, back, pitch } = turnedTo(outlookFrame, this.angles.lookout ?? ownAngles.lookout);
+    const much = T.MathUtils.smootherstep(this.raised, 0, 1);
+    if (this.titled) {
+      const { height, back, aside } = titleFrame, { feet } = this, s = Math.sin(yaw), c = Math.cos(yaw), over = aside * lerp(.12, 1, smoothstep(camera.aspect, .6, 1.5));
+      this.pose(much, this.desired.set(feet.x + back * s + over * c, height, feet.z + back * c - over * s), 0, yaw, this.outlookZoom);
+      return;
+    }
+    const { height, back, pitch } = turnedTo(outlookFrame, this.angles.lookout ?? ownAngles.lookout);
     const away = back + gameplayFrame.lead, x = target.x + away * Math.sin(yaw), z = target.z + away * Math.cos(yaw);
     this.pose(much, this.desired.set(x, height + .5 * (target.y - this.stand.aim), z), pitch, yaw, this.outlookZoom);
   }

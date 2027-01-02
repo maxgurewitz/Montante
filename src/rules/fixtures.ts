@@ -76,7 +76,7 @@ export const fixtures = [
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];
 // Long enough for the camera to go up to the horizon, stay a little and be back.
-export const outlookQuiet = 8;
+export const outlookQuiet = 10;
 export const outlooksOver = ({ vista, farLand }: Fixture) => !!vista || !!farLand;
 export type FixtureId = typeof fixtures[number]["id"];
 // Whom a fight can be picked against. Without a name it is a mix of everyone but

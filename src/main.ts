@@ -528,7 +528,7 @@ function draw(dt: number) {
     if (farewell.over && mode === "dying") desk.tell({ k: "settled" });
   } else if (dt) {
     cameraman.outward = outlooksOver(scene()) && stage.overlooks;
-    cameraman.outlook = study.overlooks();
+    cameraman.outlook = study.overlooks(mode === "ready");
     cameraman.follow(subject(), dt);
   }
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
@@ -596,6 +596,7 @@ async function prepare() {
   await shades.load(stage);
   shades.update(show);
   await prepareShaders(stage, show, shades.wear, bossesLater ? [] : bossOrder);
+  if (scene().farLand) await study.arrival;
   laidOut = true;
   menus.hear();
   if (document.hidden) desk.tell({ k: "hidden", on: true });

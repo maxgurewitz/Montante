@@ -9,7 +9,6 @@ import { putRow } from "./rules/columns";
 import { drillAgain, shownOn } from "./rules/drill";
 import { destroy } from "./rules/ecs";
 import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, outlooksOver, usualFoes } from "./rules/fixtures";
-import { swingOf } from "./rules/fighter";
 import { wear } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, openLifts, Run, Study, Wave } from "./rules/schema";
@@ -82,7 +81,6 @@ export class StudyTools {
   // What the button asked of the camera, and what it would do by itself.
   private asked?: boolean;
   private usual?: boolean;
-  private swung = false;
   private readonly vistaTime = input("vista-time");
   private readonly vistaQuiet = input("vista-quiet");
   private readonly vistaPace = input("vista-pace");
@@ -139,7 +137,7 @@ export class StudyTools {
         Wave.queued[arena] = Wave.size[arena] = Wave.intermission[arena] = 0;
       });
     };
-    on(button("vista-move"), () => { this.asked = !this.overlooks(); });
+    on(button("vista-move"), () => { this.asked = !this.overlooks(false); });
     // It turns the view that there is now, and each keeps its own angle.
     this.vistaAngle.oninput = () => { this.cameraman.angles[this.cameraman.showing] = steepest - this.vistaAngle.valueAsNumber; this.showAngle(); };
     // Some browsers refuse an address that changes too often.
@@ -443,7 +441,7 @@ export class StudyTools {
       this.usual = this.asked = undefined;
       this.stage.edge = 30;
       this.cameraman.climb = 2.4;
-      void this.fetchFarLand();
+      this.arrival = this.fetchFarLand();
     }
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     // A restart sets the scene out afresh, once it is being played.
@@ -474,6 +472,8 @@ export class StudyTools {
   }
   // Without the far land the camera can't rise, and no slider shows any of it. So
   // the tools say how it stands.
+  // The title waits for it.
+  arrival?: Promise<void>;
   private async fetchFarLand() {
     const { stage } = this, state = el("vista-state"), again = button("vista-reload");
     if (stage.overlooks) return;
@@ -503,7 +503,7 @@ export class StudyTools {
     if (!devFixtures || !farLand || !outlooksOver(this.scene)) return;
     if (this.scene.farLand) {
       // It clears up for the keeper as well, and after a fall.
-      farLand.fight = { fighting: Run.stage.of(arena) === "playing" && !Wave.intermission[arena] && !openLifts.count, quiet: Study.quiet[arena] };
+      farLand.fight = { fighting: this.playing && Run.stage.of(arena) === "playing" && !Wave.intermission[arena] && !openLifts.count, quiet: Study.quiet[arena] };
       farLand.haste = 1;
       const ms = this.rate.frame(lifted);
       if (ms && lifted === 1) farLand.timed(ms);
@@ -531,8 +531,10 @@ export class StudyTools {
   }
   // Whether the camera is up. The button says so, until something else happens that
   // would move it.
-  overlooks() {
+  overlooks(title: boolean) {
+    this.cameraman.title = false;
     if (!outlooksOver(this.scene) || !this.stage.overlooks) return false;
+    if (title && this.scene.farLand) return this.cameraman.title = true;
     const usual = this.quietEnough();
     if (usual !== this.usual) { this.usual = usual; this.asked = undefined; }
     const up = this.asked ?? usual, words = `${up ? "Lower" : "Raise"} the camera`, move = button("vista-move");
@@ -540,15 +542,14 @@ export class StudyTools {
     return up;
   }
   // Whether the view may lift: whenever it is quiet, and for a while yet. It is
-  // down again before anybody comes, and as soon as somebody draws the sword.
+  // down again before anybody comes.
   private quietEnough() {
     // These have views of their own, and the shoes need the usual one to start from.
     if (openLifts.count || bossFalling() || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives()) return false;
     if (this.scene.vista && !this.waves) return !this.vistaShoes.checked;
-    const quiet = Wave.intermission[arena], { me } = this.show;
-    if (!quiet) this.swung = false;
-    else if (me !== undefined && swingOf(me) >= 0 && quiet > .6) this.swung = true;
-    return !this.swung && quiet > .6 && quiet < Study.quiet[arena] - 1.2 - this.cameraman.descent;
+    // Somebody who swings on after the last kill, or at the air, still gets to see it.
+    const quiet = Wave.intermission[arena];
+    return quiet > .6 && quiet < Study.quiet[arena] - 1.2 - this.cameraman.descent;
   }
   // They stay in the address, for a reload and to send to somebody.
   private keepAngles() {
