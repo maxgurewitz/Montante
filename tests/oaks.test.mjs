@@ -110,7 +110,7 @@ test("an oak is bare before the change of season is over, however far off it sta
 test("the crown comes down with the tree, and is back in a new run", () => {
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 7189, players: 1, fixture: "monkey", study: { alone: true } });
+  r.layRun({ seed: 7189, players: 1, fixture: "answers", study: { alone: true } });
   trees.reset(r.Run.seed[r.arena], false);
   r.listen((name, args) => { if (name === "bark") trees.bite(...args); });
   trees.update(new Vector3());

@@ -18,7 +18,6 @@ import { arena, Belongings, BombBelt, Downed, DrawnBlood, Facing, fighterAt, Gif
   Position, Rage, Refill, Run, Runner, type Seat, seatOf, Study, Wave } from "./schema";
 import { routeTo } from "./routes";
 import { now } from "./time";
-import { fixture } from "./waves";
 import { wood } from "./wood";
 import { fitSwordPoint } from "../swordsmanPose";
 import { drop, push } from "./columns";
@@ -71,10 +70,8 @@ export function beginReward(f: Entity, corpse?: Vector3) {
     // Both lifts rise at once, so each looks for its own clear ground.
     : liftSite(f, corpse ?? at.clone().setZ(at.z + 30));
   const yaw = alone ? Facing.yaw[f] : viewOf(seatOf(f)).yaw;
-  const { offer } = fixture();
   Lift.add(lift, { at: site.setY(groundY), yaw, arrival: corpse ? "victory" : alone ? "opening" : "sharing" });
-  layGifts(Lift, lift, alone && offer ? owns(f, offer) ? [] : [offer]
-    : drawGifts({ has: gift => owns(f, gift) }, () => roll(f), corpse ? Study.gift.of(arena) : "sanguine-amethyst", !corpse));
+  layGifts(Lift, lift, drawGifts({ has: gift => owns(f, gift) }, () => roll(f), corpse ? Study.gift.of(arena) : "sanguine-amethyst", !corpse));
   GiftWalk.remove(f);
   fx.liftCalled(f, site, yaw);
 }

@@ -131,7 +131,6 @@ export function monkeyAttack(distance: number) {
   if (distance <= monkeyThrow.throwRange) return "throw";
 }
 
-export const jackalFirstWave = 6;
 
 export type BossKind = "chimera" | "centipede" | "cyclops" | "grizzly";
 

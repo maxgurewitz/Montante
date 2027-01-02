@@ -40,7 +40,7 @@ async function openRing(){
 }
 
 // Lays a run on open ground, before anyone else has come.
-function newRun(gifts,fixture="wheellock",study){
+function newRun(gifts,fixture="answers",study={alone:true}){
   new rules.Game().enter();
   rules.setInputs([rules.idle()]);
   rules.layRun({seed:7,players:1,fixture,gifts,study});
@@ -564,7 +564,7 @@ test("cover truncates the sight, the wake and the hit test at the same point",t=
 
 // Plays whole ticks, with a pistol that has just been fired.
 function afterShot(gifts=[]){
-  const f=newRun(["wheellock",...gifts],"monkey",{alone:true});
+  const f=newRun(["wheellock",...gifts],"answers",{alone:true});
   const tick=(...acts)=>rules.advance([{...rules.idle(),acts}]);
   const wait=(seconds,...acts)=>{for(let i=0;i<Math.round(seconds*60);i++)tick(...acts);};
   const aim={k:"hold",x:0,y:-1,heading:0}, lift={k:"lift",fired:true};

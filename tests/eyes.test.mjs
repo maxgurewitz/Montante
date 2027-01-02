@@ -20,7 +20,7 @@ const formOf = species => bestiary.findIndex(kind => kind.species === species);
 const lay = () => {
   const game = new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "horns", study: { still: true } });
+  r.layRun({ seed: 5, players: 1, fixture: "answers" });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
 };
 

@@ -35,7 +35,7 @@ test("a run that waits is met in the season it has come to, and no other seed is
 });
 
 test("nobody guesses the season of a friend's land", () => {
-  for (const search of ["?join=ABCD", "?fixture=horns", "?boss=chimera"]) assert.deepEqual(opening(search, shelf({})), {});
+  for (const search of ["?join=ABCD", "?fixture=answers", "?boss=chimera"]) assert.deepEqual(opening(search, shelf({})), {});
 });
 
 test("every season has its picture, small enough to come with the page", () => {

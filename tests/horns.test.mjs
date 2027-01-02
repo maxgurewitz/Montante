@@ -3,19 +3,13 @@ import { after, before, mock, test } from "node:test";
 import { Texture, TextureLoader } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let r, Figure, bestiary, horned, pickFight, Chimera, chimeraLives, grizzlyLives, cyclopsLives, centipedeLives;
+let r, Figure, bestiary, Chimera;
 before(async () => {
   mock.method(TextureLoader.prototype, "load", () => new Texture());
   r = await openRules();
   ({ Figure } = await r.load("/src/figures.ts"));
   ({ bestiary } = await r.load("/src/bestiary.ts"));
-  ({ horned } = await r.load("/src/rules/fixtures.ts"));
-  ({ pickFight } = await r.load("/src/rules/waves.ts"));
   ({ Chimera } = await r.load("/src/chimera.ts"));
-  ({ chimeraLives } = await r.load("/src/rules/chimera.ts"));
-  ({ grizzlyLives } = await r.load("/src/rules/grizzly.ts"));
-  ({ cyclopsLives } = await r.load("/src/rules/cyclops.ts"));
-  ({ centipedeLives } = await r.load("/src/rules/centipede.ts"));
 });
 after(async () => { mock.restoreAll(); await r?.close?.(); });
 
@@ -44,30 +38,4 @@ test("horns, teeth and claws say which way they grow and where their tip is", ()
   const figure = species => new Figure(true, bestiary.findIndex(kind => kind.species === species)).root;
   for (const [species, kinds] of [["goat", [1, 2]], ["wolf", [2, 3]], ["hyena", [2, 3]], ["crocodile", [2, 3]], ["bull", [1, 2]], ["jackal", [2]]]) has(figure(species), species, kinds);
   has(new Chimera().root, "chimera", [1, 2]);
-});
-
-test("in the study everybody stands still in the sun until they are let loose", () => {
-  const game = new r.Game().enter();
-  r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "horns", study: { still: true } });
-  const step = n => { for (let i = 0; i < n; i++) { game.enter(); r.Health.left[r.fighterAt(0)] = 100; r.advance([{ ...r.idle(), acts: [] }]); } };
-  r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
-  const pack = () => r.living.enemies.list().map(e => bestiary[r.Enemy.form[e]].species), places = () => r.living.enemies.list().map(e => r.Position.at(e).toArray());
-  assert.deepEqual(pack(), [...horned]);
-  const before = places();
-  step(120);
-  assert.deepEqual(places(), before);
-  pickFight("goat", 3);
-  assert.deepEqual(pack(), ["goat", "goat", "goat"]);
-  const stood = places();
-  r.Study.still[r.arena] = 0;
-  step(120);
-  assert.notDeepEqual(places(), stood);
-  r.Study.still[r.arena] = 1;
-  for (const [boss, lives] of [["chimera", chimeraLives], ["grizzly", grizzlyLives], ["cyclops", cyclopsLives], ["centipede", centipedeLives]]) {
-    pickFight(boss, 1);
-    step(30);
-    assert.ok(lives(), boss);
-    assert.equal(r.living.enemies.count, 0);
-  }
 });

@@ -20,8 +20,6 @@ export const pair = "co-op";
 export interface Can {
   // A test page lets the player pick what to play.
   readonly pick: boolean;
-  // The scene in the address, if the title's button leads straight to it.
-  readonly begins?: string;
   // The address asks for certain land, so a run from other land doesn't come up.
   readonly pinned: boolean;
   readonly online: Online;
@@ -322,11 +320,10 @@ function home(was: Ux, kept: Kept): Next {
   return { ux, kept, does: [{ k: "lay", land: offered(ux, kept) ? "kept" : "same" }] };
 }
 function go(ux: Ux, kept: Kept): Next {
-  const { place, scene, can } = ux;
+  const { place, scene } = ux;
   switch (place.at) {
     case "title":
       if (place.stopped) return { ux: { ...ux, place: alone("closed") }, kept, does: [] };
-      if (scene && scene === can.begins) return start(ux, kept, scene);
       return offered(ux, kept) ? resume(ux, kept, "solo") : askForNew(ux, kept);
     case "fight": return place.menu === "closed" ? { ux, kept, does: [] } : { ux: { ...ux, place: { ...place, menu: "closed" } }, kept, does: [] };
     case "fallen":

@@ -1,4 +1,3 @@
-import { trial } from "./looks";
 import * as T from "three";
 import { bullForm, isFolk, jackalForm } from "./bestiary";
 import { bodyShade, castShadeShader } from "./bodyShade";
@@ -286,7 +285,6 @@ void main() {
   vec3 color=tint*(1.05*fill+.62*sun*daylight.direct)+(tint*glow*.40+vec3(.014,.013,.012)*gloss)*sun*daylight.direct;
   // Only the hairs along its outline glow with the sun behind them.
   color+=tint*vec3(1.35,1.,.72)*daylight.direct*cloud*.55*pow(max(0.,dot(-eye,daylight.direction)),4.)*smoothstep(.45,.05,dot(normal,eye));
-  ${trial("{float e=1.-abs(dot(normal,eye));color+=daylight.rim*e*e*e*smoothstep(.0,.75,normal.y)*t*(.34*daylight.ambient+.10*daylight.direct);}")}
   float cover=min(1.,radius/drawn);
   strand=vec4(color,.95*cover*smoothstep(0.,.08,t)*(1.-.7*smoothstep(.6,1.,t))*smoothstep(.45,.05,decay));
   #include <fog_vertex>

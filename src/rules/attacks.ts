@@ -127,7 +127,7 @@ export function advanceAttacks(dt: number) {
     const last = Attacking.cycle[e], aim = Bow.aim.at(e), prey = Enemy.prey[e], { duration, release, aimLock } = greatbow;
     const cycle = Math.min(1, advanceAttack(last, dt, duration, release));
     if (last < aimLock) {
-      trackGreatarrow(aim, tipOf(e, 0, Position.at(e), origin), Position.at(prey), Runner.observed.at(prey), cycle, Study.aimLead[arena],
+      trackGreatarrow(aim, tipOf(e, 0, Position.at(e), origin), Position.at(prey), Runner.observed.at(prey), cycle, greatbow.aimLead,
         Leaping.has(prey) ? Leaping.arc : undefined, prey);
       turn(e, heading(aim.x - Position.x[e], aim.z - Position.z[e]), dt * 4.5);
     }

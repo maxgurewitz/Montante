@@ -4,7 +4,7 @@ import { Vector3 } from "three";
 import { answerPlayer } from "./answers.support.mjs";
 import { openRules } from "./rules.support.mjs";
 
-// The pommel, for whoever is right up against him, and its demonstration.
+// The pommel, for whoever is right up against him.
 const r = await openRules();
 test.after(() => r.close());
 const play = await answerPlayer(r);
@@ -16,7 +16,7 @@ const { rigOf } = await r.load("/src/rules/fighter.ts");
 const formOf = species => bestiary.findIndex(entry => entry.species === species);
 
 // Somebody's head is this many degrees to the side, this far away, and is struck at.
-function strikeAt(degrees, far, { fixture = "pommel", species = "hyena", health, side = 1, settle = 90, more = [], study = {} } = {}) {
+function strikeAt(degrees, far, { fixture = "answers", species = "hyena", health, side = 1, settle = 90, more = [], study = {}, watch } = {}) {
   const game = new r.Game().enter(), heard = [];
   r.setInputs([r.idle()]);
   r.layRun({ seed: 3, players: 1, fixture, study: { alone: true, ...study } });
@@ -50,7 +50,11 @@ function strikeAt(degrees, far, { fixture = "pommel", species = "hyena", health,
   for (let i = 0; i < 3; i++) tick();
   tick([{ k: "strike", heading: way }]);
   const move = r.Wheeling.has(f) ? r.Wheeling.attack.of(f) : undefined;
-  for (let i = 0; i < settle; i++) tick();
+  for (let i = 0; i < settle; i++) {
+    const skull = watch && r.Enemy.has(e) ? skullOf(e).clone() : undefined, from = heard.length;
+    tick();
+    watch?.(f, skull, heard.slice(from).find(([name]) => name === "pommel")?.[3]);
+  }
   return { move, heard, e, lost: before - (r.Health.has(e) ? r.Health.left[e] : 0), names: heard.map(([name]) => name) };
 }
 
@@ -88,7 +92,7 @@ test("it does what a cut does, to one enemy, and doesn't cut", () => {
 
 test("his hands stay on the hilt, and the blade stays out of him", () => {
   for (const lead of [0, 1]) {
-    const { passes, ticks } = play({ fixture: "pommel", form: formOf("hyena"), lead, strikes: 1, still: true, distance: () => 1.45 });
+    const { passes, ticks } = play({ fixture: "answers", form: formOf("hyena"), lead, strikes: 1, still: true, distance: () => 1.45 });
     assert.deepEqual(passes.map(pass => pass.attack), ["pommel"]);
     for (const tick of ticks.filter(tick => tick.swinging)) {
       const at = `guard ${lead} at ${tick.phase.toFixed(2)}`;
@@ -104,7 +108,7 @@ test("his hands stay on the hilt, and the blade stays out of him", () => {
 
 test("it goes into the middle of a combination, and a cut follows from it", () => {
   for (const lead of [0, 1]) for (const turn of [0, 1.1]) {
-    const { passes, ticks } = play({ fixture: "pommel", form: formOf("hyena"), lead, strikes: 3, press: () => .6, distance: n => {
+    const { passes, ticks } = play({ fixture: "answers", form: formOf("hyena"), lead, strikes: 3, press: () => .6, distance: n => {
       // It looks at him.
       for (const e of r.living.enemies) r.setYaw(e, (n ? turn : 0) + Math.PI);
       return n === 1 ? 1.45 : 2.6;
@@ -120,7 +124,7 @@ test("it goes into the middle of a combination, and a cut follows from it", () =
 test("after a kill the pommel goes before the cuts that follow from one", () => {
   const game = new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 7, players: 1, fixture: "pommel", study: { alone: true } });
+  r.layRun({ seed: 7, players: 1, fixture: "answers", study: { alone: true } });
   const f = r.fighterAt(0), step = (acts = []) => r.advance([{ ...r.idle(), acts }]);
   step([{ k: "begin" }]);
   for (let i = 0; i < 40; i++) step();
@@ -145,7 +149,7 @@ test("after a kill the pommel goes before the cuts that follow from one", () => 
 
 test("it comes down on the head from above, with the blade standing up behind it", () => {
   for (const foe of ["hyena", "monkey"]) {
-    const ticks = demonstrate(5, { study: { foe } }).strikes[0].ticks, hit = ticks.findIndex(tick => tick.skull);
+    const ticks = swing(foe), hit = ticks.findIndex(tick => tick.skull);
     const top = Math.max(...ticks.slice(0, hit).map(tick => tick.end.y)), { skull, at, axis } = ticks[hit];
     assert.ok(top > 1.95, `${foe}: only ${top} m up`);
     assert.ok(top > ticks[hit].end.y + .1, `${foe}: not from above`);
@@ -158,54 +162,16 @@ test("it comes down on the head from above, with the blade standing up behind it
   }
 });
 
-// Lets the demonstration run.
-function demonstrate(seconds, { study = {}, click } = {}) {
-  const game = new r.Game().enter(), strikes = [];
-  r.setInputs([r.idle()]);
-  r.layRun({ seed: 3, players: 1, fixture: "pommel", study: { alone: true, drill: true, ...study } });
-  const f = r.fighterAt(0);
-  let was = false, fell = 0;
-  for (let t = 0; t < seconds * 60; t++) {
-    const acts = t === 0 ? [{ k: "begin" }] : click && t % 120 === 0 ? [{ k: "strike", heading: click }] : [];
-    const foe = [...r.living.enemies][0], skull = foe && skullOf(foe).clone();
-    let at;
-    r.listen((name, args) => {
-      if (name === "pommel") { strikes.at(-1).landed++; at = args[2].clone(); }
-      if (name === "enemyKilled") fell++;
-    });
-    r.advance([{ ...r.idle(), acts }]);
-    r.listen(undefined);
-    game.enter();
-    const on = r.Wheeling.has(f);
-    if (on && !was) strikes.push({ move: r.Wheeling.attack.of(f), side: r.Drill.side[r.arena], landed: 0, ticks: [] });
-    if (on) {
-      r.recallStance(f);
-      const { weapon, bladeTip, root } = rigOf(f);
-      root.updateMatrixWorld(true);
-      const end = weapon.localToWorld(new Vector3(0, greatsword.pommel, 0));
-      strikes.at(-1).ticks.push({ end, axis: bladeTip.getWorldPosition(new Vector3()).sub(end).normalize(), ...at && { at, skull } });
-    }
-    was = on;
-  }
-  return { strikes, fell };
+// Where the sword is at each moment of a strike, and what it lands on.
+function swing(species) {
+  const ticks = [];
+  strikeAt(0, .85, { species, watch: (f, skull, at) => {
+    if (!r.Wheeling.has(f)) return;
+    r.recallStance(f);
+    const { weapon, bladeTip, root } = rigOf(f);
+    root.updateMatrixWorld(true);
+    const end = weapon.localToWorld(new Vector3(0, greatsword.pommel, 0));
+    ticks.push({ end, axis: bladeTip.getWorldPosition(new Vector3()).sub(end).normalize(), ...at && { at: at.clone(), skull } });
+  } });
+  return ticks;
 }
-
-test("the demonstration lands every time, from one guard and then the other", () => {
-  for (const foe of [undefined, "hyena", "monkey"]) {
-    const { strikes, fell } = demonstrate(20, { study: { foe } });
-    assert.ok(strikes.length >= 6, `${foe}: ${strikes.length}`);
-    strikes.slice(0, -1).forEach((strike, i) => {
-      assert.equal(strike.move, "pommel", foe);
-      assert.equal(strike.landed, 1, `${foe}, strike ${i}`);
-      if (i) assert.equal(strike.side, -strikes[i - 1].side);
-    });
-    assert.ok(fell, `${foe} never fell`);
-  }
-});
-
-test("without playing by itself it waits for a click, wherever that points", () => {
-  assert.equal(demonstrate(5, { study: { drillAuto: false } }).strikes.length, 0);
-  const { strikes } = demonstrate(9, { study: { drillAuto: false }, click: 2.4 });
-  assert.ok(strikes.length >= 3);
-  for (const { move, landed } of strikes.slice(0, -1)) assert.deepEqual([move, landed], ["pommel", 1]);
-});

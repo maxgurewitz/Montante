@@ -25,7 +25,7 @@ after(async () => { await r?.close(); });
 function plant() {
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({seed:7189,players:1,fixture:"monkey",study:{alone:true}});
+  r.layRun({seed:7189,players:1,fixture:"answers",study:{alone:true}});
   const f=r.fighterAt(0), struck=r.Sword.trees;
   let ticks=0;
   r.setTime(ticks);

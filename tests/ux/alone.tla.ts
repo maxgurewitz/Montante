@@ -10,7 +10,7 @@ type Page = "studies" | "game" | "land";
 const page: string = "studies";
 const is = (name: Page) => page === name;
 
-const can = (): Can => ({ pick: !is("game"), begins: undefined, pinned: is("land"), online: { is: "no", why: "serverless" }, device: { is: "computer" } });
+const can = (): Can => ({ pick: !is("game"), pinned: is("land"), online: { is: "no", why: "serverless" }, device: { is: "computer" } });
 type To = "the game" | "the Chimera" | "the clearing" | "an entry";
 const scenes: Partial<Record<To, string>> = { "the Chimera": "chimera", "the clearing": "co-op" };
 const address = (to: To): Address => ({ scene: scenes[to], invite: undefined, entry: to === "an entry" ? "leap" : undefined });

@@ -51,7 +51,6 @@ export function turnedTo(frame: { height: number; back: number; pitch: number },
 // that goes by the distance.
 export const viewNames = ["fight", "keeper", "boss", "run", "lookout"] as const;
 export type ViewName = typeof viewNames[number];
-const closeFrame = { height: 2.5, back: 3.4, aim: 1.55, lead: 3 };
 const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead);
 // Past the farthest useful view the camera returns to its own fighter, and an
 // arrow at the edge of the picture shows the way to the partner.
@@ -77,12 +76,6 @@ export interface Subject {
 // One player's view of the game. The rules only hear where it looks.
 export class Cameraman implements Eyes {
   yaw = 0;
-  // Over the shoulder and one way only, to study what somebody is made of.
-  close?: number;
-  // The pistol is checked against a row of targets that has to fit the picture.
-  range = false;
-  // How much nearer than in the game a fixture is seen.
-  nearer = 1;
   private sprint = 0;
   // How steeply a fixture wants each view to look down, in degrees.
   readonly angles: Partial<Record<ViewName, number>> = {};
@@ -160,8 +153,8 @@ export class Cameraman implements Eyes {
   // ---- The lens
   zoom(sprint = this.sprint, duel = this.duel) {
     const longEdge = Math.max(1, this.stage.camera.aspect);
-    const base = this.nearer * (primaryTouch.matches ? longEdge : Math.min(1.28, .74 * longEdge));
-    const usual = (this.range ? Math.min(1, base) : base) * (1 - .085 * sprint), zoom = lerp(usual, this.outlookZoom, this.stand.level);
+    const base = primaryTouch.matches ? longEdge : Math.min(1.28, .74 * longEdge);
+    const usual = base * (1 - .085 * sprint), zoom = lerp(usual, this.outlookZoom, this.stand.level);
     // Open the lens as well as pulling back. A narrow landscape phone lens
     // would otherwise push a distant opponent deep into the scene fog.
     // Apply the extra widening after lock-on framing so it also reads during a duel.
@@ -232,7 +225,7 @@ export class Cameraman implements Eyes {
   // A wide view would reach over the edge of the land at a fast run. Then it looks down
   // a little, and if that isn't enough it opens less.
   private lookDown() {
-    const { stage: { camera } } = this, much = (1 - this.duel) * (this.close === undefined ? 1 : 0);
+    const { stage: { camera } } = this, much = 1 - this.duel;
     if (much < .01) return;
     camera.updateMatrixWorld();
     const foot = landEnds(camera, edges.farthest);
@@ -315,13 +308,12 @@ export class Cameraman implements Eyes {
       return;
     }
     const shakeX = Math.sin(clock * 43) * shake, shakeY = Math.cos(clock * 56) * shake;
-    if (this.close !== undefined) this.yaw = this.close;
-    else if (opponent) {
+    if (opponent) {
       this.yaw = this.bossCamera.follow(camera, target, at, opponent, sprint, shakeX, shakeY, dt);
       this.tremble();
       return;
     }
-    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.close === undefined ? this.stand : closeFrame;
+    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.stand;
     const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
     // Move the pair to the middle of what the choices leave of the picture.
     if (subject.covered) {
@@ -341,8 +333,7 @@ export class Cameraman implements Eyes {
     camera.position.lerp(desired, -Math.expm1(-dt * followRate));
     // Keep the user's orbit and lead the runner in the direction of travel.
     const running = 1.05 * sprint / Math.max(sprintSpeed, speed);
-    // Frame the back of the firing lane above the controls, even on phones.
-    const ahead = lead * pair.range + .75 * sprint + (this.range && owns(me, "wheellock") ? 2.2 : 0);
+    const ahead = lead * pair.range + .75 * sprint;
     desired.set(at.x + pair.x - ahead * sin + running * velocity.x + shakeX, aim + lift + shakeY,
       at.z + pair.z - ahead * cos + running * velocity.y);
     target.lerp(desired, -Math.expm1(-dt * aimRate));

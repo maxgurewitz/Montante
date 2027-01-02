@@ -1,14 +1,13 @@
 import { Speed } from "./speed";
 import { acts, heights, type StoryName } from "./vista/drama";
 import { MathUtils } from "three";
-import { type BossKind, bossOrder, greatbow } from "./bestiary";
+import { type BossKind, bossOrder } from "./bestiary";
 import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
-import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
-import { drillAgain, shownOn } from "./rules/drill";
+import { drillAgain, type Shown, shownOn } from "./rules/drill";
 import { destroy } from "./rules/ecs";
-import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { swingOf } from "./rules/fighter";
 import { wear } from "./rules/gifts";
 import type { Plan } from "./rules/run";
@@ -20,7 +19,6 @@ import { cyclopsLives } from "./rules/cyclops";
 import { grizzlyLives } from "./rules/grizzly";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
-import type { Compare, LookScenes } from "./lookScenes";
 import type { SeasonMusic } from "./seasonMusic";
 import { type Cameraman, type ViewName, viewNames } from "./view/cameraman";
 import type { Show } from "./view/show";
@@ -65,18 +63,12 @@ export class StudyTools {
   private musicFor?: string;
   private boss: BossKind = "chimera";
   private readonly wheel = input("wheel-enabled");
-  private readonly lead = input("jackal-aim-lead");
   private readonly foe = el("fight-foe") as HTMLSelectElement;
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
-  private readonly demo = input("pommel-demo");
   private readonly shown = el("leaving-show") as HTMLSelectElement;
-  private readonly auto = input("pommel-auto");
-  private readonly speed = el("pommel-speed") as HTMLSelectElement;
-  private readonly newHorns = input("horns-new");
-  private readonly closer = input("horns-close");
-  private readonly still = input("horns-still");
-  private readonly sun = input("horns-hour");
+  private readonly auto = input("leaving-auto");
+  private readonly speed = el("leaving-speed") as HTMLSelectElement;
   // The far land: only the view, or packs with the view between them.
   private waves = false;
   // What the button asked of the camera, and what it would do by itself.
@@ -98,18 +90,10 @@ export class StudyTools {
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
-  // The new looks: nine scenes, each of which plays by itself.
-  private looks?: LookScenes;
-  private looksBegun = false;
-  private readonly lookPace = el("look-speed") as HTMLSelectElement;
-  // Lent by the game: lay out a run in this land, and put somebody at its controls.
-  stageAnew?: (land: number, begun: () => void) => void;
-  pilot?: (play: LookScenes["play"] | undefined) => void;
-
   // `change` alters the game between two ticks.
   constructor(private readonly stage: Stage, private readonly show: Show, private readonly cameraman: Cameraman,
     private readonly change: (what: () => void) => void) {
-    const { wheel, lead } = this;
+    const { wheel } = this;
     const on = (node: HTMLElement, act: () => void) => { node.onclick = () => { node.blur(); act(); }; };
     this.time.oninput = () => this.applyTime();
     this.season.replaceChildren(...seasonNames.map(name => new Option(name[0].toUpperCase() + name.slice(1), name)));
@@ -196,9 +180,6 @@ export class StudyTools {
     for (const slider of [this.time, this.moment]) slider.onpointerup = () => slider.blur();
     el("winter-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
     wheel.onchange = () => this.tell();
-    lead.value = String(greatbow.aimLead);
-    lead.oninput = () => { this.showLead(); this.tell(); };
-    this.showLead();
     // Another choice starts another fight, and so does the button.
     const option = (foe: Foe) => new Option(foeNames[foe], foe), group = (label: string, boss: boolean) => {
       const node = document.createElement("optgroup");
@@ -207,10 +188,6 @@ export class StudyTools {
       return node;
     };
     this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
-    for (const box of [this.newHorns, this.closer]) box.onchange = () => { box.blur(); this.lookAtHorns(); };
-    this.still.onchange = () => { this.still.blur(); this.tell(); };
-    this.sun.oninput = () => { this.time.value = String(Math.round(this.sun.valueAsNumber * 60)); this.applyTime(); };
-    this.sun.onpointerup = () => this.sun.blur();
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
@@ -218,8 +195,6 @@ export class StudyTools {
     const fight = () => { this.showFight(); change(() => { const settings = this.settings(); putRow(Study, arena, settings); drillAgain(); pickFight(settings.foe, settings.foeCount); }); };
     for (const choice of [this.foe, this.count]) choice.onchange = () => { choice.blur(); fight(); };
     on(button("fight-again"), fight);
-    this.demo.checked = query.get("demo") !== "0";
-    this.demo.onchange = () => { this.demo.blur(); fight(); };
     const first = query.get("show");
     if (first && [...this.shown.options].some(({ value }) => value === first)) this.shown.value = first;
     this.shown.onchange = () => { this.shown.blur(); fight(); };
@@ -233,16 +208,15 @@ export class StudyTools {
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
     const { foe, count, point } = this, asks = new URL(location.href);
-    for (const node of document.querySelectorAll<HTMLElement>(".for-pommel, .for-leaving")) node.hidden = !(this.scene.pommel && node.matches(".for-pommel") || this.scene.leaving && node.matches(".for-leaving"));
+    for (const node of document.querySelectorAll<HTMLElement>(".for-leaving")) node.hidden = !this.scene.leaving;
     this.auto.closest("label")!.hidden = !this.shows;
     // Only somebody whom the strike is for is shown.
     const fit = this.shows ? shownOn(this.strike) : foes;
     for (const option of foe.querySelectorAll("option")) option.disabled = option.hidden = !!option.value && !fit.includes(option.value as Foe);
     if (!fit.includes(foe.value as Foe)) foe.value = "";
-    el("fight-many").hidden = !!this.scene.horns || this.shows || isBoss(foe.value as Foe);
-    for (const node of document.querySelectorAll<HTMLElement>(".for-horns")) node.hidden = !this.scene.horns;
-    foe.options[0].textContent = this.shows ? foeNames[fit[0]] : this.scene.horns ? "One of each" : "A mix of enemies";
-    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["show", this.scene.leaving ? this.shown.value : ""], ["demo", this.scene.pommel && !this.demo.checked ? "0" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    el("fight-many").hidden = this.shows || isBoss(foe.value as Foe);
+    foe.options[0].textContent = this.shows ? foeNames[fit[0]] : "A mix of enemies";
+    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""], ["show", this.scene.leaving ? this.shown.value : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
@@ -355,49 +329,8 @@ export class StudyTools {
     if (asked && this.scene.weather) { begin(asked); if (at >= 0) weather.hold(at); }
   }
   private weatherReady = false;
-  // The pick is kept in the address, for a reload and to send to somebody.
-  private async openLooks() {
-    if (!devFixtures || this.looksBegun) return;
-    this.looksBegun = true;
-    const { lookScenes, LookScenes } = await import("./lookScenes");
-    if (!this.looksBegun) return;
-    const pick = el("look-scene") as HTMLSelectElement, compare = el("look-compare") as HTMLSelectElement;
-    const looks = this.looks ??= new LookScenes(this.show, this.cameraman);
-    const begin = () => {
-      const scene = looks.scene = lookScenes.find(({ id }) => id === pick.value) ?? lookScenes[0], asks = new URL(location.href);
-      asks.searchParams.set("scene", scene.id);
-      asks.searchParams.set("look", compare.value);
-      history.replaceState(history.state, "", asks);
-      el("look-note").textContent = scene.note;
-      this.hours = scene.hour - waveHour(this.scene.wave);
-      dayNight.setHour(scene.hour);
-      this.stageAnew!(looks.seed, () => looks.begin());
-      this.stage.syncLighting();
-    };
-    if (!pick.options.length) {
-      pick.replaceChildren(...lookScenes.map(({ id, label }) => new Option(label, id)));
-      const asked = lookScenes.find(({ id }) => id === query.get("scene")), how = query.get("look");
-      if (asked) pick.value = asked.id;
-      if (how && [...compare.options].some(({ value }) => value === how)) compare.value = how;
-      pick.onchange = () => { pick.blur(); begin(); };
-      compare.onchange = () => { compare.blur(); looks.compare = compare.value as Compare; };
-      this.lookPace.onchange = () => this.lookPace.blur();
-      button("look-again").onclick = () => { button("look-again").blur(); begin(); };
-      el("look-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
-    }
-    looks.compare = compare.value as Compare;
-    this.pilot!(input => looks.play(input));
-    begin();
-  }
-  private closeLooks() {
-    if (!this.looksBegun) return;
-    this.looksBegun = false;
-    this.pilot!(undefined);
-    this.looks?.end();
-  }
   showWeather() {}
   private get id(): string { return this.scene.id; }
-  private get pistol() { return this.id === "wheellock"; }
   // The comparison switch belongs to fixtures. Everywhere else the guard, the
   // footwork and the swings are those of the published game.
   private get canCompareStyles() { return devFixtures && !this.scene.campaign; }
@@ -405,16 +338,15 @@ export class StudyTools {
   private get picksFoe() { return !!this.scene.picks && !this.scene.music; }
   private get studied() { return !!this.scene.seasons; }
   // The season that is picked. The address can ask for one.
-  get picked() { return this.scene.looks ? this.looks?.scene.season ?? "summer" : this.scene.vista ? this.vistaSeason.value as SeasonName : this.studied ? this.season.value as SeasonName : undefined; }
+  get picked() { return this.scene.vista ? this.vistaSeason.value as SeasonName : this.studied ? this.season.value as SeasonName : undefined; }
   // The light of a wave, moved to the hour that the address asks for.
   // The slider of the winter study keeps it still.
-  hour(wave: number, progress?: number) { return (this.studied || this.scene.horns || this.scene.looks || this.scene.vista && !this.waves ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
+  hour(wave: number, progress?: number) { return (this.studied || this.scene.vista && !this.waves ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || this.shows || !!this.scene.looks || !!this.scene.vista && !this.waves, drill: this.shows, drillAuto: this.auto.checked, shown: this.strike,
+    return { wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || this.shows || !!this.scene.vista && !this.waves, drill: this.shows, drillAuto: this.auto.checked, shown: this.strike,
       ...this.scene.vista && { quiet: this.vistaQuiet.valueAsNumber },
-      still: this.scene.looks ? !!this.looks?.scene.still : this.still.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
@@ -422,15 +354,12 @@ export class StudyTools {
     this.scene = fixtureOf(fixture);
     if (this.scene.campaign) return { fixture };
     if (this.scene.vista && this.vistaShoes.checked) return { fixture, study: this.settings(), gifts: ["feathered-moccasins"] };
-    if (this.scene.looks) return { fixture, study: this.settings(), gifts: [...this.looks?.scene.gifts ?? []] };
-    const gloves = query.get("gloves") === "1" && this.pistol, point = this.picksFoe && this.point.checked;
-    return { fixture, study: this.settings(), ...((gloves || point) && { gifts: [...this.scene.gifts ?? [], ...gloves ? ["gale-gloves"] as const : [], ...point ? ["grafted-point"] as const : []] }) };
+    return { fixture, study: this.settings(), ...this.picksFoe && this.point.checked && { gifts: [...this.scene.gifts ?? [], "grafted-point"] as const } };
   }
   // A strike is being shown, which one that is, and how fast the whole game goes there.
-  private get shows() { return !!this.scene.pommel && this.demo.checked || !!this.scene.leaving && !!this.shown.value; }
-  private get strike() { return this.scene.leaving && this.shown.value ? this.shown.value as "longCut" | "fend" | "parting" : "pommel"; }
-  get pace() { return devFixtures && this.scene.looks ? Number(this.lookPace.value) : devFixtures && (this.scene.pommel || this.scene.leaving) ? Number(this.speed.value) : 1; }
-  private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
+  private get shows() { return !!this.scene.leaving && !!this.shown.value; }
+  private get strike() { return (this.shown.value || "longCut") as Shown; }
+  get pace() { return devFixtures && this.scene.leaving ? Number(this.speed.value) : 1; }
 
   // ---- What the player sees
   // Before a fixture is laid out, everything goes back to how it starts.
@@ -443,12 +372,10 @@ export class StudyTools {
       void this.fetchFarLand();
     }
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
-    // A restart sets the scene out afresh, once it is being played.
-    this.closeLooks();
     this.stage.weather?.clear();
     if (this.scene.weather) void this.openWeather();
     const { scene } = this;
-    const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : scene.vista && !this.waves ? vistaHour : scene.horns ? hornsHour : start;
+    const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : scene.vista && !this.waves ? vistaHour : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);
     this.time.value = String(Math.round(dayNight.hour * 60) % 1440);
@@ -465,9 +392,6 @@ export class StudyTools {
     this.season.value = begins;
     this.applySnow();
     this.stage.syncLighting();
-    this.sun.value = String(dayNight.hour);
-    this.lookAtHorns();
-    this.cameraman.range = devFixtures && this.pistol;
   }
   // Without the far land the camera can't rise, and no slider shows any of it. So
   // the tools say how it stands.
@@ -488,13 +412,8 @@ export class StudyTools {
     }
   }
   // Once for each picture, while the game goes on.
-  clocked(lifted: number, dt: number) {
+  clocked(lifted: number) {
     const { farLand } = this.stage;
-    if (devFixtures && this.scene.looks && this.looksBegun && this.looks) {
-      this.looks.frame(dt);
-      const now = el("look-now"), words = this.looks.on ? "With" : "Without";
-      if (now.textContent !== words) { now.textContent = words; now.toggleAttribute("data-on", this.looks.on); }
-    }
     if (!devFixtures || !farLand || !this.scene.vista) return;
     farLand.fight = this.waves ? { fighting: !Wave.intermission[arena], quiet: Study.quiet[arena] } : undefined;
     this.showAngle();
@@ -569,11 +488,6 @@ export class StudyTools {
     this.applyTime();
     this.showVista();
   }
-  private lookAtHorns() {
-    const { horns } = this.scene;
-    hornShine.value = !horns || this.newHorns.checked ? 1 : 0;
-    this.cameraman.close = horns && this.closer.checked ? hornsYaw : undefined;
-  }
   private applySeason() {
     // Each kind of weather belongs to one season.
     this.stage.weather?.clear();
@@ -617,7 +531,6 @@ export class StudyTools {
     game.toggleAttribute("data-fight", picks && playing);
     if (playing) this.showFight();
     el("wheel-setting").hidden = !this.canCompareStyles;
-    el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
     game.toggleAttribute("data-winter", this.studied && playing);
     game.toggleAttribute("data-music", !!this.scene.music);
     el("season-music").hidden = !this.scene.music;
@@ -627,11 +540,6 @@ export class StudyTools {
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
-    const looks = devFixtures && !!this.scene.looks && playing;
-    el("look-tools").hidden = !looks;
-    game.toggleAttribute("data-looks", looks);
-    // After whoever asked for this fight has set it out.
-    if (looks) setTimeout(() => void this.openLooks());
     const vista = devFixtures && !!this.scene.vista && playing;
     el("vista-tools").hidden = !vista;
     game.toggleAttribute("data-vista", vista);

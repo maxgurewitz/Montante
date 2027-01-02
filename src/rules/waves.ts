@@ -8,9 +8,9 @@ import { centipedeEntryDistance, centipedeFallen, centipedeLives, dismissCentipe
 import { chimeraEntryDistance, chimeraLives, dismissChimera, raiseChimera } from "./chimera";
 import { bringCyclops, cyclopsEntryDistance, cyclopsFalling, cyclopsLives, dismissCyclops, raiseCyclops } from "./cyclops";
 import { fx } from "./effects";
-import { spawnEnemy, spawnHorned, spawnPistolRanks } from "./enemies";
+import { spawnEnemy } from "./enemies";
 import { bossEntrance } from "./entrance";
-import { type FixtureId, fixtureOf, type Foe, hornsYaw, isBoss } from "./fixtures";
+import { type FixtureId, fixtureOf, type Foe, isBoss } from "./fixtures";
 import { everyFighter, healthOf, isStanding, liftOf, mateOf, maxHealth } from "./fighter";
 import { beginReward, closeLift, sharingGifts, startRefill } from "./gifts";
 import { dismissGrizzly, grizzlyEntryDistance, grizzlyLives, raiseGrizzly } from "./grizzly";
@@ -125,32 +125,14 @@ export function nextWave(staged = false, lead = 0) {
   // It opens with the view, before anybody comes.
   if (Study.alone[arena] || scene.vista && staged) return;
   const first = Wave.number[arena] === scene.wave;
-  if (scene.id === "wheellock") {
-    Wave.size[arena] = 3;
-    if (!staged) spawnPistolRanks();
-    return;
-  }
-  if (scene.horns && !picked) {
-    Wave.size[arena] = spawnHorned();
-    return;
-  }
-  const drilling = first && scene.drill !== undefined;
-  Wave.queued[arena] = drilling ? 1 : scene.picks ? Study.foeCount[arena] : packSize(Wave.number[arena]);
+  Wave.queued[arena] = scene.picks ? Study.foeCount[arena] : packSize(Wave.number[arena]);
   Wave.spawnDelay[arena] = .4;
   const walkIn = scene.campaign ? entranceSeconds : undefined;
   if (isBossWave(Wave.number[arena])) {
     Wave.queued[arena] = 0;
     const strength = bossStrength(Wave.number[arena], !!scene.campaign);
     const next = picked ?? (first && (scene.id === "centipede" || scene.id === "grizzly") ? scene.id : nextBoss(BossStory.last.of(arena)));
-    if (scene.horns) {
-      // Near by, in front of the sun.
-      const { x, z } = Position.at(living.fighters.first), away = next === "cyclops" ? 13 : 6, yaw = hornsYaw + Math.PI;
-      entry.set(x - away * Math.sin(hornsYaw), 0, z - away * Math.cos(hornsYaw));
-      if (next === "grizzly") raiseGrizzly(entry, yaw, strength);
-      else if (next === "cyclops") raiseCyclops(entry, yaw - Math.PI, strength);
-      else if (next === "centipede") raiseCentipede(entry, yaw - Math.PI, undefined, strength);
-      else raiseChimera(entry, yaw, undefined, strength);
-    } else if (scene.id === "cyclops" && first) {
+    if (scene.id === "cyclops" && first) {
       const yaw = bossEntrance(entry, 3.3, cyclopsEntryDistance);
       // He was here before anybody, crouched in the open.
       const lead = Position.at(living.fighters.first);
@@ -206,12 +188,9 @@ export function advanceWave(dt: number) {
     if (everyFighter().some(f => OwedGift.has(f))) return;
     // The keeper has left the clearing. The first pack closes in.
     Wave.opening[arena] = 0;
-    if (scene.id === "wheellock") spawnPistolRanks();
-    else {
-      save("fight");
-      spawnFirstPack();
-      fx.wave(Wave.number[arena]);
-    }
+    save("fight");
+    spawnFirstPack();
+    fx.wave(Wave.number[arena]);
     return;
   }
   if (Wave.queued[arena] > 0) {

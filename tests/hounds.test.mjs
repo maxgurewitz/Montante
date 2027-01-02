@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openRules } from "./rules.support.mjs";
 
-let r, houndStats, biteLanded;
+let r, houndStats, biteLanded, layGifts;
 const heard = [];
-before(async () => { r = await openRules(); ({ houndStats, biteLanded } = await r.load("/src/rules/hounds.ts")); });
+before(async () => { r = await openRules(); ({ houndStats, biteLanded } = await r.load("/src/rules/hounds.ts")); ({ layGifts } = await r.load("/src/keeperVisit.ts")); });
 after(() => r.close());
 function lay(plan) {
   const game = new r.Game().enter();
@@ -20,7 +20,7 @@ const tick = (seconds, each = () => {}) => { for (let i = 0; i < seconds * 60; i
 const near = f => Math.hypot(r.Hound.at.x[f] - r.Position.x[f], r.Hound.at.z[f] - r.Position.z[f]);
 
 test("the dog runs in, sits by its fighter and finds them again after they were carried off", () => {
-  lay({ fixture: "monkey", study: { alone: true } });
+  lay({ fixture: "answers", study: { alone: true } });
   const f = r.fighterAt(0);
   assert.ok(near(f) > 8);
   tick(4);
@@ -33,7 +33,7 @@ test("the dog runs in, sits by its fighter and finds them again after they were 
 
 test("each bite takes one hit from one enemy, and five seconds pass before the next", () => {
   for (const seed of [5, 6, 7]) {
-    lay({ seed, fixture: "monkey", study: { alone: true } });
+    lay({ seed, fixture: "answers", study: { alone: true } });
     const f = r.fighterAt(0), { x, z } = r.Position.at(f);
     const e = r.addEnemy(0, x + 3, z - 2), other = r.addEnemy(0, x - 3, z - 2);
     for (const each of [e, other]) r.Health.left[each] = 50;
@@ -60,7 +60,7 @@ test("nobody stops for a bite, whatever they are doing", async () => {
   let during = 0;
   // The later ones are the same animals redrawn, and slow to pose. One of them will do.
   for (const form of [...bestiary.keys()].slice(0, 9)) {
-    lay({ fixture: "monkey", study: { alone: true } });
+    lay({ fixture: "answers", study: { alone: true } });
     const f = r.fighterAt(0), { x, z } = r.Position.at(f), e = r.addEnemy(form, x + 2.5, z - 2.5);
     let before, bites = 0;
     for (let i = 0; i < 12 * 60 && bites < 5; i++) tick(1 / 60, () => {
@@ -105,7 +105,7 @@ test("no boss staggers, flinches or breaks off for a bite", () => {
 });
 
 test("a bite can kill, and the kill is its fighter's", () => {
-  lay({ fixture: "monkey", study: { alone: true } });
+  lay({ fixture: "answers", study: { alone: true } });
   const f = r.fighterAt(0), { x, z } = r.Position.at(f);
   r.addEnemy(4, x + 3, z - 2);
   tick(8, () => { r.Health.left[f] = 100; });
@@ -120,7 +120,7 @@ test("it goes for vultures first, then jackals, then monkeys, and only then for 
   const { vultureForm, jackalForm, apeFolk } = await r.load("/src/bestiary.ts"), order = [vultureForm, jackalForm, apeFolk, 0];
   // The more pressing they are, the farther off they stand, and the later they come.
   for (let from = 0; from < order.length; from++) {
-    lay({ fixture: "monkey", study: { alone: true } });
+    lay({ fixture: "answers", study: { alone: true } });
     const f = r.fighterAt(0);
     tick(3);
     const { x, z } = r.Position.at(f), pack = order.slice(from).map((form, i, { length }) => ({ form, z: z - 2.5 - 2.4 * (length - 1 - i) })).reverse();
@@ -139,7 +139,7 @@ test("it goes for vultures first, then jackals, then monkeys, and only then for 
 test("with nobody left who strikes from afar, it goes for whoever is hurt before whoever is closer", async () => {
   const { apeFolk } = await r.load("/src/bestiary.ts");
   for (const archer of [false, true]) {
-    lay({ fixture: "monkey", study: { alone: true } });
+    lay({ fixture: "answers", study: { alone: true } });
     const f = r.fighterAt(0);
     tick(3);
     const { x, z } = r.Position.at(f), near = r.addEnemy(0, x + 1, z - 2.5), hurt = r.addEnemy(0, x + 1, z - 6);
@@ -155,7 +155,7 @@ test("with nobody left who strikes from afar, it goes for whoever is hurt before
 test("it runs out to an archer, but leaves others who are that far away alone", async () => {
   const { jackalForm } = await r.load("/src/bestiary.ts");
   for (const [form, goes] of [[jackalForm, true], [0, false]]) {
-    lay({ fixture: "monkey", study: { alone: true } });
+    lay({ fixture: "answers", study: { alone: true } });
     const f = r.fighterAt(0);
     tick(3);
     r.addEnemy(form, r.Position.x[f] + 1, r.Position.z[f] - 12);
@@ -164,8 +164,13 @@ test("it runs out to an archer, but leaves others who are that far away alone", 
   }
 });
 
+// The run opens with the collar alone on the keeper's cloth.
+function layCollar(plan) {
+  lay(plan);
+  layGifts(r.Lift, r.liftOf(r.fighterAt(0)), ["dog-collar"]);
+}
 test("it is petted in front of the keeper too, and leaves the waiting pack alone", () => {
-  lay({ fixture: "dog-collar" });
+  layCollar({});
   const f = r.fighterAt(0), lift = r.liftOf(f);
   for (let i = 0; i < 1200 && !(r.Lift.has(lift) && r.Lift.age[lift] >= 6.9 && r.Hound.has(f)); i++) r.advance([r.idle()]);
   const pack = [...r.living.enemies], whole = pack.map(e => r.Health.left[e]);
@@ -206,7 +211,7 @@ test("it bites every boss once they have made their entrance", () => {
 const take = { k: "take", gift: "dog-collar" };
 const act = (...acts) => r.advance([{ ...r.idle(), acts }]);
 function reachForCollar() {
-  lay({ fixture: "dog-collar", gifts: undefined });
+  layCollar({ gifts: undefined });
   const f = r.fighterAt(0), lift = r.liftOf(f);
   assert.ok(r.Lift.has(lift) && !r.Hound.has(f));
   assert.deepEqual([r.Lift.offers.count[lift], r.Lift.offers.gift.of(lift * r.Lift.offers.room)], [1, "dog-collar"]);
@@ -217,7 +222,7 @@ function reachForCollar() {
   return { f, lift };
 }
 
-test("its fixture has the keeper offer the collar, and the dog comes, sits and has it put on", () => {
+test("when the collar is taken the dog comes, sits and has it put on", () => {
   const { f, lift } = reachForCollar();
   let seated = 0, claimed = 0;
   for (let i = 0; i < 12 * 60 && r.GiftWalk.has(f); i++) {
@@ -232,7 +237,7 @@ test("its fixture has the keeper offer the collar, and the dog comes, sits and h
   assert.equal(r.Hound.state.of(f), "heel");
   tick(12);
   assert.ok(!r.Lift.has(lift));
-  assert.equal(r.Wave.number[r.arena], 3);
+  assert.equal(r.Wave.number[r.arena], 1);
   assert.ok(r.living.enemies.count > 0);
 });
 
@@ -250,7 +255,7 @@ test("the dog runs off again if its fighter turns away with the collar, and come
 });
 
 test("it turns no faster than its feet can carry it round, and only runs where its nose points", () => {
-  lay({ fixture: "monkey", study: { alone: true } });
+  lay({ fixture: "answers", study: { alone: true } });
   const f = r.fighterAt(0), turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
   tick(4);
   // Its fighter goes round behind it.
@@ -269,7 +274,7 @@ test("it turns no faster than its feet can carry it round, and only runs where i
 });
 
 test("a fighter who stands about between waves pets the dog, and leaves off as soon as they want to", () => {
-  lay({ fixture: "monkey", study: { alone: true } });
+  lay({ fixture: "answers", study: { alone: true } });
   const f = r.fighterAt(0), state = () => r.Hound.state.of(f), turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
   tick(4);
   assert.equal(state(), "pet");
@@ -287,11 +292,11 @@ test("a fighter who stands about between waves pets the dog, and leaves off as s
   const gone = off();
   tick(4);
   assert.equal(state(), "pet");
-  lay({ fixture: "monkey", study: { alone: true }, gifts: [] });
+  lay({ fixture: "answers", study: { alone: true }, gifts: [] });
   tick(4);
   const free = off();
   assert.ok(gone > .9 * free, `${gone} ${free}`);
-  lay({ fixture: "monkey", study: { alone: true } });
+  lay({ fixture: "answers", study: { alone: true } });
   tick(4);
   assert.equal(state(), "pet");
 

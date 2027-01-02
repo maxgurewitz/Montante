@@ -43,8 +43,6 @@ export function growHorn(splats: readonly Splat[], kind: HornKind, tip: (splat: 
 }
 export const grainOf = (splats: readonly Splat[]) => splats.flatMap(s => s.horn ?? [0, 0, 0, 0]);
 
-// 0 shows the surface from before, to compare in the study of horns.
-export const hornShine = { value: 1 };
 // Of a ram that is about to charge the tips grow warm. Its eyes bring their own.
 export const coldHorn = { value: 0 };
 
@@ -69,14 +67,14 @@ export const hornVertex = /* glsl */`
 `;
 export const hornMaterial = /* glsl */`
 #ifdef HORN_GRAIN
-uniform float hornShine, hornHeat;
+uniform float hornHeat;
 ${hornVaryings}
 #endif
 `;
 // Before any blood falls on it.
 export const hornLighting = /* glsl */`
   #ifdef HORN_GRAIN
-  if(hornShine>0. && hornAt.w>1.5){
+  if(hornAt.w>1.5){
     float what=floor(hornAt.w*.5), tip=clamp((hornAt.w-2.*what)/.98,0.,1.);
     float horn=float(what==1.), tooth=float(what==2.);
     vec3 n=normalWorld, way=normalize(hornWay+vec3(1e-5)), halfway=normalize(key+viewDirection);
@@ -114,7 +112,7 @@ export const hornLighting = /* glsl */`
     result+=struck*daylight.direct*(mix(.42,.62,tooth)*pow(shine,mix(120.,90.,tooth))+mix(.05,.34,tooth)*pow(shine,22.))*(.6+.4*tooth)*mix(1.,.25+1.7*fibre,horn);
     vec3 mirrored=reflect(-viewDirection,n);
     result+=skyHere*(.05+.15*tooth+mix(.85,.45,horn)*edge*edge*edge*edge)*smoothstep(-.25,.65,mirrored.y)*mix(.75,1.,tooth);
-    lit=mix(lit,result*hornOpen+hornHeat*horn*tip*tip*vec3(.040,.013,.003)*(.6+.8*fibre),hornShine);
+    lit=result*hornOpen+hornHeat*horn*tip*tip*vec3(.040,.013,.003)*(.6+.8*fibre);
   }
   #endif
 `;

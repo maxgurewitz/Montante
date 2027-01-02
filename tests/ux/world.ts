@@ -36,11 +36,8 @@ export interface World {
 const alone = (): Room => ({ run: "waiting", mine: true, ready: false, mate: "none", mateReady: false });
 const friends = (): Room => ({ run: "waiting", mine: false, ready: false, mate: "here", mateReady: false });
 const halfway = (): Run => ({ whole: true, wave: 3, kills: 9 });
-// A page looks at its address anew each time it opens. The title leads straight
-// to a scene in it, unless that is a mere study.
-const openAt = (can: Can, address: Address): Ux => open({ ...can, begins: address.scene === "chimera" ? address.scene : undefined }, address);
 export const opened = (can: Can, address: Address): World => ({
-  ux: openAt(can, address), kept: { solo: undefined, pair: undefined, seat: undefined }, HORSE: address.invite ? friends() : undefined, RAVEN: undefined,
+  ux: open(can, address), kept: { solo: undefined, pair: undefined, seat: undefined }, HORSE: address.invite ? friends() : undefined, RAVEN: undefined,
   line: "none", copy: undefined, stands: undefined, broken: "",
 });
 
@@ -233,9 +230,9 @@ export const press = (w: World, i: number): World => {
 export const escapes = (w: World): World => w.ux.hidden ? w : tell(w, { k: "back" });
 export const enters = (w: World, code: string): World => w.ux.hidden ? w : tell(w, { k: "enter", code });
 export const loads = (w: World): World => w.ux.boot === "loading" ? tell(tell(w, { k: "loaded" }), { k: "shown" }) : w;
-export const reload = (w: World): World => tidy({ ...w, ux: openAt(w.ux.can, addressOf(w.ux)), line: "none", stands: undefined });
+export const reload = (w: World): World => tidy({ ...w, ux: open(w.ux.can, addressOf(w.ux)), line: "none", stands: undefined });
 // The tab is closed, and later the player opens the game anew.
-export const visit = (w: World, address: Address): World => tidy({ ...w, ux: openAt(w.ux.can, address), line: "none", stands: undefined });
+export const visit = (w: World, address: Address): World => tidy({ ...w, ux: open(w.ux.can, address), line: "none", stands: undefined });
 export const shares = (w: World, how: Sent): World => {
   const code = nameOf(w.ux), { place } = w.ux, sheet = place.at === "clearing" ? place.sheet : undefined;
   return code && sheet?.at === "room" && sheet.room.who === "friend" && !(sheet.mate.is === "nobody" && sheet.mate.sent) ? tell(w, { k: "sent", code, how }) : w;

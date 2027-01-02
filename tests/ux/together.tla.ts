@@ -9,7 +9,7 @@ type Page = "computer" | "phone";
 const page: string = "computer";
 const is = (name: Page) => page === name;
 
-const can = (): Can => ({ pick: false, begins: undefined, pinned: false, online: { is: "yes", over: "tcp", link: "", stranger: undefined }, device: is("phone") ? { is: "phone", shares: true } : { is: "computer" } });
+const can = (): Can => ({ pick: false, pinned: false, online: { is: "yes", over: "tcp", link: "", stranger: undefined }, device: is("phone") ? { is: "phone", shares: true } : { is: "computer" } });
 type To = "the title" | "the clearing" | "the invite";
 const address = (to: To): Address => ({ scene: to === "the title" ? undefined : "co-op", invite: to === "the invite" ? "HORSE" : undefined, entry: undefined });
 

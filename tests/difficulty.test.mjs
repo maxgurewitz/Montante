@@ -73,7 +73,7 @@ test("a weaker boss hits more softly and attacks less often", () => {
   const suffer = (raise, strength) => {
     new r.Game().enter();
     r.setInputs([r.idle()]);
-    r.layRun({ players: 1, seed: 5, fixture: "monkey", study: { alone: true } });
+    r.layRun({ players: 1, seed: 5, fixture: "answers", study: { alone: true } });
     const f = r.fighterAt(0), at = r.Position.at(f).clone(), home = at.clone(), blows = [];
     at.z -= 5;
     raise(at, strength);

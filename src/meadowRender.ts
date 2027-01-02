@@ -1,4 +1,3 @@
-import { trial } from "./looks";
 import { giveShader, grassFallShader, tallGive } from "./grassFall";
 import * as T from "three";
 import { browShader } from "./brow";
@@ -286,7 +285,6 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       vec3 leaf,head;
       stalkTones(h,phase,plant.z,gold,season,bloom,spring,spike,leaf,head);
       vec3 tone=uv.x>=0.?head:leaf*(.53+.68*uv.y);
-      ${trial("if(spike&&daylight.calm.w>0.){float c=daylight.calm.w*(1.-smoothstep(.30,1.,(distance(root,daylight.calm.xy)+.5*sin(5.*phase))/daylight.calm.z));tone=mix(tone,dot(tone,vec3(.30,.50,.20))*vec3(.74,.92,.56),.68*c)*(1.-.42*c);}")}
       tone*=.81+.19*axis.y+.18*surge;
       float back=pow(max(0.,dot(-eye,daylight.direction)),3.);
       float rim=uv.x>=0.?(.17+.74*back):.23*back;
@@ -317,7 +315,6 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
           +beaconIrradiance(fairy.beacon,fairy.course,p.xz-fairy.beacon.xy,p.y));
       irradiance=heaven+lamps;
       light=spike ? moonlit(tone)*heaven+tone*lamps : tone*irradiance;
-      ${trial("if(spike)light+=daylight.through*tone*daylight.direct*sun*visibility.x*(.22+1.9*back)*vec3(1.08,1.,.82);")}
       vec4 mvPosition=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mvPosition;
       #include <fog_vertex>

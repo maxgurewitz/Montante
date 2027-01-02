@@ -21,7 +21,7 @@ export interface Plan {
   fixture?: FixtureId;
   gifts?: readonly GiftId[];
   // What a check may change about its fixture.
-  study?: Partial<{ aimLead: number; smallBlast: boolean; wheel: boolean; rearStep: boolean; answers: boolean; straight: boolean; leaving: boolean; alone: boolean; quiet: number; still: boolean; foe: Foe; foeCount: number; gift: GiftId }>;
+  study?: Partial<{ smallBlast: boolean; wheel: boolean; rearStep: boolean; answers: boolean; straight: boolean; leaving: boolean; alone: boolean; quiet: number; foe: Foe; foeCount: number; gift: GiftId }>;
   // The last fighter's sword is still where it fell.
   landing?: Landing;
   // Whoever is there from the start stands where the player already sees them.
@@ -77,7 +77,7 @@ export function begin() {
   const scene = fixtureOf(Study.fixture.of(arena));
   if (Run.stage.of(arena) !== "waiting") return;
   settleIn();
-  if (!scene.campaign && !scene.offer) return;
+  if (!scene.campaign) return;
   Wave.opening[arena] = 1;
   for (const f of everyFighter()) {
     Health.left[f] = maxHealth;

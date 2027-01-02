@@ -13,11 +13,11 @@ const cuts = flows.filter(move => move !== "shoulder");
 
 // Nobody comes by themselves. Whoever is put down stands there until the test
 // lets go of them, and falls to one cut.
-function start({ fixture = "answers", side = 1, study = {} } = {}) {
+function start({ fixture = "answers", side = 1, study = {}, gifts } = {}) {
   const game = new r.Game().enter(), heard = [];
   let held = true;
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 3, players: 1, fixture, study: { alone: true, ...study } });
+  r.layRun({ seed: 3, players: 1, fixture, gifts, study: { alone: true, ...study } });
   const f = r.fighterAt(0);
   const tick = (input = {}) => {
     game.enter();
@@ -179,7 +179,7 @@ for (const [species, far] of [["goat", 3.2], ["bull", 3.4]]) test(`a cut into th
 });
 
 test("the Gale gloves go on as they always have", () => {
-  const scene = start({ fixture: "gale-gloves" }), { f } = scene;
+  const scene = start({ gifts: ["gale-gloves"] }), { f } = scene;
   scene.put([20, 2.2]);
   for (let i = 0; i < 3; i++) scene.tick();
   scene.tick({ acts: [{ k: "whirl" }] });

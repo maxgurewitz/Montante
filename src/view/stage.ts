@@ -38,8 +38,6 @@ export interface Country {
   // There are ponds, and the first oak stands where the seed puts it, not where
   // an old capture had it.
   varied: boolean;
-  // Tall stands of silver grass. Short grass grows on every turf.
-  grass: boolean;
   // The season it is in at first. Open ground without a year has none.
   season?: SeasonName;
 }
@@ -137,9 +135,9 @@ export class Stage {
   // Lay out a country, or the one that is there with its trees whole again.
   // A dawn return keeps the patch around the fallen sword as it was.
   plant(next: Country, clearing?: ReturnSite) {
-    const { scene, ground, trees, shadows } = this, { seed, varied, grass, season } = next, now = this.country;
+    const { scene, ground, trees, shadows } = this, { seed, varied, season } = next, now = this.country;
     tellPage(season);
-    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass && !now.season === !season;
+    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && !now.season === !season;
     this.country = { ...next, cleared: !!clearing };
     if (!same) {
       document.getElementById("game")!.dataset.seed = String(seed);
@@ -159,11 +157,11 @@ export class Stage {
         this.lawn?.grid.reseed(seed, clearing.area);
       } else {
         this.lawn?.dispose();
-        this.lawn = new Lawn(ground, seed, shadows, grass);
+        this.lawn = new Lawn(ground, seed, shadows);
         scene.add(this.lawn.root);
         this.meadow?.dispose();
-        this.meadow = grass ? new Meadow(ground, seed, shadows) : undefined;
-        if (this.meadow) scene.add(this.meadow.root);
+        this.meadow = new Meadow(ground, seed, shadows);
+        scene.add(this.meadow.root);
       }
       if (this.meadow) this.meadow.heads.wet = this.ponds?.wet;
       this.dressGrass();

@@ -86,7 +86,7 @@ const playsScore = () => !devFixtures || !!scene().campaign;
 // say, goes to the desk. A state machine (src/ux) decides what follows, and
 // comes back here with what is to be done and what the page should show.
 const desk: Desk = new Desk({
-  pick: devFixtures, begins: requested && scene().offer ? requested : undefined, pinned: !!seedOverride, online: reach, device,
+  pick: devFixtures, pinned: !!seedOverride, online: reach, device,
 }, { scene: requested, invite: query.get("join")?.toUpperCase(), entry: query.get("entry") ?? undefined }, shelfFor(host?.url), { does, shows });
 let mode: Mode = "ready";
 
@@ -107,16 +107,6 @@ const hud = new Hud(stage), guide = new Guide(sound);
 const show: Show = new Show(stage, guide, hud, hands, controls, { checkpoint, lost });
 const study = new StudyTools(stage, show, cameraman, change);
 const shades = new BodyShades();
-// The scenes of a fixture that plays by itself lie in a land of their own, and
-// each of them starts afresh.
-study.stageAnew = (land, begun) => {
-  seed = land;
-  clearScenes();
-  stage.plant(country());
-  lay();
-  change(() => { begin(); begun(); });
-};
-study.pilot = play => { hands.pilot = play; };
 const pointer = new Pointer(canvas, controls, hands, cameraman, {
   open: () => mode === "playing" && !dawn,
   locked: () => cameraman.locked(subject()),
@@ -144,7 +134,7 @@ function subject(): Subject {
 const seasonNow = () => scene().campaign ? seasonOf(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives() && !grizzlyLives()) : study.picked;
 // The title shows the season that a waiting run has come to.
 function country(at = saved?.seed === seed ? saved : undefined): Country {
-  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", season: scene().campaign ? seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") : study.picked };
+  return { seed, varied: !!(scene().campaign || scene().ponds), season: scene().campaign ? seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") : study.picked };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -190,7 +180,7 @@ function does(deed: Deed) {
     case "begin":
       anew = mode !== "ready";
       change(begin);
-      if (!scene().campaign && !scene().offer && !scene().music) show.announce();
+      if (!scene().campaign && !scene().music) show.announce();
       break;
     case "night": startDawn(); break;
     case "enlist":
@@ -535,7 +525,7 @@ function draw(dt: number) {
   stage.center(cameraman.easingBack ? target : middle, show.ally);
   if (!scene().vista || !stage.overlooks) stage.round(middle, dt);
   stage.beyond(mine.at, farewell || dawn ? 0 : cameraman.lifted, !!scene().vista);
-  if (dt) study.clocked(cameraman.lifted || (stage.seen ? .5 : 0), dt);
+  if (dt) study.clocked(cameraman.lifted || (stage.seen ? .5 : 0));
   meadow?.update(middle, clock, camera);
   lawn?.update(middle, clock, camera);
   stage.trees.breathe(clock, camera.position);

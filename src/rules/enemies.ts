@@ -1,9 +1,8 @@
 import { Frustum, MathUtils, Matrix4, Sphere, type Triangle, Vector2, Vector3 } from "three";
-import { apeFolk, bestiary, bullForm, crocForm, hitsBySize, hyenaFolk, jackalForm, ramFolk, waveSpawnSlot, wolfFolk } from "../bestiary";
+import { bestiary, hitsBySize, jackalForm, waveSpawnSlot } from "../bestiary";
 import type { BeastRig } from "../beastPose";
 import type { Blow } from "../sever";
 import { enemyDamageScale, enemyPaceBonus } from "../waves";
-import { pistolStats } from "../wheellock";
 import type { AcidCues } from "./acid";
 import { advanceAttacks, dropAttack, releaseAttacks } from "./attacks";
 import { bodyOf, isPosed, poseEnemies, poseEnemy, spitYawOf } from "./bodies";
@@ -12,23 +11,22 @@ import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { felled } from "./flow";
 import { carryPast, cutInto } from "./into";
-import { bossKinds, type Foe, formOf, horned, hornsYaw, isBoss } from "./fixtures";
+import { bossKinds, formOf, isBoss } from "./fixtures";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
 import { drawBlood } from "./gifts";
 import { blowIn, cutOf, Hits, Shoves, strike, trianglesOf, type Wounder } from "./hits";
 import { chooseTargets, grantAttackSlots, moveEnemies, sizeUp, slideBack, steer, stepFeet } from "./hunting";
 import { nearest } from "./hunt";
-import { cameraOf, viewOf } from "./input";
+import { cameraOf } from "./input";
 import { giveLuck, roll } from "./luck";
-import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
+import { Acting, type ActKind, Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, Health, living, Position, Reeling, Run, seatOf,
   SpawnBag, Spit, Study, Sword, Temper, Velocity, Wave, Wounded, type AttackKind } from "./schema";
 import { arrival, stepTempers, witness } from "./temper";
 import type { ShotCues, ShotKind } from "./shots";
 import { now } from "./time";
 import { fixture } from "./waves";
 import { collide } from "./ways";
-import { wood } from "./wood";
 
 // The ordinary enemies: how they come, what they do in a tick, and how they
 // take a blow.
@@ -73,8 +71,8 @@ export interface EnemyCues extends ShotCues, AcidCues {
 
 // ---- A tick
 export function stepEnemies(dt: number) {
-  // The ranks that a pistol is tried on hold still until they are shaken.
-  if (now >= Wave.ranksHoldUntil[arena] && !heldStill()) {
+  // Whoever a strike is shown on holds still.
+  if (now >= Wave.ranksHoldUntil[arena]) {
     chooseTargets(dt);
     stepTempers(dt);
     sizeUp(dt);
@@ -107,8 +105,8 @@ const bounds = new Sphere();
 const sizeOf = (e: Entity) => bestiary[Enemy.form[e]].size;
 
 export function spawnEnemy(): boolean {
-  const scene = fixture(), dice = () => roll(arena), drill = Wave.number[arena] === scene.wave ? scene.drill : undefined;
-  const foe = scene.picks ? Study.foe.of(arena) : undefined, only = foe && !isBoss(foe) ? formOf(foe) : drill;
+  const scene = fixture(), dice = () => roll(arena);
+  const foe = scene.picks ? Study.foe.of(arena) : undefined, only = foe && !isBoss(foe) ? formOf(foe) : undefined;
   const { forms } = SpawnBag, first = arena * forms.room, bag = [...forms.form.subarray(first, first + forms.count[arena])];
   const keepBag = () => { forms.count[arena] = 0; for (const form of bag) push(forms, arena, { form }); };
   const slot = only === undefined ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
@@ -124,7 +122,7 @@ export function spawnEnemy(): boolean {
     return frusta[i].setFromProjectionMatrix(projection.multiplyMatrices(projectionMatrix, matrixWorldInverse));
   });
   for (let attempt = 0; attempt < 32; attempt++) {
-    const bearing = drill !== undefined ? Math.PI : arrival(hunted, dice) ?? dice() * Math.PI * 2, dx = Math.sin(bearing), dz = Math.cos(bearing);
+    const bearing = arrival(hunted, dice) ?? dice() * Math.PI * 2, dx = Math.sin(bearing), dz = Math.cos(bearing);
     // Walk outwards until this bearing leaves every viewport. Stay
     // inside the 35-unit despawn range even on ultrawide screens.
     for (let distance = 7 + dice() * 2; distance < 32; distance += 1.5) {
@@ -168,41 +166,6 @@ export function addEnemy(form: number, x: number, z: number, toward?: Vector3): 
   Temper.add(e, { round: Enemy.attackSide[e] });
   if (form === jackalForm) Archer.add(e);
   return e;
-}
-
-export function spawnPistolRanks() {
-  // Look for a clear lane ahead of the camera. The last target survives a
-  // clean pass with one hit left so both damage and fallback can be tested.
-  const at = Position.at(fighterAt(0)), ahead = viewOf(0).yaw;
-  const from = at.clone().setY(1), end = new Vector3();
-  let yaw = ahead;
-  for (const offset of [0, .32, -.32, .65, -.65, 1, -1, 1.6, -1.6, Math.PI]) {
-    const candidate = ahead + offset;
-    end.set(from.x - 10 * Math.sin(candidate), from.y, from.z - 10 * Math.cos(candidate));
-    if (wood.projectileContact(from, end, .55) > 1) { yaw = candidate; break; }
-  }
-  for (const [i, form] of [apeFolk, ramFolk, bullForm].entries()) {
-    const distance = 5 + i * 2.2;
-    addEnemy(form, at.x - distance * Math.sin(yaw), at.z - distance * Math.cos(yaw));
-  }
-  Wave.ranksHoldUntil[arena] = now + pistolStats.holdSeconds + 5;
-  Wave.intermission[arena] = 0;
-}
-
-// In the study of horns nobody moves until they are told to. Some of the scenes
-// that show a new look are like that as well.
-export const heldStill = () => Study.still[arena] === 1 && !!(fixture().horns || fixture().looks);
-// One of each kind in an arc, or one kind from the front, the side and behind.
-// Of one too large to come in company there is one.
-export function spawnHorned() {
-  const at = Position.at(fighterAt(0)), foe = Study.foe.of(arena), asked = isBoss(foe) ? undefined : foe;
-  const kind = asked && bestiary[formOf(asked)], many = kind && "liveLimit" in kind ? Math.min(3, kind.liveLimit) : 3;
-  const cast: readonly Foe[] = asked ? Array<Foe>(many).fill(asked) : horned, middle = (cast.length - 1) / 2, away = asked ? 4.6 : 6.2;
-  return cast.filter((kind, i) => {
-    const bearing = hornsYaw - (i - middle) * (asked ? .42 : .33), e = addEnemy(formOf(kind), at.x - away * Math.sin(bearing), at.z - away * Math.cos(bearing));
-    if (e) Facing.yaw[e] += asked && many > 1 ? [.35, Math.PI / 2, Math.PI - .35][i] : .55 * Math.sign(i - middle);
-    return e;
-  }).length;
 }
 
 // ---- Taking a blow

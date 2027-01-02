@@ -1,4 +1,4 @@
-import { poseEnemy, skullOf } from "./bodies";
+import { poseEnemy } from "./bodies";
 import { addEnemy } from "./enemies";
 import { destroy, type Entity } from "./ecs";
 import { healthOf, isStanding, maxHealth, setYaw, steady, swingOf } from "./fighter";
@@ -18,21 +18,20 @@ import { wood } from "./wood";
 const settles = .45, rests = .8;
 // He stands across the picture, so that the arms and the hilt can be seen.
 const across = 1;
-type Shown = NonNullable<ReturnType<typeof Study.shown.of>>;
+export type Shown = NonNullable<ReturnType<typeof Study.shown.of>>;
 interface Setup {
   // Who it can be shown on, the usual one first.
   foes: readonly Foe[];
-  // How far away they stand. For the pommel that is how far its head is.
+  // How far away they stand.
   apart: number;
   // How he goes: with his back to where he is heading, or the way he looks, how far
   // he pushes the stick, and for how long before he strikes.
-  goes?: { back: boolean; stick: number; for: number };
+  goes: { back: boolean; stick: number; for: number };
   // How fast they come after him.
   chase?: number;
 }
 const walkers: readonly Foe[] = ["wolf", "hyena", "goat", "jackal", "bull", "crocodile", "monkey"];
 const setups: Record<Shown, Setup> = {
-  pommel: { foes: ["hyena", "monkey"], apart: .85 },
   longCut: { foes: walkers, apart: 1.5, goes: { back: true, stick: 1, for: .2 } },
   fend: { foes: walkers, apart: 3.4, goes: { back: true, stick: .6, for: .2 }, chase: 4.2 },
   parting: { foes: walkers, apart: 2.6, goes: { back: false, stick: 1, for: 1.1 }, chase: 7 },
@@ -47,7 +46,7 @@ const toward = (f: Entity, e: Entity) => heading(Position.x[e] - Position.x[f], 
 export const drillHeading = (f: Entity) => drilling() && there() ? toward(f, there()) : undefined;
 // The click that only sets him off.
 export function drillSetsOff() {
-  if (!drilling() || !setup().goes || Drill.stage.of(arena) !== "ready") return false;
+  if (!drilling() || Drill.stage.of(arena) !== "ready") return false;
   Drill.stage.set(arena, "run");
   Drill.age[arena] = 0;
   return true;
@@ -56,7 +55,6 @@ export function drillSetsOff() {
 export function drillRun(): { x: number; z: number } | undefined {
   if (!drilling()) return;
   const { goes } = setup(), stage = Drill.stage.of(arena);
-  if (!goes) return;
   const way = Drill.yaw[arena] + (goes.back ? Math.PI : 0), stick = stage === "run" || stage === "on" ? goes.stick : 0;
   return { x: -stick * Math.sin(way), z: -stick * Math.cos(way) };
 }
@@ -70,8 +68,8 @@ export function drillAgain() {
 // that he goes.
 const track = 11;
 function clearing({ x, z }: { x: number; z: number }, yaw: number) {
-  const { goes } = setup(), way = yaw + (goes?.back ? Math.PI : 0);
-  const clear = (from: { x: number; z: number }) => !goes || [.25, .5, .75, 1].every(share => {
+  const { goes } = setup(), way = yaw + (goes.back ? Math.PI : 0);
+  const clear = (from: { x: number; z: number }) => [.25, .5, .75, 1].every(share => {
     const at = { x: from.x - share * track * Math.sin(way), z: from.z - share * track * Math.cos(way) };
     return wood.open(at.x, at.z, bodyRadius + 2.5) && land().tallGrass(at.x, at.z, 1.6) <= .2;
   });
@@ -94,7 +92,7 @@ function laySceneFor(f: Entity) {
   Sword.side[f] = Drill.side[arena];
   if (healthOf(f) > 0) Health.left[f] = maxHealth;
   // In front of him, or behind him if he runs from them.
-  const from = goes && !goes.back ? yaw[arena] + Math.PI : yaw[arena];
+  const from = !goes.back ? yaw[arena] + Math.PI : yaw[arena];
   const at = [x[arena] - apart * Math.sin(from), z[arena] - apart * Math.cos(from)] as const;
   const asked = Study.foe.of(arena), e = there() || addEnemy(formOf(asked && foes.includes(asked) ? asked : foes[0]), ...at, Position.at(f));
   Position.at(e).set(at[0], 0, at[1]);
@@ -103,12 +101,6 @@ function laySceneFor(f: Entity) {
   Drill.foe[arena] = e;
   Drill.stage.set(arena, "set");
   Drill.age[arena] = 0;
-  if (Study.shown.of(arena) !== "pommel") return;
-  // So that its head is right in front of his.
-  const skull = skullOf(e), near = apart - Math.hypot(skull.x - x[arena], skull.z - z[arena]) * Math.sign(-Math.sin(yaw[arena]) * (skull.x - x[arena]) - Math.cos(yaw[arena]) * (skull.z - z[arena]));
-  Position.at(e).x -= near * Math.sin(yaw[arena]);
-  Position.at(e).z -= near * Math.cos(yaw[arena]);
-  poseEnemy(e);
 }
 // Straight after him.
 function chase(f: Entity, e: Entity, pace: number) {
@@ -139,11 +131,11 @@ export function stepDrill() {
       if (age > settles) next("ready");
       return;
     case "ready":
-      if (Study.drillAuto[arena]) if (goes) next("run"); else strikes();
+      if (Study.drillAuto[arena]) next("run");
       if (swingOf(f) >= 0) next("on");
       return;
     case "run":
-      if (swingOf(f) < 0 && age >= goes!.for) strikes();
+      if (swingOf(f) < 0 && age >= goes.for) strikes();
       if (swingOf(f) >= 0) next("on");
       return;
     case "on":

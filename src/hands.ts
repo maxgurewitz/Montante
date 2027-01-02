@@ -32,8 +32,6 @@ export class Hands {
   pointing?: () => Vector2 | undefined;
   // What the music would like the rules to wait for.
   score?: () => Score | undefined;
-  // Somebody else plays, in a fixture whose scenes are only to be watched.
-  pilot?: (input: Input) => Input;
   constructor(private readonly eyes: Eyes, private readonly me: () => Entity | undefined) {}
 
   push(act: Act) {
@@ -94,8 +92,7 @@ export class Hands {
       const mouse = this.pointing?.(), at = mouse ?? controls.blade;
       if (at.lengthSq() > (mouse ? 64 : .04)) sight = this.eyes.heading(at.x, at.y);
     }
-    const input: Input = { x: x * c + y * s, z: y * c - x * s, jump: controls.jumpHeld, ...(sight !== undefined && { sight }),
+    return { x: x * c + y * s, z: y * c - x * s, jump: controls.jumpHeld, ...(sight !== undefined && { sight }),
       ...(f && { view: viewFrom(this.eyes.view(), Position.at(f)) }), acts, ...(score && { score }) };
-    return this.pilot ? this.pilot(input) : input;
   }
 }

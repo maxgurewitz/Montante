@@ -1,4 +1,3 @@
-import { trial } from "./looks";
 import { giveShader, grassFallShader, letFall, risen, shortGive } from "./grassFall";
 import * as T from "three";
 import type { BloodPigment } from "./enemyWounds";
@@ -138,7 +137,7 @@ class LawnTile {
     this.bloom.needsUpdate = this.thicket.needsUpdate = this.plant.needsUpdate = this.fall.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
   }
 
-  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept, allYear = false) {
+  grow(x: number, z: number, seed: number, land: Land, kept?: Kept, allYear = false) {
     this.x = x; this.z = z;
     let state = Math.imul(x, 73856093) ^ Math.imul(z, 19349663) ^ seed ^ 0x51ac3;
     const rand = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296);
@@ -151,7 +150,7 @@ class LawnTile {
       const px = x * span + (i - 1) / 2, pz = z * span + (j - 1) / 2, c = j * stride + i;
       land.cover.sample(px, pz, field);
       land.samplePatches(px, pz, field, stand);
-      tall[c] = stands ? meadowDensity(seed, field, stand, px, pz) : 0;
+      tall[c] = meadowDensity(seed, field, stand, px, pz);
       thick[c] = Math.min(1, turfCover(field, stand) * (.38 + .62 * smoothstep(stand.x, .3, .72)) + tall[c]);
       if (!rich) continue;
       field.x += springTurf;
@@ -226,8 +225,7 @@ export class LawnGrid {
   private readonly model = clump();
   private readonly box = new T.Box3();
   private kept?: Map<number, Kept>;
-  // `stands` is false where no tall grass grows for it to make room for.
-  constructor(private seed: number, private readonly land: Land, private readonly stands = true) {}
+  constructor(private seed: number, private readonly land: Land) {}
 
   // Prepare each tile, as it is laid out, for all that the year brings: flowers,
   // and the thicker grass of spring with its shade. Then no season has to grow
@@ -287,7 +285,7 @@ export class LawnGrid {
       if (this.tiles.has(key(i, j)) || !wanted(i, j)) continue;
       if (Math.max(Math.abs(i - cx), Math.abs(j - cz)) > near && few-- <= 0) continue;
       const tile = this.spare.pop() ?? new LawnTile(this.model, i, j);
-      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)), this.allYear);
+      tile.grow(i, j, this.seed, this.land, this.kept?.get(key(i, j)), this.allYear);
       this.tiles.set(key(i, j), tile);
     }
   }
@@ -473,7 +471,6 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // The colour climbs from the root to the tip, both ways.
       if(snowCover>0.) tone=mix(tone,vec3(.215,.160,.090)*mix(.55,1.25,own),.86*winterPart(season-.5*h,vec2(0.,.7),vec2(1.3,2.1)));
       if(head)tone=bloom.rgb*bloom.rgb*(.85+.3*own);
-      ${trial("if(head&&daylight.calm.w>0.){float c=daylight.calm.w*(1.-smoothstep(.30,1.,(distance(root,daylight.calm.xy)+.5*sin(5.*phase))/daylight.calm.z));tone=mix(tone,dot(tone,vec3(.30,.50,.20))*vec3(.74,.92,.56),.68*c)*(1.-.42*c);}")}
       float back=pow(max(0.,dot(-eye,daylight.direction)),3.);
       float diffuse=.46+.26*abs(dot(tangent,daylight.direction))+.10*gust.y+(.12+.3*back)*h;
       // Crowns sit in their neighbours' shade. A trodden patch lies open.
@@ -495,12 +492,6 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       vec3 irradiance=heaven+lamps;
       light=head ? moonlit(tone)*heaven+tone*lamps : tone*irradiance;
       light=rained(light,tangent,eye,sun*visibility.x,h*visibility.y,fract(own*91.3+3.*shape.y));
-      ${trial(/* glsl */`if(head)light+=daylight.through*tone*daylight.direct*sun*visibility.x*(.22+1.9*back)*vec3(1.08,1.,.82);
-      // A drop hangs at some of the tips. It only flashes from a few sides.
-      if(daylight.dew>0. && !head){
-        float one=fract(own*71.3+phase*3.1), turn=fract(own*57.+dot(eye.xz,vec2(23.,31.))+.05*sin(1.7*time+phase));
-        light+=daylight.dew*step(.86,one)*smoothstep(.93,.99,turn)*h*h*(1.-fold)*(daylight.direct*sun*3.2+daylight.zenith*.5)*(1.-smoothstep(9.,17.,range));
-      }`)}
       // A drop catches some blades of a clump and misses others. More of
       // them are hit, and over more of their length, as the blood builds up.
       float luck=fract(own*17.31), dried=max(0.,time-blood.z);
@@ -554,11 +545,11 @@ export class Lawn {
   private readonly view = new T.Frustum();
   private readonly projection = new T.Matrix4();
 
-  constructor(private readonly ground: ReturnType<typeof createGround>, seed: number, shadows: FigureShadows, stands: boolean) {
+  constructor(private readonly ground: ReturnType<typeof createGround>, seed: number, shadows: FigureShadows) {
     this.canopyLight.minFilter = this.canopyLight.magFilter = T.LinearFilter;
     this.canopyLight.needsUpdate = true;
     this.material = lawnMaterial(shadows, ground.hatch, ground.canvasClearing, ground.partnerCanvas, this.canopyLight);
-    this.grid = new LawnGrid(seed, ground, stands);
+    this.grid = new LawnGrid(seed, ground);
     this.root.name = "Short grass";
     this.root.position.y = groundY;
   }

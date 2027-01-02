@@ -126,7 +126,7 @@ export const Exposed = component("Exposed", group({ left: num(), striking: flag(
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", group({
-  fixture: maybeName(...fixtureIds), aimLead: num(.75), smallBlast: flag(),
+  fixture: maybeName(...fixtureIds), smallBlast: flag(),
   // Ways to swing that a check can compare. The game has all of them on.
   wheel: flag(true), rearStep: flag(true),
   // Strikes answer where the enemy is and which way the fighter is going.
@@ -137,10 +137,8 @@ export const Study = component("Study", group({
   leaving: flag(),
   // Whom to fight and how many of them, where that can be picked.
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
-  // In the study of horns they stand and are looked at.
-  still: flag(true),
   // That is set up and shown, over and over. It can wait for the player.
-  drill: flag(), drillAuto: flag(true), shown: name("pommel", "longCut", "fend", "parting"),
+  drill: flag(), drillAuto: flag(true), shown: name("longCut", "fend", "parting"),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // How long it stays quiet between two packs, in seconds.
