@@ -161,6 +161,30 @@ class Stack {
   }
 }
 
+// Silk in two colours, wound around the ends of the sewing.
+function wound() {
+  const data = new Uint8Array([84, 16, 13, 255, 104, 20, 16, 255, 158, 124, 78, 255, 178, 146, 98, 255]), texture = new T.DataTexture(data, 4, 1);
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.wrapS = T.RepeatWrapping;
+  texture.repeat.set(24, 1);
+  texture.magFilter = T.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+// A round back in leather, `long` from end to end, that closes at both of them.
+function round(wide: number, high: number, long: number) {
+  const made = new T.PlaneGeometry(1, 1, 20, 40), at = made.getAttribute("position"), uv = made.getAttribute("uv");
+  for (let i = 0; i < at.count; i++) {
+    // Most of the points are at the ends, where it bends.
+    const t = at.getY(i) * 2, a = at.getX(i) * Math.PI, y = Math.sign(t) * (1 - (1 - Math.abs(t)) ** 3) * long / 2, end = Math.min(1, (long / 2 - Math.abs(y)) / .07), full = Math.sqrt(1 - (1 - end) ** 2);
+    at.setXYZ(i, Math.sin(a) * wide / 2 * (.8 + .2 * full), y, Math.cos(a) * high * full);
+    // The grain is as coarse as on the boards.
+    uv.setXY(i, a / Math.PI * wide * 1.15, y);
+  }
+  made.computeVertexNormals();
+  return made;
+}
+
 const slab = (w: number, h: number, r: number) => {
   const s = new T.Shape(), x = w / 2, y = h / 2;
   return s.moveTo(-x + r, -y).lineTo(x - r, -y).quadraticCurveTo(x, -y, x, -y + r).lineTo(x, y - r).quadraticCurveTo(x, y, x - r, y)
@@ -187,6 +211,7 @@ export class Folio {
   private readonly brass = new T.MeshStandardMaterial({ color: 0xb98a3f, metalness: 1, roughness: .46 });
   private readonly gilt = new T.MeshStandardMaterial({ color: 0xe0ac4f, metalness: 1, roughness: .38 });
   private readonly silk = new T.MeshStandardMaterial({ color: 0x7c1512, roughness: .55, side: T.DoubleSide });
+  private readonly sewing = new T.MeshStandardMaterial({ map: wound(), roughness: .6 });
   private readonly gloom = new T.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { half_: { value: new T.Vector2() } },
     vertexShader: "varying vec2 p; void main(){ p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
@@ -453,7 +478,7 @@ export class Folio {
     Object.assign(candle.shadow.camera, { near: 1, far: reach + W + 3 });
     candle.shadow.camera.updateProjectionMatrix();
   }
-  // Boards in leather, with a gilt line, brass at the corners and a ribbon.
+  // Two boards on a round spine, in leather, with gilt lines, brass at the corners and a ribbon.
   private bind(W: number, H: number, spread: boolean, deep: number) {
     const { binding, leather, gilt, brass, silk } = this, margin = .27, w = W + 2 * margin, h = H + 2 * margin, z = -deep - .06;
     for (const old of binding.children as T.Mesh[]) old.geometry.dispose();
@@ -467,10 +492,43 @@ export class Folio {
       return mesh;
     };
     const bevel = { bevelEnabled: true, bevelSegments: 3, curveSegments: 8 };
-    add(new T.ExtrudeGeometry(slab(w - .06, h - .06, .07), { depth: .08, bevelSize: .03, bevelThickness: .03, ...bevel }), leather, z - .12);
-    const line = slab(w - .1, h - .1, .05);
-    line.holes.push(slab(w - .135, h - .135, .05));
-    add(new T.ShapeGeometry(line), gilt, z - .005, false);
+    // Between a board and the spine the leather lies deeper, so that it can bend.
+    const spine = spread ? .56 : .2, joint = .085, board = spread ? (w - spine) / 2 - joint : w - margin, middle = spread ? (w - board) / 2 : margin / 2;
+    for (const side of spread ? [-1, 1] : [1]) {
+      const hard = add(new T.ExtrudeGeometry(slab(board - .06, h - .06, .05), { depth: .08, bevelSize: .03, bevelThickness: .03, ...bevel }), leather, z - .12);
+      const line = slab(board - .1, h - .1, .04);
+      line.holes.push(slab(board - .135, h - .135, .04));
+      hard.position.x = add(new T.ShapeGeometry(line), gilt, z - .005, false).position.x = side * middle;
+    }
+    if (spread) {
+      const hinge = new T.ShapeGeometry(slab(spine + 4 * joint, h - .05, .01));
+      add(hinge, leather, z - .12, false);
+      add(round(spine, .13, h + .14), leather, z - .12);
+      // Two gilt fillets around it at either end, and the silk that the leaves are sewn to.
+      for (const up of [-1, 1]) {
+        for (const from of [.055, .1]) {
+          const fillet = add(new T.TorusGeometry(1, .035, 4, 28, Math.PI), gilt, z - .117, false);
+          fillet.rotation.x = Math.PI / 2;
+          fillet.scale.set(spine / 2 + .002, .132, .13);
+          fillet.position.y = up * (h / 2 - from);
+        }
+        const path = new T.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => {
+          const x = (i / 6 - 1) * .3;
+          return new T.Vector3(x, up * (H / 2 + .028), swell(Math.abs(x), W / 2, deep) + .005);
+        }));
+        add(new T.TubeGeometry(path, 40, .029, 8), this.sewing, 0);
+      }
+    } else {
+      // One page alone: the other half is folded back, and the spine runs down its side.
+      const back = add(round(spine, .2, h), leather, z - .07);
+      back.position.x = -W / 2 - .03;
+      for (let i = -2; i <= 2; i++) {
+        const cord = add(new T.TorusGeometry(spine / 2 + .004, .022, 6, 20, Math.PI), leather, z - .06);
+        cord.rotation.x = Math.PI / 2;
+        cord.scale.y = 2;
+        cord.position.set(-W / 2 - .03, i * h / 5.4, z - .07);
+      }
+    }
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       if (!spread && sx < 0) continue;
       const a = .62, s = new T.Shape().moveTo(0, 0).lineTo(-a, 0).quadraticCurveTo(-a * .93, -.1, -a * .78, -.17).quadraticCurveTo(-a * .42, -a * .42, -.17, -a * .78).quadraticCurveTo(-.1, -a * .93, 0, -a).lineTo(0, 0);
