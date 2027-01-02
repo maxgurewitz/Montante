@@ -75,7 +75,8 @@ async function openBosses() {
 }
 if (!bossesLater) await openBosses().catch(console.warn);
 let saved: Checkpoint | undefined = waiting?.state ? undefined : waiting?.save;
-let seed = waiting?.seed ?? nextWorldSeed(seedOverride);
+// The page has drawn it already, for its first picture (see opening.ts).
+let seed = waiting?.seed ?? nextWorldSeed(document.documentElement.dataset.seed ?? seedOverride);
 let fixture: FixtureId | undefined = requested;
 const scene = () => fixtureOf(fixture);
 const playsScore = () => !devFixtures || !!scene().campaign;
