@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer } from "vite";
-import { filmedIds, sceneIds } from "../tools/encyclopedia/source.mjs";
+import { filmedIds, sceneIds, strayClips } from "../tools/encyclopedia/source.mjs";
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true } });
 test.after(() => server.close());
@@ -47,4 +49,12 @@ test("whatever the normal game doesn't have yet stays out of sight", async () =>
   for (const id of [...giftIds, ...bossKinds]) assert.ok(entries.some(e => e.id === id), id + " has no entry");
   for (const id of giftIds) assert.equal(ids.has(id), !pausedGifts.has(id), id);
   for (const id of bossKinds) assert.equal(ids.has(id), bossOrder.includes(id), id);
+});
+
+test("a build leaves out the films of entries that are gone", t => {
+  const folder = mkdtempSync(join(tmpdir(), "clips-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  for (const file of ["leap.mp4", "leap.jpg", "no-such-move.mp4", "no-such-move.json", "berserker-armbands.mp4"]) writeFileSync(join(folder, file), "");
+  assert.deepEqual(strayClips(folder).sort(), ["berserker-armbands.mp4", "no-such-move.json", "no-such-move.mp4"]);
+  assert.deepEqual(strayClips(join(folder, "nowhere")), []);
 });

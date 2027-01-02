@@ -9,7 +9,7 @@ import { cyclopsLives, cyclopsWaking, raiseCyclops } from "../../src/rules/cyclo
 import type { Entity } from "../../src/rules/ecs";
 import { addEnemy } from "../../src/rules/enemies";
 import { healthOf, isOffBalance, maxHealth } from "../../src/rules/fighter";
-import { Acting, arena, Attacking, attacks, BombCast, centipede, CentipedeEntrance, chimera, ChimeraEntrance, Cyclops, cyclops, Drawing, Enemy, Facing, flying, Gait, type GiftId, grizzly, GrizzlyEntrance, GrizzlyMind, headAt, Health,
+import { Acting, arena, Attacking, attacks, BombCast, centipede, CentipedeEntrance, chimera, ChimeraEntrance, Cyclops, cyclops, Drawing, Enemy, flying, Gait, type GiftId, grizzly, GrizzlyEntrance, GrizzlyMind, headAt, Health,
   Hound, Knocked, Leaping, living, Melee, Mind, PartOf, Position, Rage, Run, Runner, Swinging, Temper, Whirling } from "../../src/rules/schema";
 import { grizzlyHealth, grizzlyLives, raiseGrizzly } from "../../src/rules/grizzly";
 import { heading, turnTo } from "../../src/rules/footing";
@@ -48,7 +48,7 @@ export interface Sight {
 }
 // Everything that has happened in a take so far, once the film was running.
 export type Feat = "whirl" | "slam" | "back slam" | "second leap" | "glide" | "bombs" | "shot" | "roll" | "bite" | "rage" | "healed" | "missile" | "acid"
-  | "attacked" | "split" | "thrown" | "cut" | "turn";
+  | "attacked" | "split" | "thrown" | "cut";
 export interface Seen { feats: Partial<Record<Feat, true>>; kills: number; hurt: boolean; speed: number; reach: number; wounded: number }
 
 // What the page lends to a recording (see record.mjs).
@@ -160,9 +160,6 @@ export class Performance {
   private health = 0;
   private strongest = 0;
   private killsBefore = 0;
-  // Which way they last faced, and how far the current swing has turned them.
-  private yaw = 0;
-  private turned = 0;
 
   constructor(private readonly theater: Theater, readonly id: string, scheme: Scheme, seed = scenes[id].seed) {
     const scene = this.scene = scenes[id];
@@ -228,10 +225,7 @@ export class Performance {
     // Whoever died before the film began isn't in it.
     if (this.unfilmed) this.killsBefore = Run.kills[arena];
     const kills = Run.kills[arena] - this.killsBefore;
-    this.turned = Swinging.has(me) && !special && !Whirling.has(me) ? this.turned + turnTo(this.yaw, Facing.yaw[me]) : 0;
-    this.yaw = Facing.yaw[me];
     note("cut", Swinging.has(me) && !special && !Whirling.has(me));
-    note("turn", Math.abs(this.turned) > 2);
     note("whirl", Whirling.has(me));
     note("slam", special === "slam");
     note("back slam", special === "backSlam");

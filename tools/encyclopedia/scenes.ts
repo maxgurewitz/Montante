@@ -204,18 +204,6 @@ export const scenes: Record<string, Scene> = {
     },
     missing: seen => needs(seen, ["cut"], 2) ?? unhurt(seen) ?? plain(seen),
   },
-  "full-turn": {
-    seed: 7, lens: 1.6, foes: [["hyena", -4, 0]],
-    *play(sight) {
-      // It runs after them, and they turn on it.
-      yield* wait(.8, { move: [1, 0] });
-      while (nearest(sight)!?.distance > 4) yield {};
-      yield* strike(() => ahead(sight));
-      while (sight.swinging) yield {};
-      yield* cutDown(sight, 3);
-    },
-    missing: seen => needs(seen, ["turn"], 1) ?? unhurt(seen) ?? plain(seen),
-  },
   "chained-strikes": {
     seed: 5, lens: 1.5, foes: [["bull", 0, 4.2]],
     *play(sight) {

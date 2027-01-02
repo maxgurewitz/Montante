@@ -129,7 +129,7 @@ export default defineConfig(({ mode }) => ({
     },
   }, {
     name: "encyclopedia-clips",
-    writeBundle({ dir }) { for (const file of strayClips) rmSync(`${dir}/encyclopedia/${file}`, { force: true }); },
+    writeBundle({ dir }) { for (const file of strayClips(`${dir}/encyclopedia`)) rmSync(`${dir}/encyclopedia/${file}`, { force: true }); },
   }, {
     // The samples of the fighter's face. A build has it among its models.
     name: "hero-face",
