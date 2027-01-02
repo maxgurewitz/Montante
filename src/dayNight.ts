@@ -45,6 +45,28 @@ const seasonLight = {
 
 const lightColors = ["direct","ambient","horizon","zenith"] as const;
 
+// Where the sun and the moon stand, and which way the light comes that throws the
+// shadows: from the sun, and from the moon once it is down.
+interface Keys { direction: T.Vector3; solar: T.Vector3; lunar: T.Vector3 }
+const altitudeAt = (hour: number) => Math.sin((hour-6)*Math.PI/12);
+const moonKey = new T.Vector3();
+function keyAt(hour: number, out: Keys) {
+  const altitude = altitudeAt(hour), east = Math.cos((hour-6)*Math.PI/12);
+  out.solar.set(east,.91*altitude,-.30-.18*altitude).normalize();
+  out.lunar.set(-east*.84,-altitude*.69,-.71).normalize();
+  out.direction.copy(out.solar).setY(Math.max(.12,out.solar.y)).normalize();
+  moonKey.copy(out.lunar).setY(Math.max(.17,out.lunar.y)).normalize();
+  out.direction.lerp(moonKey,1-T.MathUtils.smoothstep(altitude,-.24,-.025)).normalize();
+}
+// How far a shadow lies from what throws it, for each metre of height.
+const slantOf = ({ x, y, z }: T.Vector3, out: T.Vector2) => out.set(-x,-z).multiplyScalar(1/Math.max(.27,y));
+const probe: Keys = { direction: new T.Vector3(), solar: new T.Vector3(), lunar: new T.Vector3() };
+function slantAt(hour: number, out: T.Vector2) { keyAt(hour, probe); return slantOf(probe.direction, out); }
+// About the most that it may change in a second. In the middle of the day and of the
+// night it changes less than this in an hour, and there the clock is free.
+const fastestSlant = .40;
+const freeSlant = .7;
+
 export class DayNightCycle {
   hour = startingHour;
   vignetteOpacity = 1;
@@ -67,7 +89,6 @@ export class DayNightCycle {
   readonly left = { direct:new T.Color(1,1,1), ambient:new T.Color(1,1,1) };
   readonly fog = new T.FogExp2(0);
   readonly shadowSlope = new T.Vector2();
-  private readonly moonKey = new T.Vector3();
   constructor() { this.setHour(startingHour); }
 
   setHour(hour: number) {
@@ -82,7 +103,7 @@ export class DayNightCycle {
     const light = this.uniform.value;
     for (const name of lightColors)
       light[name].lerpColors(a[name],b[name],t);
-    const orbit = (this.hour-6)*Math.PI/12, altitude = Math.sin(orbit), east = Math.cos(orbit);
+    const altitude = altitudeAt(this.hour);
     light.twilight = T.MathUtils.smoothstep(altitude,-.27,-.075)*(1-T.MathUtils.smoothstep(altitude,.17,.55));
     // A low sun is red enough by itself. Any more, and blood would be lost in it.
     const spring = year.look.value.x, autumn = year.look.value.y*(1-light.twilight);
@@ -100,12 +121,8 @@ export class DayNightCycle {
     this.fog.color.copy(light.horizon).lerp(light.zenith,.25*light.twilight);
     this.brood();
     light.fairyGlowScale = T.MathUtils.lerp(1, .5, T.MathUtils.smoothstep(altitude, -.20, .35));
-    light.solar.set(east,.91*altitude,-.30-.18*altitude).normalize();
-    light.lunar.set(-east*.84,-altitude*.69,-.71).normalize();
-    light.direction.copy(light.solar).setY(Math.max(.12,light.solar.y)).normalize();
-    this.moonKey.copy(light.lunar).setY(Math.max(.17,light.lunar.y)).normalize();
-    light.direction.lerp(this.moonKey,1-T.MathUtils.smoothstep(altitude,-.24,-.025)).normalize();
-    this.shadowSlope.set(-light.direction.x,-light.direction.z).multiplyScalar(1/Math.max(.27,light.direction.y));
+    keyAt(this.hour, light);
+    slantOf(light.direction, this.shadowSlope);
     const directLuma = .21*light.direct.r+.72*light.direct.g+.07*light.direct.b;
     const fillLuma = .21*light.ambient.r+.72*light.ambient.g+.07*light.ambient.b;
     light.shadowStrength = directLuma/(directLuma+fillLuma)*(.96-.34*light.diffusion);
@@ -131,10 +148,26 @@ export class DayNightCycle {
     });
   }
 
+  // A kill takes the clock on by half an hour, and more than that at night. Where the
+  // sun hands over to the moon, every shadow swings right round within that time, and
+  // the trees' would strobe over whatever stands or lies there. So the clock slows
+  // down there, and makes up for it later.
   approachHour(target: number, dt: number) {
-    const gap = T.MathUtils.euclideanModulo(target-this.hour+12,24)-12;
-    this.setHour(this.hour + gap * -Math.expm1(-2*dt));
+    const gap = T.MathUtils.euclideanModulo(target-this.hour+12,24)-12, whole = gap * -Math.expm1(-2*dt);
+    if (!whole) { this.setHour(this.hour); return; }
+    const steps = Math.ceil(Math.abs(whole)*300), step = whole/steps;
+    let hour = this.hour, left = dt;
+    for (let i = 0; i < steps && left > 0; i++) {
+      slantAt(hour, this.slantHere);
+      const swing = slantAt(hour+step, this.slantNext).distanceTo(this.slantHere);
+      const takes = Math.max(dt/steps, (swing-freeSlant*Math.abs(step))/fastestSlant), share = Math.min(1, left/takes);
+      hour += step*share;
+      left -= takes*share;
+    }
+    this.setHour(hour);
   }
+  private readonly slantHere = new T.Vector2();
+  private readonly slantNext = new T.Vector2();
 }
 
 export const dayNight = new DayNightCycle();

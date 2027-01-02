@@ -125,13 +125,16 @@ vec2 castOn(vec3 place,vec3 facing){
   vec3 p=place+.065*facing+.05*bodyShade.sun;
   vec2 uv=(p.xz+p.y*bodyShade.slope-bodyShade.origin)/bodyShade.span+.5;
   float edge=smoothstep(0.,.025,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
-  float spread=(.55+2.2*bodyShade.diffusion)/1024.,cover=0.,roof=0.;
+  float spread=(.55+2.2*bodyShade.diffusion)/1024.,cover=0.,roof=0.,slanted=length(vec3(bodyShade.slope,1.));
   for(int i=0;i<4;i++){
     vec2 corner=vec2(i%2,i/2)*2.-1., turned=vec2(corner.x+.5*corner.y,corner.y-.5*corner.x);
     vec2 near=textureLod(bodyShade.mask,uv+turned*spread,0.).rg, wide=textureLod(bodyShade.mask,uv+turned*.0065,0.).rg;
     // The edge of a shadow is thin, but as high as the rest of it.
-    cover+=near.r*smoothstep(.05,.17,12.*near.g/max(near.r,.01)-p.y);
-    roof+=wide.r*smoothstep(.9,1.8,12.*wide.g/max(wide.r,.01)-p.y);
+    float nearBy=12.*near.g/max(near.r,.01)-p.y, over=12.*wide.g/max(wide.r,.01)-p.y;
+    // The farther off whatever throws it, the softer it is. So leaves in the wind
+    // don't flicker on a body.
+    cover+=max(near.r*smoothstep(.05,.17,nearBy)*(1.-smoothstep(2.,5.,nearBy*slanted)),wide.r*smoothstep(2.,5.,over*slanted));
+    roof+=wide.r*smoothstep(.9,1.8,over);
   }
   ${trial("if(bodyShade.nearAt.w>0.){vec2 fine=quickCover_bodyShade(p);cover=mix(cover,4.*fine.x,fine.y);}")}
   // Leaves above take some of the sky as well as the sun.
