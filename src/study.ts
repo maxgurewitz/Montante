@@ -367,7 +367,6 @@ export class StudyTools {
     // Nobody disturbs the music until they are asked to.
     if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.enter(fixture);
-    this.bind();
     if (devFixtures && this.scene.vista) {
       this.waves = query.get("view") === "waves";
       void import("./vista/vista").then(module => this.stage.overlook(module));
@@ -390,11 +389,6 @@ export class StudyTools {
     this.sun.value = String(dayNight.hour);
     this.lookAtHorns();
     this.cameraman.range = devFixtures && this.pistol;
-  }
-  // The address can ask for the book in every other game too, as in ?look=book.
-  // Once it is open it stays, whatever is played next: its own box closes it.
-  private bind() {
-    if (devFixtures && (this.scene.book || query.get("look") === "book")) void import("./book/book").then(({ wearBook }) => wearBook());
   }
   // Once for each picture, while the game goes on.
   clocked(lifted: number) {

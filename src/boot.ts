@@ -2,27 +2,17 @@ import "./moveIn";
 import { listenDuringLoad, finishLoadingAudio } from "./audioStart";
 import { lockGameViewport } from "./viewport";
 import { fetchModels } from "./modelPack";
+import { bindMenus } from "./book/book";
 import { loadingProgress, paintLoadingProgress } from "./loading";
 
 const game = document.getElementById("game")!;
 const status = document.getElementById("subtitle")!;
 lockGameViewport(game);
 listenDuringLoad();
-
-// The fixture with the book shows it from the first picture on.
-async function bind() {
-  const asked = new URLSearchParams(location.search), overlay = document.getElementById("overlay")!;
-  if (!(import.meta.env.DEV || import.meta.env.MODE === "qa") || asked.get("fixture") !== "book" && asked.get("look") !== "book") return;
-  overlay.style.visibility = "hidden";
-  try {
-    const { wearBook } = await import("./book/book");
-    wearBook();
-  } finally { overlay.style.visibility = ""; }
-}
+bindMenus();
 
 async function start() {
   try {
-    await bind();
     loadingProgress(3);
     // The models are most of what there is to download.
     fetchModels(done => loadingProgress(3 + 45 * done, 200));

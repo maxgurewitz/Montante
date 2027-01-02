@@ -5,17 +5,6 @@
 /* For the main menu and whatever stands over the game: plain, and easy to read. */
 @font-face { font-family:"Over the game"; src:url("./plain.woff2") format("woff2"); font-display:block; }
 
-#book-tools {
-  position:absolute; z-index:7; left:max(12px,env(safe-area-inset-left)); bottom:max(12px,env(safe-area-inset-bottom)); display:flex; gap:10px; align-items:center;
-  padding:4px 10px; background:#181617d9; border:1px solid #ad916d; color:#efe1c3; font:14px Georgia,serif;
-}
-#book-tools label { display:flex; gap:6px; align-items:center; min-height:28px; cursor:pointer; }
-#book-tools input { margin:0; accent-color:#d8b77b; }
-#game:not([data-book]) :is(.book-front,.book-head,.book-end,.book-aside) { display:none; }
-#game[data-controls="touch"] #book-tools { bottom:auto; top:calc(max(12px,env(safe-area-inset-top)) + 58px); }
-#game[data-controls="touch"]:is([data-mode="ready"],[data-mode="menu"]) #book-tools { top:max(6px,env(safe-area-inset-top)); left:max(6px,env(safe-area-inset-left)); }
-#game[data-controls="touch"]:has(.menu[data-page],#waiting-room:not([hidden])) #book-tools { display:none; }
-
 #game[data-book] {
   --ink:#231711; --faint:#5b4636; --red:#97281a; --cream:#f7ead0;
   --type:"Over the game",Georgia,serif; --small:var(--type); --slant:normal;
@@ -106,7 +95,7 @@
   .settings label > * { order:2; }
   .settings output { min-width:2.6em; text-align:right; font:20px/1 var(--small); font-variant-numeric:lining-nums tabular-nums; }
   .settings .setting-toggle { min-height:42px; align-items:baseline; }
-  input[type="checkbox"]:not(#book-tools input, #fight-tools input, #winter-tools input) {
+  input[type="checkbox"]:not(#fight-tools input, #winter-tools input) {
     appearance:none; position:relative; flex:none; align-self:center; width:20px; height:20px; margin:0; border:1.5px solid var(--ink); background:#fff3; cursor:pointer; box-shadow:inset 0 0 0 2px #ecdfc0,inset 0 0 0 2.5px #23171166;
     /* Ticked with a pen. */
     &:checked::after { content:""; position:absolute; inset:-9px -9px -2px -3px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2397281a' d='M5 16c2 1 5 5 6 9C15 16 22 7 30 2c-6 7-13 16-17 27-1 1-3 1-4 0-1-5-3-9-6-11 0-1 1-2 2-2z'/%3E%3C/svg%3E") center / 100% 100%; }
@@ -299,6 +288,10 @@
      pointer, the keys and whoever listens to them. */
   [data-folio] > .folio { display:block; position:fixed; inset:0; z-index:-1; width:100vw; height:100vh; height:100dvh; margin:0; pointer-events:none; }
   #encyclopedia[data-folio] nav section:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; overflow:visible; }
+  /* While the book lies open, nothing of the fight stands on its pages. Only a
+     recording can still be stopped. */
+  &:has(.menu[data-page]) :is(header,#pads,#combat-footer), &[data-mode="paused"] #pads { visibility:hidden; }
+  &:has(.menu[data-page]) #record { visibility:visible; }
   &[data-binding] :is([data-page],#encyclopedia) { opacity:0; }
   [data-press]:is([data-page],#encyclopedia) {
     background:none; box-shadow:none;
@@ -378,8 +371,8 @@
   #grizzly-speech { --says:#d98a7c; }
   .speech::after { background:#000; border-color:var(--says); }
   #reward-choices button { color:var(--cream); font-family:var(--type); }
-  #fight-tools { top:auto; bottom:calc(max(12px,env(safe-area-inset-bottom)) + 46px); left:12px; transform:none; max-width:300px; justify-content:flex-start; }
-  &[data-controls="touch"] #fight-tools { bottom:auto; top:calc(max(12px,env(safe-area-inset-top)) + 100px); }
+  #fight-tools { top:auto; bottom:calc(max(12px,env(safe-area-inset-bottom))); left:12px; transform:none; max-width:300px; justify-content:flex-start; }
+  &[data-controls="touch"] #fight-tools { bottom:auto; top:calc(max(12px,env(safe-area-inset-top)) + 58px); }
 
   /* Upright, a phone has no room beside the wave. */
   @media (max-width:520px) {
@@ -390,7 +383,6 @@
   }
   /* ---- A phone on its side has little height */
   @media (orientation:landscape) and (max-height:520px) {
-    &[data-controls="touch"]:is([data-mode="ready"],[data-mode="menu"]) #book-tools { display:grid; gap:4px; width:84px; padding:4px 6px; font-size:12px; }
     &:is([data-mode="ready"],[data-mode="menu"]):not([data-company]) .menu {
       margin-bottom:10px;
       h1 { margin-bottom:8px; font-size:38px; }

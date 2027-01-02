@@ -16,9 +16,11 @@ function outermost(text) {
   return found;
 }
 
-test("without the book, nothing of it is left on the page", () => {
-  for (const rule of outermost(css)) if (!rule.startsWith("@font-face"))
-    assert.match(rule, /^#game\[data-book\]|#book-tools|:not\(\[data-book\]\)/, rule);
+test("the book is on the page from its first picture, over the plain styles", () => {
+  const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(page, /<main id="game" data-book/);
+  assert.ok(page.indexOf("/src/style.css") < page.indexOf("/src/book/book.css"));
+  for (const rule of outermost(css)) if (!rule.startsWith("@font-face")) assert.match(rule, /^#game\[data-book\]/, rule);
 });
 
 test("everything the book is drawn with is there", () => {
@@ -84,4 +86,8 @@ test("what is said over the fight is white on black, without any paper", () => {
 
 test("while the game loads there is only the clearing with the title over it, which then comes into focus", () => {
   assert.doesNotMatch(css, /data-boot="loading"/, "the look of loading is the game's own");
+});
+
+test("the sticks and the health are gone while the pause lies open, as a phone has no room beside the page", () => {
+  assert.match(css, /&:has\(\.menu\[data-page\]\) :is\(header,#pads,#combat-footer\), &\[data-mode="paused"\] #pads \{ visibility:hidden; \}/);
 });
