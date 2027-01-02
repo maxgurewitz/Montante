@@ -1,3 +1,4 @@
+import { trial } from "./looks";
 import { BufferGeometry, DataTexture, Float32BufferAttribute, FloatType, NearestFilter, Quaternion, RGBAFormat, Vector3, type Object3D } from "three";
 import { bindOf, bindOrder, childrenOf, cyclopsPatches, facing, type Sample } from "./cyclopsBody";
 import { bodyShadeVertex } from "./bodyShade";
@@ -185,8 +186,10 @@ void main() {
   if(max(abs(at.x),abs(at.z))<24.) {
     float nearest=36.;
     vec3 fire=vec3(0.);
-    for(int i=0;i<4;i++){vec3 d=brazierCenters[i]-at;float d2=dot(d,d);if(d2<nearest){nearest=d2;fire=d;}}
+    ${trial("float power=0.;")}
+    for(int i=0;i<4;i++){vec3 d=brazierCenters[i]-at;${trial("float level=max(0.,floor(brazierCenters[i].y/16.));d.y-=16.*level;")}float d2=dot(d,d);if(d2<nearest){nearest=d2;fire=d;${trial("power=level*.01;")}}}
     if(nearest<36.)emberLight=vec4(fire*inversesqrt(max(.002,nearest)),6.4*(1.-smoothstep(16.,36.,nearest))/(nearest+.75));
+    ${trial("emberLight.w*=power;")}
   }
   gl_Position=projectionMatrix*seen;
 }

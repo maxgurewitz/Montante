@@ -1,4 +1,5 @@
 import * as T from "three";
+import { trying, worldLooks, worldLooksShader } from "./looks";
 import { year } from "./season";
 import { startingHour, waveHour } from "./waves";
 
@@ -60,6 +61,7 @@ export class DayNightCycle {
     // Around which spot the land falls away, and how far from it (see brow.ts).
     // The last number is how far the view has come up to look out over it.
     brow:new T.Vector4(0,0,0,0),
+    ...trying ? worldLooks : undefined,
   }};
   // How the weather dims and tints the light. `stamp` tells that it has changed.
   readonly mood = { gloom:0, green:0, flash:0, haze:0, stamp:0 };
@@ -144,6 +146,7 @@ struct Daylight {
   float twilight, diffusion, shadowStrength, fairyGlowScale;
   float wet, rain, gale, seconds;
   vec4 brow;
+  ${worldLooksShader}
 };
 uniform Daylight daylight;
 float skyDiffuse(float ndl) {

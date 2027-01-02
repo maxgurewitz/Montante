@@ -28,6 +28,16 @@ const outlookFrame = { ...lookout, pitch: 1.4, down: .8 };
 const visitFrame = { height: 5.2, back: 7, aside: -3.4, pitch: 13.5 };
 // And so it goes down behind somebody who runs as fast as only the moccasins can.
 const chaseFrame = { height: 4.4, back: 8.6, pitch: 7 };
+// How steeply the two of them look down, in degrees.
+export const pitches = { usual: T.MathUtils.radToDeg(Math.atan2(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead)), level: outlookFrame.pitch };
+// Every view between them, for somebody who wants to fight with more of the land
+// in sight. The camera comes down sooner than it looks up, so the fighter stays in
+// the picture.
+export function frameAt(pitch: number) {
+  const level = clamp((pitches.usual - pitch) / (pitches.usual - pitches.level), 0, 1), { lead } = gameplayFrame;
+  const height = lerp(gameplayFrame.height, outlookFrame.height, 1 - (1 - level) ** 1.6), back = lerp(gameplayFrame.back, outlookFrame.back, level);
+  return { height, back, lead, aim: height - Math.tan(degToRad(pitch)) * (back + lead), level };
+}
 const closeFrame = { height: 2.5, back: 3.4, aim: 1.55, lead: 3 };
 const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead);
 // Past the farthest useful view the camera returns to its own fighter, and an
@@ -58,7 +68,12 @@ export class Cameraman implements Eyes {
   close?: number;
   // The pistol is checked against a row of targets that has to fit the picture.
   range = false;
+  // How much nearer than in the game a fixture is seen.
+  nearer = 1;
   private sprint = 0;
+  // How steeply it looks down in an ordinary fight, in degrees.
+  pitch = pitches.usual;
+  private get stand() { return frameAt(this.pitch); }
   // 1 while a boss or the keeper is in the frame as well.
   private duel = 0;
   // 1 while the view opens up to keep the partner in it.
@@ -123,13 +138,14 @@ export class Cameraman implements Eyes {
   // ---- The lens
   zoom(sprint = this.sprint, duel = this.duel) {
     const longEdge = Math.max(1, this.stage.camera.aspect);
-    const base = primaryTouch.matches ? longEdge : Math.min(1.28, .74 * longEdge);
-    const zoom = (this.range ? Math.min(1, base) : base) * (1 - .085 * sprint);
+    const base = this.nearer * (primaryTouch.matches ? longEdge : Math.min(1.28, .74 * longEdge));
+    const usual = (this.range ? Math.min(1, base) : base) * (1 - .085 * sprint), zoom = lerp(usual, this.outlookZoom, this.stand.level);
     // Open the lens as well as pulling back. A narrow landscape phone lens
     // would otherwise push a distant opponent deep into the scene fog.
     // Apply the extra widening after lock-on framing so it also reads during a duel.
-    return lerp(zoom, bossZoom(zoom), duel) * (reducedMotion.matches ? 1 : 1 - .03 * sprint);
+    return lerp(zoom, bossZoom(usual), duel) * (reducedMotion.matches ? 1 : 1 - .03 * sprint);
   }
+  private get outlookZoom() { return lerp(.74, .88, smoothstep(this.stage.camera.aspect, .6, 1.3)); }
   setZoom(zoom: number) {
     const { camera } = this.stage;
     if (Math.abs(camera.zoom - zoom) <= .0001) return;
@@ -138,7 +154,7 @@ export class Cameraman implements Eyes {
   }
   // Cut to the ordinary view of somebody standing here.
   place(at: T.Vector3, yaw = 0) {
-    const { stage: { camera, target } } = this, { height, back, aim, lead } = gameplayFrame, s = Math.sin(yaw), c = Math.cos(yaw);
+    const { stage: { camera, target } } = this, { height, back, aim, lead } = this.stand, s = Math.sin(yaw), c = Math.cos(yaw);
     this.yaw = yaw;
     this.sprint = this.duel = this.pair = this.returning = this.raised = this.raising = this.visiting = this.chasing = 0;
     this.feet.copy(at);
@@ -215,7 +231,8 @@ export class Cameraman implements Eyes {
   // One has to see what one runs into. So nobody may be near, and the way has to
   // lead into the picture.
   private runsFree({ me, at, field }: Subject) {
-    if (!this.outward || this.opponent(field) || Lift.has(liftOf(me))) return 0;
+    // Nor does the view rise for it.
+    if (!this.outward || this.pitch < chaseFrame.pitch || this.opponent(field) || Lift.has(liftOf(me))) return 0;
     const fast = smoothstep(this.sprint, 1.15, 1.75), { x, y } = Runner.velocity.at(me), speed = Math.hypot(x, y);
     if (!fast || speed < sprintSpeed) return 0;
     const ahead = -(x * Math.sin(this.yaw) + y * Math.cos(this.yaw)) / speed;
@@ -251,9 +268,9 @@ export class Cameraman implements Eyes {
     this.raised = clamp(this.raised + this.raising * dt, 0, 1);
     if (this.raised === (outlook ? 1 : 0)) this.raising = 0;
     if (!this.raised) return;
-    const much = T.MathUtils.smootherstep(this.raised, 0, 1), wide = smoothstep(camera.aspect, .6, 1.3), { height, back, pitch } = outlookFrame;
+    const much = T.MathUtils.smootherstep(this.raised, 0, 1), { height, back, pitch } = outlookFrame;
     const away = back + gameplayFrame.lead, x = target.x + away * Math.sin(yaw), z = target.z + away * Math.cos(yaw);
-    this.pose(much, this.desired.set(x, height + .5 * (target.y - gameplayFrame.aim), z), pitch, yaw, lerp(.74, .88, wide));
+    this.pose(much, this.desired.set(x, height + .5 * (target.y - this.stand.aim), z), pitch, yaw, this.outlookZoom);
   }
 
   private track(subject: Subject, dt: number) {
@@ -280,7 +297,7 @@ export class Cameraman implements Eyes {
       this.tremble();
       return;
     }
-    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.close === undefined ? gameplayFrame : closeFrame;
+    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = this.close === undefined ? this.stand : closeFrame;
     const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
     // Move the pair to the middle of what the choices leave of the picture.
     if (subject.covered) {

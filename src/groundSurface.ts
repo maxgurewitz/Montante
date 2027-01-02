@@ -1,3 +1,4 @@
+import { trial } from "./looks";
 import { bakedBytes, horizonShader, horizonSize } from "./lightingBake";
 import type { Clearing } from "./worldSeed";
 import { shadowReceiver } from "./shadowReceiver";
@@ -488,6 +489,13 @@ vec3 groundColor() {
   float backlit=daylight.twilight*bladeCover*bladeTone*sunVisibility*(.08+.18*max(0.,ndl));
   vec3 seen=grass*daylight.direct*backlit+color*light+daylight.direct*glint
     + film*(sky*(fresnel*openSky)+daylight.direct*(.11*highlight*direct));
+  ${trial(/* glsl */`
+  if(daylight.dew>0.){
+    // Single wet grains, each of which faces its own way.
+    vec2 grain=floor(pos*85.);
+    float facet=dropHash(grain+floor(eye.xz*30.)).x;
+    seen+=daylight.dew*daylight.direct*sunVisibility*smoothstep(.9965,.9998,facet)*(1.-bladeCover)*(.35+.65*damp)*1.5*(1.-smoothstep(.012,.035,footprint));
+  }`)}
 #ifdef RUPTURE
   // Whatever light finds its way down a crack does not come back up.
   seen*=1.-.80*broken.w;

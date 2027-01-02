@@ -828,9 +828,9 @@ export class GameSound {
     this.lastSwing = (this.lastSwing + 1 + Math.floor(Math.random()*2)) % bladePasses.length;
     this.play("combat", bladePasses[this.lastSwing], at, .69+.16*carry, .94+.18*carry, .15*side);
   }
-  // A move that cuts nobody, and the slow ones among them.
-  flourish(slow: boolean, side: number, at: Point = this.listener) {
-    this.play("combat", bladePasses[0], at, slow ? .26 : .40, slow ? .66 : .82, .15*side);
+  // A slow move that cuts nobody.
+  flourish(side: number, at: Point = this.listener) {
+    this.play("combat", bladePasses[0], at, .26, .66, .15*side);
   }
   takeoff(forward: boolean, speed: number, at:Point) {
     const effort = Math.min(1, speed / 14);

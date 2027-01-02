@@ -79,6 +79,7 @@
       </section>
       <section id="vista-tools" aria-label="The far land" hidden>
         <button id="vista-move" type="button">Lower the camera</button>
+        <label>Camera angle <input id="vista-angle" type="range" min="0" max="100" step="1" value="0"> <output id="vista-down" for="vista-angle"></output></label>
         <label>Takes <input id="vista-pace" type="range" min="0.5" max="8" step="0.1" value="2.4"> <output id="vista-takes" for="vista-pace"></output></label>
         <label><input id="vista-waves" type="checkbox"> Enemies</label>
         <label>Call <select id="vista-boss" aria-label="Call a boss"><option value="">a boss…</option></select></label>
@@ -93,6 +94,14 @@
         <label>Wind and clouds <input id="vista-haste" type="range" min="0" max="5" step="0.1" value="1"> <output id="vista-wind" for="vista-haste"></output></label>
         <output id="vista-speed" aria-label="Pictures a second"></output>
         </details>
+      </section>
+      <section id="look-tools" aria-label="New looks" hidden>
+        <label>Scene <select id="look-scene"></select></label>
+        <label>Show <select id="look-compare"><option value="both">In turns</option><option value="with">With it</option><option value="without">Without it</option></select></label>
+        <label>Speed <select id="look-speed"><option value="1">Full</option><option value="0.5">Half</option><option value="0.25">Quarter</option></select></label>
+        <button id="look-again" type="button">Start over</button>
+        <output id="look-now"></output>
+        <p id="look-note"></p>
       </section>
       <section id="fight-tools" aria-label="The fight" hidden>
         <label>Fight <select id="fight-foe"></select></label>

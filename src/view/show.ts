@@ -1,3 +1,4 @@
+import { lookCues, trying } from "../looks";
 import { MathUtils, type Object3D, Triangle, type Vector3 } from "three";
 import type { Undo } from "../cueLog";
 import { Beacon, fairyLight, Vigil } from "../fairyLight";
@@ -283,7 +284,7 @@ export class Show implements Screen {
       this.stage.sound.rage(tier, this.from(who));
       this.view(who).steam?.burst(tier, this.stage.clock, velocity);
     },
-    flourish: (who, move, side) => { this.stage.sound.flourish(move === "shoulder" || move === "salute", side, this.from(who)); },
+    flourish: (who, side) => { this.stage.sound.flourish(side, this.from(who)); },
     cutInto: (who, into, past) => {
       if (into) this.field.carried(into, past);
       if (!this.isMine(who)) return;
@@ -309,13 +310,17 @@ export class Show implements Screen {
 
     // Their gifts
     bombsThrown: (_who, from) => { this.stage.sound.castBombs(from); },
-    bombBurst: (who, slot, at, blast, time) => this.view(who).burst(slot, at, blast, time),
+    bombBurst: (who, slot, at, blast, time) => {
+      if (trying) lookCues.flare?.(at, "blast", slot);
+      return this.view(who).burst(slot, at, blast, time);
+    },
     pistolLost: (_who, at) => this.stage.sound.pistolKnock(at),
     pistolSlipped: (_who, at) => this.stage.sound.pistolScrape(at),
     cocked: (_who, at) => this.stage.sound.lockClick(at),
     shot: (who, muzzle, direction, span) => {
       this.view(who).kit.pistol?.fire(now, muzzle, direction, span);
       this.stage.sound.wheellock(muzzle);
+      if (trying) lookCues.flare?.(muzzle, "shot", 0);
     },
     liftCalled: () => {},
     liftGone: () => {},

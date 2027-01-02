@@ -10,7 +10,7 @@ const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 
 // What he does out of a kill (src/rules/flow.ts). All but the last two are cuts.
-export const flows = ["carryOn", "rollOver", "rebound", "walkThrough", "turnOut", "stride", "windOut", "shoulder", "salute"] as const;
+export const flows = ["carryOn", "rollOver", "rebound", "walkThrough", "turnOut", "stride", "windOut", "shoulder"] as const;
 export type FlowMove = typeof flows[number];
 // What the keeper's gifts make of a strike (src/rules/relics.ts).
 const relics = ["slide", "brace"] as const;
@@ -147,8 +147,6 @@ const flowing = {
   windOut: { yaw: [0, -2.62, 2.75, 1.95, .85, -.60, -1.45, -1.85], pitch: [0, .60, .64, .38, .04, -.02, .04, .34] },
   // Wide round the front and up on the shoulder.
   shoulder: { yaw: [0, 1.75, .65, -.75, -2.05, -2.86, -2.92, -2.50], pitch: [0, .42, .04, .02, .30, .44, .44, .45] },
-  // Once round above him, then the blood off the blade, and there he stands.
-  salute: { yaw: [0, 1.10, -.50, -2.40, 1.55, -.35, -.62, -1.20], pitch: [0, .66, .62, .58, .34, -.42, .62, .80] },
 };
 // These two go the same way as the cut before them. The sword is on the side that
 // the last one ended on, and doesn't turn round there.
@@ -204,7 +202,6 @@ const composed = {
   stride: { normal: [.10, 1, -.10], palms: [[.21,.20,-.32], [.23,.09,-.33], [.23,.08,-.36], [.14,.14,-.52], [-.04,.26,-.62], [-.15,.22,-.46], [-.17,.17,-.33]] },
   windOut: { normal: [-.10, 1, .05], palms: [[-.12,.60,-.36], [-.02,.92,-.26], [.08,.94,-.22], [.17,.60,-.38], [.03,.32,-.62], [-.14,.26,-.50], [-.18,.18,-.35]] },
   shoulder: { normal: [-.10, 1, 0], palms: [[.18,.24,-.38], [.07,.24,-.56], [-.06,.26,-.58], [.02,.36,-.52], [.22,.49,-.40], [.22,.49,-.40], [-.03,.34,-.41]] },
-  salute: { normal: [-.30, 1, .10], palms: [[.12,.62,-.36], [.03,.90,-.26], [-.02,.96,-.20], [.13,.72,-.34], [0,.26,-.56], [-.06,.30,-.46], [-.14,.24,-.35]] },
 } as const satisfies Partial<Record<Attack, { normal: Path[number]; palms: Path }>>;
 function composedFrom(side: number) {
   return Object.fromEntries(Object.entries(composed).map(([name, { normal: [x, y, z], palms }]) => [name, {
@@ -395,9 +392,9 @@ const deeper: Partial<Record<Attack, Depth>> = { overhead: { before: 1, after: .
 const allTheWay: Depth = { before: 1, after: 1 };
 export const wheelDeeper = (wheel: WheelingStroke, e: number) => deeper[wheel.attack.of(e)] ?? allTheWay;
 const isFlow = (attack: Attack | undefined): attack is FlowMove => flows.some(name => name === attack);
-const isRest = (attack: Attack | undefined) => attack === "shoulder" || attack === "salute";
+const isRest = (attack: Attack | undefined) => attack === "shoulder";
 export function wheelFlowing(wheel: WheelingStroke, e: number) { return isFlow(wheel.attack.of(e)); }
-// Nobody is left nearby. These only carry the sword to where it stays.
+// Nobody is left nearby. This only carries the sword to where it stays.
 export function wheelResting(wheel: WheelingStroke, e: number) { return isRest(wheel.attack.of(e)); }
 export function wheelGoesOn(wheel: WheelingStroke, e: number) { return goesOn(wheel.attack.of(e)); }
 const wheelOutwards = (wheel: WheelingStroke, e: number) => wheel.attack.of(e) === "turnOut";
@@ -446,7 +443,6 @@ const tempos: Partial<Record<Attack, Tempo>> = {
   turnOut: [[0, 0], [.33, .33], [.50, .42], [.59, .59], [.645, .725], [1, 1]],
   walkThrough: [[0, 0], [.16, .20], [.27, .25], [.40, .50], [.455, .535], [.60, .715], [1, 1]],
   shoulder: [[0, 0], [.34, .62], [.42, .70], [.86, .78], [1, 1]],
-  salute: [[0, 0], [.34, .46], [.44, .62], [.54, .72], [.62, .78], [.88, .84], [1, 1]],
   // Up in no time and a long moment of nothing. Then down in three ticks, and it
   // stops dead on the skull.
   pommel: [[0, 0], [.19, .29], [.385, .37], [.437, .52], [.58, .58], [.80, .79], [1, 1]],
@@ -454,7 +450,7 @@ const tempos: Partial<Record<Attack, Tempo>> = {
   stab: [[0, 0], [.16, .20], [.25, .25], [.40, .50], [.455, .535], [.60, .715], [1, 1]],
 };
 // How many of these fit into a stroke of the usual length.
-const paces: Partial<Record<Attack, number>> = { pommel: 1.2, carryOn: 1.24, rollOver: 1.26, rebound: 1.26, walkThrough: 1.16, turnOut: 1.20, stride: 1.20, windOut: 1.20, shoulder: .46, salute: .42 };
+const paces: Partial<Record<Attack, number>> = { pommel: 1.2, carryOn: 1.24, rollOver: 1.26, rebound: 1.26, walkThrough: 1.16, turnOut: 1.20, stride: 1.20, windOut: 1.20, shoulder: .46 };
 // Smooth, and never backwards. Both ends run at the usual pace, where one
 // strike hands over to the next.
 function alongAt(tempo: Tempo, time: number) {
@@ -866,7 +862,7 @@ export function alignWheelEdge(wheel: WheelingStroke, e: number, weapon: Joint, 
 
 // From when until when the hands are above the shoulders, in those that go there.
 const raised: Partial<Record<Attack, readonly [number, number, number, number]>> = {
-  carryOn: [.03, .24, .38, .58], windOut: [.03, .24, .34, .52], rollOver: [.04, .28, .44, .62], salute: [.04, .28, .44, .60],
+  carryOn: [.03, .24, .38, .58], windOut: [.03, .24, .34, .52], rollOver: [.04, .28, .44, .62],
   rebound: [2, 3, 4, 5], walkThrough: [2, 3, 4, 5], turnOut: [2, 3, 4, 5], stride: [2, 3, 4, 5], shoulder: [2, 3, 4, 5],
   pommel: [.05, .26, .60, .84], slide: [2, 3, 4, 5], brace: [.50, .64, .74, .90],
 };
@@ -913,8 +909,3 @@ export function wheelCoil(wheel: WheelingStroke, e: number) {
   return wheelPommel(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .08, .33) * (1 - MathUtils.smootherstep(wheel.phase[e], .375, .48)) : 0;
 }
 export function wheelStoop(wheel: WheelingStroke, e: number) { return Math.max(0, wheelShove(wheel, e)) * MathUtils.clamp((1.5 - wheel.skullHeight[e]) / .5, 0, 1); }
-
-// Behind the last of them he stands up straight.
-export function wheelTall(wheel: WheelingStroke, e: number) {
-  return wheel.attack.of(e) === "salute" ? MathUtils.smootherstep(wheel.phase[e], .60, .78) * (1 - MathUtils.smootherstep(wheel.phase[e], .86, 1)) : 0;
-}
