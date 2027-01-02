@@ -1,9 +1,8 @@
 import { MathUtils, type Vector3 } from "three";
 import { greatsword, swordPoint } from "../greatsword";
 import { bestiary } from "../bestiary";
-import { sprintSpeed } from "../motion";
 import { closestDive, lungeStance, shortestDive } from "../slashSteps";
-import { pommelAim, roundTo, type Situation } from "../wheelingStroke";
+import { pommelAim, type Situation } from "../wheelingStroke";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
 import { skullOf } from "./bodies";
@@ -13,7 +12,7 @@ import type { Entity } from "./ecs";
 import { owns, swingOf } from "./fighter";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { grizzlyAimPoint } from "./grizzlyWounds";
-import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study, Sword, Velocity, Wheeling } from "./schema";
+import { arena, centipede, chimera, cyclops, Enemy, Exposed, Facing, grizzly, living, Position, Runner, Study, Velocity } from "./schema";
 
 // What a strike has to answer. The player says where. What lies there, and
 // which way the fighter is going, say how. The same moment always gets the same
@@ -153,34 +152,17 @@ const closing = (f: Entity, toward: number) => {
 };
 const gapAtContact = (f: Entity, toward: number, gap: number) => gap - contactIn * Math.max(0, closing(f, toward));
 
-// The side that the sword is on when this strike begins. The one before it may
-// still be on its way there.
-const nextSide = (f: Entity) => Wheeling.has(f) && Wheeling.clock[f] > 0 ? -Sword.side[f] : Sword.side[f];
-
 // ---- On the way away from them
-// He backs off with his front to them, or he runs and they are behind him. A stick
-// that is pushed all the way makes both of them equally fast, so it goes by which
-// way his hips face. Without a strike they turn to where he goes in a third of a second.
-const runs = .3 * sprintSpeed, runsAhead = 1.4;
-// How far round to them he turns, at least and at most.
-const tau = 2 * Math.PI;
-const behindFrom = 2.05, behindTo = tau - behindFrom;
-function flees(f: Entity, facing: number, toward: number) {
-  const { x, y } = Runner.velocity.at(f), course = heading(x, y);
-  if (Math.hypot(x, y) < runs || Math.abs(turnTo(facing, course)) > runsAhead) return false;
-  const round = roundTo(facing, toward, nextSide(f));
-  return round > behindFrom && round < behindTo;
-}
 // Somebody comes after him who will still be near enough when the blade gets there.
 const comesAfter = 1.2, fendsIn = .38;
 const chases = (f: Entity, toward: number, target: Target) => target.coming > comesAfter && target.gap - fendsIn * (target.coming + closing(f, toward)) < sureReach + extraReach(f);
 // How much faster or slower than usual that strike has to be, to meet them where
 // the far half of the blade is.
 const meetsAt = 2.5, soonest = .32, latest = .60, whipLasts = .07;
-export function hasteFor(f: Entity, toward: number) {
+export function hasteFor(f: Entity, toward: number, turns: number) {
   const target = targetOf(f, toward), net = target ? target.coming + closing(f, toward) : 0;
   const wait = net > .3 ? (target!.gap - meetsAt - extraReach(f)) / net : soonest;
-  return (fendsIn - whipLasts) / (MathUtils.clamp(wait, soonest, latest) - whipLasts);
+  return (fendsIn - whipLasts) / (Math.max(MathUtils.clamp(wait, soonest, latest), turns) - whipLasts);
 }
 
 // The first of these that holds.
@@ -195,8 +177,7 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const straight = !!Study.straight[arena] && !!target?.alone && aside < straightWithin(target.gap - extra);
   const backs = speed > 1 && closing(f, toward) < -.4 * speed;
   const situation: Situation =
-    Study.leaving[arena] && flees(f, facing, toward) ? "fleeing"
-    : target?.open && gap <= sure ? "open"
+    target?.open && gap <= sure ? "open"
     : backs ? !Study.leaving[arena] ? "yielding" : target && chases(f, toward, target) ? "chased" : "backing"
     : aside < (swingOf(f) > 0 ? turnsInto : pommelAim) && skullInReach(f, toward) ? "tight"
     // His distance at the press decides between the two, however fast he is met.

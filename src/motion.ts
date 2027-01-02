@@ -15,6 +15,8 @@ export function sprintCameraEffort(speed:number, winged:boolean) {
 }
 export const cutStart = 0.3;
 export const cutEnd = 0.66;
+// He has to come round to them first, and only then swings.
+export const roundArc = { start: .36, end: .85 } as const;
 export const slashArc = { start: .11, end: .85 } as const;
 // Leave the carry and the first landing harmless. At the longest
 // diagonal turn the padded heel follows the tip into the arc last.
@@ -23,8 +25,6 @@ const stepThroughArc = { start: .505, end: .755 } as const;
 const thrustArc = { start: .39, end: .72 } as const;
 // The pommel has no edge. It only tells on the way down.
 const pommelArc = { start: .445, end: .60 } as const;
-// At somebody behind him. Not while it still comes round with him.
-export const partingArc = { start: .40, end: .68 } as const;
 export const slashDriveStart = .425;
 // The hands put the final drive into the edge as it crosses the aim line at mid-cut.
 export function slashDrivePhase(phase: number) {
@@ -77,8 +77,8 @@ export function applyBladeTurn(edge: BladeTurn, e: number, blade: Vector3, bodyY
 
 // Clip this physics step to the part of the animation that carries the edge
 // through the target. A cancelled windup travels backwards and has no cut.
-export function swordContactInterval(previous: number, next: number, special: RunPose["special"], interval: Vector2, passing = false, thrusting = false, pommel = false, own?: { readonly start: number; readonly end: number }) {
-  const arc = own ?? (pommel ? pommelArc : thrusting ? thrustArc : passing ? stepThroughArc : slashArc);
+export function swordContactInterval(previous: number, next: number, special: RunPose["special"], interval: Vector2, passing = false, thrusting = false, pommel = false, comesRound = false) {
+  const arc = comesRound ? roundArc : pommel ? pommelArc : thrusting ? thrustArc : passing ? stepThroughArc : slashArc;
   const start = special ? cutStart : arc.start;
   const end = special ? cutEnd : arc.end;
   if (previous < 0 || next <= previous || next <= start || previous >= end) return false;

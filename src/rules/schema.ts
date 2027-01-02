@@ -140,7 +140,7 @@ export const Study = component("Study", group({
   // In the study of horns they stand and are looked at.
   still: flag(true),
   // That is set up and shown, over and over. It can wait for the player.
-  drill: flag(), drillAuto: flag(true), shown: name("pommel", "longCut", "fend", "parting"),
+  drill: flag(), drillAuto: flag(true), shown: name("pommel", "longCut", "fend", "running"),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // How long it stays quiet between two packs, in seconds.

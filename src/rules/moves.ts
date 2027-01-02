@@ -4,7 +4,7 @@ import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeili
 import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
-import { beginWheel, setCourse, turnHaste, wheelFending, wheelParting, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelPommel, wheelThrusting } from "../wheelingStroke";
+import { beginWheel, turnWaits, wheelComesRound, wheelFending, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelPommel, wheelThrusting } from "../wheelingStroke";
 import { drillHeading, drillSetsOff } from "./drill";
 import { bossAimPoint, diveNeeded, hasteFor, lungeNeeded, nobodyNear, pushNeeded, readMoment, stepNeeded } from "./situation";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
@@ -211,8 +211,8 @@ export function weighUp(f: Entity, toward: number, pressed = true, facing = Whee
 // This strike is under way.
 export function committed(f: Entity) {
   const { steps } = Footwork, toward = Wheeling.inputHeading[f];
-  Wheeling.haste[f] = wheelFending(Wheeling, f) ? hasteFor(f, toward) : wheelParting(Wheeling, f) ? turnHaste(Wheeling, f) : 1;
-  steps.turns[f] = Number(wheelParting(Wheeling, f));
+  Wheeling.haste[f] = wheelFending(Wheeling, f) || wheelComesRound(Wheeling, f) ? hasteFor(f, toward, turnWaits(Wheeling, f)) : 1;
+  steps.turns[f] = Number(wheelComesRound(Wheeling, f));
   steps.dives[f] = Number(wheelOverhead(Wheeling, f));
   steps.thrust[f] = Number(wheelThrusting(Wheeling, f));
   if (wheelFlowing(Wheeling, f)) setOut(f);
@@ -369,7 +369,6 @@ export function strike(f: Entity, toward?: number): boolean {
     if (Study.wheel[arena]) {
       Wheeling.add(f);
       weighUp(f, Sword.aim[f], true, Sword.spinStart[f]);
-      setCourse(Wheeling, f, heading(Runner.velocity.x[f], Runner.velocity.y[f]));
       beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1);
       committed(f);
     }
