@@ -817,6 +817,8 @@ export class Vista {
   // In how many parts it is painted, and when the latest one was.
   private parts = halves;
   private latest = NaN;
+  // The moment that it shows.
+  private moment = NaN;
   private lit = false;
   private readonly looked = new T.Quaternion();
   private zoom = 0;
@@ -998,6 +1000,10 @@ export class Vista {
     if (middle > 21) this.detail = Math.max(least, this.detail * .86);
   }
   update(seconds: number) {
+    // All parts of a picture show the same moment, or the clouds would have moved on
+    // between them. Only a flash, or a jump in time, doesn't wait.
+    if (this.fresh && this.done < this.parts && !this.lit && this.drama.flash <= .01 && Math.abs(seconds - this.moment) < .25) return;
+    this.moment = seconds;
     const { hour, haze, seconds: clock, leafLight, varnish, act, storming, beam, bolt, slide, slideFall, sunColor, land, rare } = this.uniforms, { drama } = this, { left, uniform: { value: light } } = dayNight;
     hour.value = dayNight.hour;
     // Small numbers keep the noise smooth on a phone.
