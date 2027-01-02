@@ -32,6 +32,9 @@ declare module "virtual:hero-face" {
 declare module "virtual:body-shade" {
   export const url: string;
 }
+declare module "virtual:body-ground" {
+  export const url: string;
+}
 // What speech is heard with. See src/hearing and tools/hearing.mjs.
 declare module "virtual:hearing" {
   export const files: import("./hearing/words").HearingFiles;

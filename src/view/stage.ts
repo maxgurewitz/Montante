@@ -1,3 +1,4 @@
+import { finer, trying } from "../finer";
 import { hiddenEdge, landEnds, edges, setBrow, sightOf } from "../brow";
 import { treeWind } from "../crown";
 import * as T from "three";
@@ -127,6 +128,7 @@ export class Stage {
     this.footprints.snow = this.snow = new Snow(this.ground, this.shadows);
     scene.add(this.snow.root, this.snow.shed.mesh);
     this.resolve = new SplatResolve(this.renderer, new T.Object3D(), this.atmosphere);
+    if (this.resolve.steady) this.resolve.steady.shapes = () => this.shadows.shapes();
     this.impacts = new ImpactPrograms(this.resolve, scene, camera);
     // Read the camera's horizontal right axis during orbit and lock-on transitions.
     this.sound = new GameSound(this.ears, () => Math.atan2(-camera.matrixWorld.elements[2], camera.matrixWorld.elements[0]), sampleSurface);
@@ -406,10 +408,17 @@ export class Stage {
   private readonly sharpness = new Sharpness();
   // Trade sharpness for speed when the frames come late, and take it back.
   adapt(elapsed: number) { if (this.sharpness.frame(elapsed)) this.resize(); }
+  // How many pixels high the picture is drawn.
+  tall = 1;
   // True when the shape of the picture has changed, and not only its size.
   resize() {
     const { canvas, camera, renderer } = this, w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
-    renderer.setPixelRatio(this.sharpness.scale * Math.min(devicePixelRatio, 1.4, Math.sqrt(1100000 / (w * h))));
+    const ratio = this.sharpness.scale * Math.min(devicePixelRatio, 1.4, Math.sqrt(1100000 / (w * h)));
+    // Where many pictures make one, that has the pixels of the screen, and each of them no more than before.
+    const sheet = trying && finer.steady ? Math.max(ratio, Math.min(devicePixelRatio, 2, Math.sqrt(3700000 / (w * h)))) : ratio;
+    this.resolve.grain = ratio / sheet;
+    this.tall = Math.floor(h * ratio);
+    renderer.setPixelRatio(sheet);
     renderer.setSize(w, h, false);
     const changed = camera.aspect !== w / h;
     camera.aspect = w / h;

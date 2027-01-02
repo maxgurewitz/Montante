@@ -7,6 +7,8 @@ import type { DeathFX, Figure } from "./figures";
 import type { Pace } from "./pace";
 import { reveal } from "./rehearsal";
 import { splatVertexShader } from "./splats";
+import { castAlpha, finer, finerLook, tellFiner, trying } from "./finer";
+import { FinerShadows } from "./finerShadows";
 
 type Caster = {root: THREE.Object3D; bones: readonly {node: THREE.Object3D}[]};
 function casterMesh(node:THREE.Object3D):THREE.Mesh{
@@ -56,7 +58,7 @@ export class FigureShadows {
       vertexShader: splatVertexShader,
       // Green stores the tallest caster on the light ray for the sun shaft pass.
       fragmentShader: `varying vec2 disc;void main(){if(dot(disc,disc)>1.)discard;
-        gl_FragColor=vec4(1.,gl_FragCoord.z,0.,1.);}`,
+        gl_FragColor=vec4(1.,gl_FragCoord.z,0.,${castAlpha});}`,
       blending: THREE.CustomBlending,
       blendEquation: THREE.MaxEquation,
       depthTest: false, depthWrite: false,
@@ -218,9 +220,18 @@ export class FigureShadows {
         proxy.matrixWorldNeedsUpdate = true;
       }
     }
+    if (trying && finer.shadows) {
+      this.finer ??= new FinerShadows(this.mask, this.casters, this.uniforms);
+      this.finer.draw(renderer, this.treeMasks);
+      return;
+    }
+    if (trying && finerLook.nearAt.w) { finerLook.nearAt.w = 0; tellFiner({}); }
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(this.mask);
     renderer.render(this.casters, this.identityView);
     renderer.setRenderTarget(previous);
   }
+  private finer?: FinerShadows;
+  // The shape of everybody, part by part, as it stands now.
+  *shapes() { for (const meshes of this.actors.values()) for (const mesh of meshes) if (mesh.visible) yield mesh; }
 }

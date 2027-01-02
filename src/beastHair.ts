@@ -1,4 +1,4 @@
-import { trial } from "./looks";
+import { trial } from "./finer";
 import * as T from "three";
 import { bullForm, isFolk, jackalForm } from "./bestiary";
 import { bodyShade, castShadeShader } from "./bodyShade";
@@ -275,6 +275,10 @@ void main() {
   float sun=cloud*skyDiffuse(dot(normal,daylight.direction));
   // The hairs around it have taken most of the blue out of the light of the sky.
   vec3 fill=mix(vec3(dot(daylight.ambient,vec3(.35,.45,.2))),daylight.ambient,.45)*(.59+.68*smoothstep(-.8,.9,normal.y));
+  ${trial(`if(bodyShade.litAt.w>0.){
+    float even=.59+.68*smoothstep(-.8,.9,normal.y), above=.22+1.05*smoothstep(-.8,.9,normal.y);
+    fill=fill*above/even+.7*1.6*(.5-.5*normal.y)*groundGlow(worldAt.xyz,normal);
+  }`)}
   fill*=shade.y;
   // Kajiya and Kay, as on the Cyclops: light runs along a hair as along a wire.
   vec3 eye=normalize(cameraPosition-worldAt.xyz), halfway=normalize(eye+daylight.direction);
@@ -286,7 +290,6 @@ void main() {
   vec3 color=tint*(1.05*fill+.62*sun*daylight.direct)+(tint*glow*.40+vec3(.014,.013,.012)*gloss)*sun*daylight.direct;
   // Only the hairs along its outline glow with the sun behind them.
   color+=tint*vec3(1.35,1.,.72)*daylight.direct*cloud*.55*pow(max(0.,dot(-eye,daylight.direction)),4.)*smoothstep(.45,.05,dot(normal,eye));
-  ${trial("{float e=1.-abs(dot(normal,eye));color+=daylight.rim*e*e*e*smoothstep(.0,.75,normal.y)*t*(.34*daylight.ambient+.10*daylight.direct);}")}
   float cover=min(1.,radius/drawn);
   strand=vec4(color,.95*cover*smoothstep(0.,.08,t)*(1.-.7*smoothstep(.6,1.,t))*smoothstep(.45,.05,decay));
   #include <fog_vertex>

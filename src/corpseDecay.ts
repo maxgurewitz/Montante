@@ -1,4 +1,5 @@
 import * as T from "three";
+import { castAlpha } from "./finer";
 import { folkBuild } from "./beastfolk";
 import { bodyShade, castShadeShader } from "./bodyShade";
 import { beastBind } from "./creatureSculpt";
@@ -431,7 +432,7 @@ const castFragment = /* glsl */`
     float past=max(0.,abs(across.x)-reach);
     if(past*past+across.y*across.y>1.)discard;
     // How high it lies goes along with how dark it is.
-    gl_FragColor=vec4(strength,strength*gl_FragCoord.z,0.,1.);
+    gl_FragColor=vec4(strength,strength*gl_FragCoord.z,0.,${castAlpha});
   }
 `;
 function decayMaterials(floor: number, span: T.Vector2) {

@@ -1,4 +1,4 @@
-import { trial } from "./looks";
+import { maskOn, maskShader } from "./finer";
 import { giveShader, grassFallShader, letFall, risen, shortGive } from "./grassFall";
 import * as T from "three";
 import type { BloodPigment } from "./enemyWounds";
@@ -393,6 +393,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     uniform float time, shadowSpan, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
     uniform sampler2D figureMask, canopyLight;
+    ${maskShader}
     uniform FairyLight fairy;
     attribute vec4 shape; // angle, relative height, arch, distance from the crown
     attribute vec4 plant; // world x,z, height, phase
@@ -466,14 +467,13 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       }
       vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
       float opacity=weather.enabled ? weather.shadow.z : .94-.32*daylight.diffusion;
-      float sun=cloudSun(p)*(1.-texture2D(figureMask,shadowUV).r*opacity);
+      float sun=cloudSun(p)*(1.-${maskOn("p","shadowUV")}*opacity);
       // Older outer blades bleach first, above all where the turf is worn.
       vec2 leaf=vec2(site.x-(1.-smoothstep(.26,.80,site.x))*.3*own,site.y);
       vec3 tone=grassPigment(leaf,clamp(.25+.6*own+.3*h,0.,1.))*mix(.34,mix(1.9,.95,fold),h*h);
       // The colour climbs from the root to the tip, both ways.
       if(snowCover>0.) tone=mix(tone,vec3(.215,.160,.090)*mix(.55,1.25,own),.86*winterPart(season-.5*h,vec2(0.,.7),vec2(1.3,2.1)));
       if(head)tone=bloom.rgb*bloom.rgb*(.85+.3*own);
-      ${trial("if(head&&daylight.calm.w>0.){float c=daylight.calm.w*(1.-smoothstep(.30,1.,(distance(root,daylight.calm.xy)+.5*sin(5.*phase))/daylight.calm.z));tone=mix(tone,dot(tone,vec3(.30,.50,.20))*vec3(.74,.92,.56),.68*c)*(1.-.42*c);}")}
       float back=pow(max(0.,dot(-eye,daylight.direction)),3.);
       float diffuse=.46+.26*abs(dot(tangent,daylight.direction))+.10*gust.y+(.12+.3*back)*h;
       // Crowns sit in their neighbours' shade. A trodden patch lies open.
@@ -495,12 +495,6 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       vec3 irradiance=heaven+lamps;
       light=head ? moonlit(tone)*heaven+tone*lamps : tone*irradiance;
       light=rained(light,tangent,eye,sun*visibility.x,h*visibility.y,fract(own*91.3+3.*shape.y));
-      ${trial(/* glsl */`if(head)light+=daylight.through*tone*daylight.direct*sun*visibility.x*(.22+1.9*back)*vec3(1.08,1.,.82);
-      // A drop hangs at some of the tips. It only flashes from a few sides.
-      if(daylight.dew>0. && !head){
-        float one=fract(own*71.3+phase*3.1), turn=fract(own*57.+dot(eye.xz,vec2(23.,31.))+.05*sin(1.7*time+phase));
-        light+=daylight.dew*step(.86,one)*smoothstep(.93,.99,turn)*h*h*(1.-fold)*(daylight.direct*sun*3.2+daylight.zenith*.5)*(1.-smoothstep(9.,17.,range));
-      }`)}
       // A drop catches some blades of a clump and misses others. More of
       // them are hit, and over more of their length, as the blood builds up.
       float luck=fract(own*17.31), dried=max(0.,time-blood.z);

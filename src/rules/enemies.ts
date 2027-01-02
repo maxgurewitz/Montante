@@ -191,7 +191,7 @@ export function spawnPistolRanks() {
 
 // In the study of horns nobody moves until they are told to. Some of the scenes
 // that show a new look are like that as well.
-export const heldStill = () => Study.still[arena] === 1 && !!(fixture().horns || fixture().looks);
+export const heldStill = () => Study.still[arena] === 1 && !!(fixture().horns || fixture().finer);
 // One of each kind in an arc, or one kind from the front, the side and behind.
 // Of one too large to come in company there is one.
 export function spawnHorned() {

@@ -1,14 +1,15 @@
 import * as T from "three";
+import { finerFields, finerShader, finerWorn } from "./finer";
 import { dayNight } from "./dayNight";
 import { cloudSpan, fighterGrid } from "./atmosphereCycle";
 
 // Clones prepared during loading share the same moving field once the bake arrives.
-export const weather = {
+export const weather = finerWorn({
   field:null as T.Data3DTexture | null, slope:new T.Vector2(), drift:new T.Vector2(),
   fighter:null as T.Data3DTexture | null, shadow:new T.Vector3(),
   diffusion:0, direct:new T.Color(), ambient:new T.Color(),
   layer:0, enabled:false,
-};
+});
 export const shadowProjection={value:dayNight.shadowSlope};
 export const cloudUniforms:Record<string,T.IUniform> = {weather:{value:weather}};
 
@@ -24,8 +25,10 @@ struct Weather {
   vec2 slope, drift;
   float layer;
   bool enabled;
+  ${finerFields}
 };
 uniform Weather weather;
+${finerShader("weather")}
 // The third texture axis is time. One filtered lookup blends the two
 // surrounding bakes at the same moving point on the projected cloud bank.
 vec2 cloudLight(vec3 p) {

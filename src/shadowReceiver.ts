@@ -1,4 +1,5 @@
 import { cloudShader } from "./cloudLight";
+import { trial } from "./finer";
 
 // Only the sky's direct source casts this mask. Fairy light and the keeper's
 // lamp can still illuminate a receiver inside a fighter or tree silhouette.
@@ -9,7 +10,21 @@ varying vec3 shadowWorld;
 uniform vec2 shadowOrigin,shadowSlope;
 uniform float shadowSpan;
 uniform sampler2D figureMask;
+${trial("float farKeyVisibility();")}
 float projectedKeyVisibility() {
+  ${trial(`
+  if(weather.nearAt.w>0.){
+    // Another turn for each pixel, and in each picture where many make one.
+    float turn=6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*weather.tick,vec2(.06711056,.00583715))));
+    vec2 fine=fineCover_weather(shadowWorld,turn);
+    if(fine.y>0.){
+      float kept=weather.enabled ? weather.shadow.y : .98-.30*daylight.diffusion;
+      return mix(farKeyVisibility(),cloudSun(shadowWorld)*(1.-kept*fine.x),fine.y);
+    }
+  }
+  return farKeyVisibility();
+}
+float farKeyVisibility() {`)}
   vec2 uv=(shadowWorld.xz+shadowWorld.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
   vec2 edge=min(uv,1.-uv);
   if(weather.enabled){

@@ -19,7 +19,8 @@ import { cyclopsLives } from "./rules/cyclops";
 import { grizzlyLives } from "./rules/grizzly";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
-import type { Compare, LookScenes } from "./lookScenes";
+import type { FinerScenes } from "./finerScenes";
+import { finer, type Finer } from "./finer";
 import type { SeasonMusic } from "./seasonMusic";
 import { type Cameraman, type ViewName, viewNames } from "./view/cameraman";
 import type { Show } from "./view/show";
@@ -96,13 +97,13 @@ export class StudyTools {
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
-  // The new looks: nine scenes, each of which plays by itself.
-  private looks?: LookScenes;
-  private looksBegun = false;
-  private readonly lookPace = el("look-speed") as HTMLSelectElement;
+  // The finer picture: three parts of it, each with a switch of its own.
+  private finer?: FinerScenes;
+  private finerBegun = false;
+  private readonly finerPace = el("finer-speed") as HTMLSelectElement;
   // Lent by the game: lay out a run in this land, and put somebody at its controls.
   stageAnew?: (land: number, begun: () => void) => void;
-  pilot?: (play: LookScenes["play"] | undefined) => void;
+  pilot?: (play: FinerScenes["play"] | undefined) => void;
 
   // `change` alters the game between two ticks.
   constructor(private readonly stage: Stage, private readonly show: Show, private readonly cameraman: Cameraman,
@@ -353,45 +354,66 @@ export class StudyTools {
     if (asked && this.scene.weather) { begin(asked); if (at >= 0) weather.hold(at); }
   }
   private weatherReady = false;
-  // The pick is kept in the address, for a reload and to send to somebody.
-  private async openLooks() {
-    if (!devFixtures || this.looksBegun) return;
-    this.looksBegun = true;
-    const { lookScenes, LookScenes } = await import("./lookScenes");
-    if (!this.looksBegun) return;
-    const pick = el("look-scene") as HTMLSelectElement, compare = el("look-compare") as HTMLSelectElement;
-    const looks = this.looks ??= new LookScenes(this.show, this.cameraman);
-    const begin = () => {
-      const scene = looks.scene = lookScenes.find(({ id }) => id === pick.value) ?? lookScenes[0], asks = new URL(location.href);
-      asks.searchParams.set("scene", scene.id);
-      asks.searchParams.set("look", compare.value);
+  // All of it is kept in the address, for a reload and to send to somebody.
+  private async openFiner() {
+    if (!devFixtures || this.finerBegun) return;
+    this.finerBegun = true;
+    const { finerScenes, FinerScenes } = await import("./finerScenes");
+    if (!this.finerBegun) return;
+    const pick = el("finer-scene") as HTMLSelectElement, alone = input("finer-alone"), parts = ["shadows", "steady", "bounce"] as const, boxes = parts.map(part => input(`finer-${part}`));
+    const scenes = this.finer ??= new FinerScenes(this.show, this.cameraman);
+    const keep = () => {
+      const asks = new URL(location.href);
+      asks.searchParams.set("scene", pick.value);
+      asks.searchParams.set("with", parts.filter((_, i) => boxes[i].checked).join(",") || "none");
       history.replaceState(history.state, "", asks);
-      el("look-note").textContent = scene.note;
+    };
+    const turn = () => { this.turnFiner(part => boxes[parts.indexOf(part)].checked); keep(); };
+    const begin = () => {
+      const scene = scenes.scene = finerScenes.find(({ id }) => id === pick.value) ?? finerScenes[0];
+      keep();
+      el("finer-note").textContent = scene.note;
       this.hours = scene.hour - waveHour(this.scene.wave);
       dayNight.setHour(scene.hour);
-      this.stageAnew!(looks.seed, () => looks.begin());
+      this.stageAnew!(scenes.seed, () => scenes.begin());
       this.stage.syncLighting();
     };
     if (!pick.options.length) {
-      pick.replaceChildren(...lookScenes.map(({ id, label }) => new Option(label, id)));
-      const asked = lookScenes.find(({ id }) => id === query.get("scene")), how = query.get("look");
+      pick.replaceChildren(...finerScenes.map(({ id, label }) => new Option(label, id)));
+      const asked = finerScenes.find(({ id }) => id === query.get("scene")), on = query.get("with")?.split(",");
       if (asked) pick.value = asked.id;
-      if (how && [...compare.options].some(({ value }) => value === how)) compare.value = how;
+      if (on) parts.forEach((part, i) => { boxes[i].checked = on.includes(part); });
       pick.onchange = () => { pick.blur(); begin(); };
-      compare.onchange = () => { compare.blur(); looks.compare = compare.value as Compare; };
-      this.lookPace.onchange = () => this.lookPace.blur();
-      button("look-again").onclick = () => { button("look-again").blur(); begin(); };
-      el("look-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
+      boxes.forEach(box => { box.onchange = () => { box.blur(); turn(); }; });
+      alone.onchange = () => { alone.blur(); scenes.alone = alone.checked; };
+      this.finerPace.onchange = () => this.finerPace.blur();
+      const all = button("finer-all");
+      all.onclick = () => { all.blur(); const on = !boxes.some(box => box.checked); for (const box of boxes) box.checked = on; turn(); };
+      button("finer-again").onclick = () => { button("finer-again").blur(); begin(); };
+      el("finer-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
+      // To compare without taking the eyes off the picture.
+      addEventListener("keydown", ({ key, repeat, ctrlKey, metaKey, altKey }) => {
+        if (!this.finerBegun || repeat || ctrlKey || metaKey || altKey || el("finer-tools").hidden) return;
+        if (key === "0") all.click(); else boxes[Number(key) - 1]?.click();
+      });
     }
-    looks.compare = compare.value as Compare;
-    this.pilot!(input => looks.play(input));
+    scenes.alone = alone.checked;
+    this.pilot!(input => scenes.play(input));
+    turn();
     begin();
   }
-  private closeLooks() {
-    if (!this.looksBegun) return;
-    this.looksBegun = false;
+  private turnFiner(on: (part: Finer) => boolean) {
+    const { steady } = finer;
+    for (const part of Object.keys(finer) as Finer[]) finer[part] = on(part);
+    // The sheet has other pixels than the plain picture.
+    if (steady !== finer.steady) this.stage.resize();
+  }
+  private closeFiner() {
+    if (!this.finerBegun) return;
+    this.finerBegun = false;
     this.pilot!(undefined);
-    this.looks?.end();
+    this.turnFiner(() => false);
+    this.finer?.end();
   }
   showWeather() {}
   private get id(): string { return this.scene.id; }
@@ -403,16 +425,16 @@ export class StudyTools {
   private get picksFoe() { return !!this.scene.picks && !this.scene.music; }
   private get studied() { return !!this.scene.seasons; }
   // The season that is picked. The address can ask for one.
-  get picked() { return this.scene.looks ? this.looks?.scene.season ?? "summer" : this.scene.vista ? this.vistaSeason.value as SeasonName : this.studied ? this.season.value as SeasonName : undefined; }
+  get picked() { return this.scene.finer ? this.finer?.scene.season ?? "summer" : this.scene.vista ? this.vistaSeason.value as SeasonName : this.studied ? this.season.value as SeasonName : undefined; }
   // The light of a wave, moved to the hour that the address asks for.
   // The slider of the winter study keeps it still.
-  hour(wave: number, progress?: number) { return (this.studied || this.scene.horns || this.scene.looks || this.scene.vista && !this.waves ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
+  hour(wave: number, progress?: number) { return (this.studied || this.scene.horns || this.scene.finer || this.scene.vista && !this.waves ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || this.shows || !!this.scene.looks || !!this.scene.vista && !this.waves, drill: this.shows, drillAuto: this.auto.checked, shown: this.strike,
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || this.shows || !!this.scene.finer || !!this.scene.vista && !this.waves, drill: this.shows, drillAuto: this.auto.checked, shown: this.strike,
       ...this.scene.vista && { quiet: this.vistaQuiet.valueAsNumber },
-      still: this.scene.looks ? !!this.looks?.scene.still : this.still.checked,
+      still: this.scene.finer ? !!this.finer?.scene.still : this.still.checked,
       ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
@@ -420,14 +442,14 @@ export class StudyTools {
     this.scene = fixtureOf(fixture);
     if (this.scene.campaign) return { fixture };
     if (this.scene.vista && this.vistaShoes.checked) return { fixture, study: this.settings(), gifts: ["feathered-moccasins"] };
-    if (this.scene.looks) return { fixture, study: this.settings(), gifts: [...this.looks?.scene.gifts ?? []] };
+    if (this.scene.finer) return { fixture, study: this.settings(), gifts: [] };
     const gloves = query.get("gloves") === "1" && this.pistol, point = this.picksFoe && this.point.checked;
     return { fixture, study: this.settings(), ...((gloves || point) && { gifts: [...this.scene.gifts ?? [], ...gloves ? ["gale-gloves"] as const : [], ...point ? ["grafted-point"] as const : []] }) };
   }
   // A strike is being shown, which one that is, and how fast the whole game goes there.
   private get shows() { return !!this.scene.pommel && this.demo.checked || !!this.scene.leaving && !!this.shown.value; }
   private get strike() { return this.scene.leaving && this.shown.value ? this.shown.value as "longCut" | "fend" | "parting" : "pommel"; }
-  get pace() { return devFixtures && this.scene.looks ? Number(this.lookPace.value) : devFixtures && (this.scene.pommel || this.scene.leaving) ? Number(this.speed.value) : 1; }
+  get pace() { return devFixtures && this.scene.finer ? Number(this.finerPace.value) : devFixtures && (this.scene.pommel || this.scene.leaving) ? Number(this.speed.value) : 1; }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 
   // ---- What the player sees
@@ -445,7 +467,7 @@ export class StudyTools {
     }
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     // A restart sets the scene out afresh, once it is being played.
-    this.closeLooks();
+    this.closeFiner();
     this.stage.weather?.clear();
     if (this.scene.weather) void this.openWeather();
     const { scene } = this;
@@ -495,11 +517,6 @@ export class StudyTools {
   // Once for each picture, while the game goes on.
   clocked(lifted: number, dt: number) {
     const { farLand } = this.stage;
-    if (devFixtures && this.scene.looks && this.looksBegun && this.looks) {
-      this.looks.frame(dt);
-      const now = el("look-now"), words = this.looks.on ? "With" : "Without";
-      if (now.textContent !== words) { now.textContent = words; now.toggleAttribute("data-on", this.looks.on); }
-    }
     if (!devFixtures || !farLand || !outlooksOver(this.scene)) return;
     if (this.scene.farLand) {
       // It clears up for the keeper as well, and after a fall.
@@ -641,11 +658,11 @@ export class StudyTools {
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
-    const looks = devFixtures && !!this.scene.looks && playing;
-    el("look-tools").hidden = !looks;
-    game.toggleAttribute("data-looks", looks);
+    const finest = devFixtures && !!this.scene.finer && playing;
+    el("finer-tools").hidden = !finest;
+    game.toggleAttribute("data-finer", finest);
     // After whoever asked for this fight has set it out.
-    if (looks) setTimeout(() => void this.openLooks());
+    if (finest) setTimeout(() => void this.openFiner());
     this.playing = playing;
     this.showTools();
   }
