@@ -11,6 +11,7 @@ import { Menus } from "./menus";
 import { WaitingRoom } from "./coopView";
 import { host, Party, device, reach } from "./party";
 import { Pointer } from "./pointer";
+import { TitleLook } from "./titleLook";
 import { gameplayRecorder } from "./recording";
 import { liftDescending } from "./keeperVisit";
 import { cyclopsLives, cyclopsWaking } from "./rules/cyclops";
@@ -123,6 +124,9 @@ const pointer = new Pointer(canvas, controls, hands, cameraman, {
   at: () => show.mine.at,
   resized: resize,
 });
+// The far land lies all around the title.
+const titleLook = new TitleLook(cameraman.glance, page, () => cameraman.title && mode === "ready" && !document.querySelector("dialog[open]"),
+  () => 2 * Math.tan(stage.camera.fov * Math.PI / 360) / stage.camera.zoom / canvas.clientHeight);
 const party = new Party(show, show, desk, { seed: () => seed, arrive, fall: lost, tick: playUnseen });
 const menus = new Menus(now => desk.tell(now), sound), waitingRoom = new WaitingRoom(now => desk.tell(now));
 const recorder = gameplayRecorder(canvas, sound, () => hud.summary);
@@ -529,6 +533,7 @@ function draw(dt: number) {
   } else if (dt) {
     cameraman.outward = outlooksOver(scene()) && stage.overlooks;
     cameraman.outlook = study.overlooks(mode === "ready");
+    titleLook.update(dt);
     cameraman.follow(subject(), dt);
   }
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;

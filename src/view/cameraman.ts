@@ -14,6 +14,7 @@ import { liftOf, mateOf, owns } from "../rules/fighter";
 import type { View } from "../rules/input";
 import { chimera, Downed, Dying, Entering, GiftWalk, grizzly, GrizzlyDying, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
 import { bossFalling } from "../rules/waves";
+import { Glance } from "../titleLook";
 import type { FieldView } from "./fieldView";
 import type { LiftView } from "./liftView";
 import type { Stage } from "./stage";
@@ -32,8 +33,8 @@ const titleFrame = { height: 1.7, back: 6.2, aside: -1.9 };
 // How steeply each view looks down by itself. The frames above say where the camera
 // stands at the angle they were made for, and `turnedTo` takes it to these.
 const ownAngles = { keeper: 30, run: 30, lookout: 0 };
-// How far from the fighter the land ends, in metres: in the quiet between the waves,
-// and in every other view.
+// How far from the fighter the land ends, in metres: on the title and in the quiet
+// between the waves, and in every other view.
 const ownEnds = { lookout: 20, others: 30 };
 const waist = 1;
 // Turns the view round the fighter until it looks down like this. He stays where he is
@@ -125,6 +126,8 @@ export class Cameraman implements Eyes {
   // The title is on, and shows the far land. The game begins with the way down from it.
   title = false;
   private titled = false;
+  // Where somebody looks on it. Back in the game that is undone.
+  readonly glance = new Glance();
   get descent() { return outlookFrame.down * this.climb; }
   // How far it has come up, from 0 to 1, and how fast it moves.
   private raised = 0;
@@ -136,7 +139,7 @@ export class Cameraman implements Eyes {
   private chasing = 0;
   // How far away the land ends, and where it does now.
   readonly ends = { ...ownEnds };
-  get edge() { return lerp(this.ends.others, this.ends.lookout, this.titled ? 0 : T.MathUtils.smootherstep(this.raised, 0, 1)); }
+  get edge() { return lerp(this.ends.others, this.ends.lookout, T.MathUtils.smootherstep(this.raised, 0, 1)); }
   private readonly regard = new T.Vector3();
   // Where it would be without all that. Whoever steers or hides goes by this one.
   private readonly usual = new T.PerspectiveCamera();
@@ -299,16 +302,18 @@ export class Cameraman implements Eyes {
   // above the middle. The ordinary view goes on underneath.
   private raise(dt: number) {
     const { outlook, stage: { camera, target }, yaw } = this;
-    if (this.title) { this.titled = true; this.raised = 1; this.raising = 0; }
-    if (!outlook && !this.raised) { this.titled = false; return; }
+    if (this.title) { this.titled = true; this.raised = 1; this.raising = 0; } else this.glance.settle(dt);
+    if (!outlook && !this.raised) { this.titled = false; this.glance.rest(); return; }
     this.raising = damp(this.raising, outlook ? 1 / this.climb : -1 / this.descent, 7, dt);
     this.raised = clamp(this.raised + this.raising * dt, 0, 1);
     if (this.raised === (outlook ? 1 : 0)) this.raising = 0;
     if (!this.raised) return;
     const much = T.MathUtils.smootherstep(this.raised, 0, 1);
     if (this.titled) {
-      const { height, back, aside } = titleFrame, { feet } = this, s = Math.sin(yaw), c = Math.cos(yaw), over = aside * lerp(.12, 1, smoothstep(camera.aspect, .6, 1.5));
-      this.pose(much, this.desired.set(feet.x + back * s + over * c, height, feet.z + back * c - over * s), 0, yaw, this.outlookZoom);
+      // One looks up from where one stands. To look down the camera rises round him.
+      const { feet, glance } = this, up = T.MathUtils.radToDeg(glance.pitch), way = yaw + glance.yaw, s = Math.sin(way), c = Math.cos(way);
+      const { aside } = titleFrame, { height, back } = turnedTo({ ...titleFrame, pitch: 0 }, Math.max(0, -up)), over = aside * lerp(.12, 1, smoothstep(camera.aspect, .6, 1.5));
+      this.pose(much, this.desired.set(feet.x + back * s + over * c, height, feet.z + back * c - over * s), -up, way, this.outlookZoom);
       return;
     }
     const { height, back, pitch } = turnedTo(outlookFrame, this.angles.lookout ?? ownAngles.lookout);
