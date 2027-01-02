@@ -1,9 +1,6 @@
 // Sets a page in type. The browser has laid the page out already, so each word
 // is inked where it stands there. Red in the picture is black ink, green is red
 // ink, and blue is where the copperplate pressed the paper without any.
-import band from "./band.webp";
-import block from "./block.webp";
-import tail from "./tail.webp";
 import arch from "./title.webp";
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -40,8 +37,14 @@ const inked = async (url: string) => {
   return canvas;
 };
 export const carveBlocks = async () => {
-  const [head, letter, end, front] = await Promise.all([band, block, tail, arch].map(inked));
-  return { head, letter, end, front };
+  const files = import.meta.glob<string>("./ornaments/*-{band,block,tail}.webp", { eager: true, import: "default" });
+  const [front, ...rest] = await Promise.all([arch, ...Object.values(files)].map(inked));
+  // By the name of the file, such as "oak-band".
+  const cut = new Map(Object.keys(files).map((file, i) => [file.replace(/.*\/|\.webp/g, ""), rest[i]]));
+  return (family: string) => {
+    const one = (part: string) => cut.get(`${family}-${part}`) ?? cut.get("vine-" + part)!;
+    return { front, head: one("band"), letter: one("block"), end: one("tail") };
+  };
 };
 export type Blocks = Awaited<ReturnType<typeof carveBlocks>>;
 
@@ -51,9 +54,10 @@ function inkOf(color: string) {
   return r > 2 * g + 20 ? red : r > 70 ? faint : black;
 }
 
-export function setType(dialog: HTMLElement, canvas: HTMLCanvasElement, blocks: Blocks, sharp: number, largest: number): Forme {
+export function setType(dialog: HTMLElement, canvas: HTMLCanvasElement, carved: Blocks, sharp: number, largest: number): Forme {
   const frame = dialog.getBoundingClientRect(), w = frame.width, h = Math.max(frame.height, dialog.scrollHeight);
   const scale = Math.min(sharp, largest / w, largest / h), ctx = canvas.getContext("2d", { alpha: false })!;
+  const blocks = carved(getComputedStyle(dialog).getPropertyValue("--set").trim());
   canvas.width = Math.round(w * scale);
   canvas.height = Math.round(h * scale);
   ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);

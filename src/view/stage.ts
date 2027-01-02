@@ -44,6 +44,13 @@ export interface Country {
   season?: SeasonName;
 }
 
+// The title comes into focus from a picture of the season, and the ornaments
+// beside the name of a wave go with it.
+function tellPage(season: SeasonName | undefined) {
+  const { dataset } = document.documentElement;
+  if (season) dataset.season = season; else delete dataset.season;
+}
+
 // The land, the light and the sound, and everything that a boot, a paw or a
 // blade can leave a mark on. It belongs to the screen alone: the rules work
 // out for themselves where the trees and the water are.
@@ -131,9 +138,7 @@ export class Stage {
   // A dawn return keeps the patch around the fallen sword as it was.
   plant(next: Country, clearing?: ReturnSite) {
     const { scene, ground, trees, shadows } = this, { seed, varied, grass, season } = next, now = this.country;
-    // The title comes into focus from a picture of this season.
-    const { dataset } = document.documentElement;
-    if (season) dataset.season = season; else delete dataset.season;
+    tellPage(season);
     const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass && !now.season === !season;
     this.country = { ...next, cleared: !!clearing };
     if (!same) {
@@ -243,6 +248,7 @@ export class Stage {
   turnSeason(name: SeasonName, at: { x: number; z: number }, seconds?: number) {
     if (this.season.running) return;
     const { wintry } = this.season;
+    tellPage(name);
     this.season.begin(name, at.x, at.z, seconds, this.sightFrom(at));
     if (this.season.wintry) this.snow.clear();
     else if (wintry) this.snow.shed.load(this.trees.slots);
