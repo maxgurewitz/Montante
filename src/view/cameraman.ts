@@ -28,6 +28,9 @@ const outlookFrame = { ...lookout, pitch: 1.4, down: .8 };
 const visitFrame = { height: 5.2, back: 7, aside: -3.4, pitch: 13.5 };
 // And so it goes down behind somebody who runs as fast as only the moccasins can.
 const chaseFrame = { height: 4.4, back: 8.6, pitch: 7 };
+// How steeply each view looks down by itself. The frames above say where the camera
+// stands at the angle they were made for, and `turnedTo` takes it to these.
+const ownAngles = { keeper: 30, run: chaseFrame.pitch, lookout: 0 };
 // How steeply the two of them look down, in degrees.
 export const pitches = { usual: T.MathUtils.radToDeg(Math.atan2(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead)), level: outlookFrame.pitch };
 // Every view between them, for somebody who wants to fight with more of the land
@@ -90,7 +93,7 @@ export class Cameraman implements Eyes {
   showing: ViewName = "fight";
   // How steeply that one looks down.
   get angle() {
-    const { showing, angles, stage: { camera } } = this, own = { fight: pitches.usual, keeper: visitFrame.pitch, run: chaseFrame.pitch, lookout: outlookFrame.pitch };
+    const { showing, angles, stage: { camera } } = this, own = { fight: pitches.usual, ...ownAngles };
     if (showing !== "boss") return angles[showing] ?? own[showing];
     return angles.boss ?? T.MathUtils.radToDeg(Math.asin(clamp(-camera.getWorldDirection(this.regarding).y, -1, 1)));
   }
@@ -271,7 +274,7 @@ export class Cameraman implements Eyes {
       this.pose(smoothstep(chasing, 0, 1), desired.set(at.x + back * s, height, at.z + back * c), pitch, yaw, lerp(.74, .84, wide));
     }
     if (visiting) {
-      const { height, back, pitch } = turnedTo(visitFrame, this.angles.keeper ?? visitFrame.pitch), aside = visitFrame.aside * lerp(.45, 1, wide);
+      const { height, back, pitch } = turnedTo(visitFrame, this.angles.keeper ?? ownAngles.keeper), aside = visitFrame.aside * lerp(.45, 1, wide);
       desired.set(at.x + back * s + aside * c, height, at.z + back * c - aside * s);
       const look = Math.atan2(desired.x - .5 * (at.x + regard.x), desired.z - .5 * (at.z + regard.z));
       this.pose(smoothstep(visiting, 0, 1), desired, pitch, look, lerp(.74, .92, wide));
@@ -292,7 +295,7 @@ export class Cameraman implements Eyes {
     this.raised = clamp(this.raised + this.raising * dt, 0, 1);
     if (this.raised === (outlook ? 1 : 0)) this.raising = 0;
     if (!this.raised) return;
-    const much = T.MathUtils.smootherstep(this.raised, 0, 1), { height, back, pitch } = turnedTo(outlookFrame, this.angles.lookout ?? outlookFrame.pitch);
+    const much = T.MathUtils.smootherstep(this.raised, 0, 1), { height, back, pitch } = turnedTo(outlookFrame, this.angles.lookout ?? ownAngles.lookout);
     const away = back + gameplayFrame.lead, x = target.x + away * Math.sin(yaw), z = target.z + away * Math.cos(yaw);
     this.pose(much, this.desired.set(x, height + .5 * (target.y - this.stand.aim), z), pitch, yaw, this.outlookZoom);
   }
@@ -311,7 +314,7 @@ export class Cameraman implements Eyes {
     this.setZoom(this.zoom());
     if (keeper) {
       this.returning = 1;
-      this.yaw = this.bossCamera.followKeeper(camera, target, at, keeper, keeperRange + 1.5 * sprint, dt, this.angles.keeper);
+      this.yaw = this.bossCamera.followKeeper(camera, target, at, keeper, keeperRange + 1.5 * sprint, dt, this.angles.keeper ?? (this.outward ? ownAngles.keeper : undefined));
       return;
     }
     const shakeX = Math.sin(clock * 43) * shake, shakeY = Math.cos(clock * 56) * shake;

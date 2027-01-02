@@ -34,6 +34,8 @@ export interface Fixture {
   weather?: true;
   // The far land shows whenever it is quiet. Nobody but ordinary packs comes.
   vista?: true;
+  // The far land behind the whole campaign, with all the views that show it.
+  farLand?: true;
   // There it is only for the music, of the seasons or of the bosses.
   music?: "seasons" | "bosses";
   stand?: readonly [x: number, z: number];
@@ -48,6 +50,7 @@ export const fixtures = [
   { id: "co-op", label: "Co-op", wave: 1, campaign: true, unlisted: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
   { id: "vista", label: "The far land", wave: 1, vista: true, ponds: true },
+  { id: "far-land-game", label: "The far land · full game", wave: 1, campaign: true, farLand: true },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "weather", label: "Weather of the seasons", wave: 2, repeats: true, seasons: true, weather: true, ponds: true },
   { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },
@@ -72,6 +75,9 @@ export const fixtures = [
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];
+// Long enough for the camera to go up to the horizon, stay a little and be back.
+export const outlookQuiet = 8;
+export const outlooksOver = ({ vista, farLand }: Fixture) => !!vista || !!farLand;
 export type FixtureId = typeof fixtures[number]["id"];
 // Whom a fight can be picked against. Without a name it is a mix of everyone but
 // the bosses.

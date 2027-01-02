@@ -8,11 +8,11 @@ import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
 import { drillAgain, shownOn } from "./rules/drill";
 import { destroy } from "./rules/ecs";
-import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, outlooksOver, usualFoes } from "./rules/fixtures";
 import { swingOf } from "./rules/fighter";
 import { wear } from "./rules/gifts";
 import type { Plan } from "./rules/run";
-import { arena, flying, living, openLifts, Study, Wave } from "./rules/schema";
+import { arena, flying, living, openLifts, Run, Study, Wave } from "./rules/schema";
 import { bossFalling, call, dismissKeeper, nextWave, pickFight } from "./rules/waves";
 import { centipedeLives } from "./rules/centipede";
 import { chimeraLives } from "./rules/chimera";
@@ -438,8 +438,11 @@ export class StudyTools {
     // Nobody disturbs the music until they are asked to.
     if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.scene = fixtureOf(fixture);
-    if (devFixtures && this.scene.vista) {
-      this.waves = query.get("view") === "waves";
+    this.waves = devFixtures && !!this.scene.vista && query.get("view") === "waves";
+    if (devFixtures && outlooksOver(this.scene)) {
+      this.usual = this.asked = undefined;
+      this.stage.edge = 30;
+      this.cameraman.climb = 2.4;
       void this.fetchFarLand();
     }
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
@@ -478,9 +481,11 @@ export class StudyTools {
     again.hidden = true;
     state.textContent = "The far land is loading…";
     again.onclick = () => location.reload();
+    this.showTools();
     try {
       await stage.overlook(await farLandCode!);
       state.hidden = true;
+      this.showTools();
     } catch (error) {
       console.error("The far land", error);
       state.textContent = error instanceof Error && error.name === "ShaderError" ? "This device can't draw the far land." : "The far land didn't load. There may be a newer version.";
@@ -495,7 +500,15 @@ export class StudyTools {
       const now = el("look-now"), words = this.looks.on ? "With" : "Without";
       if (now.textContent !== words) { now.textContent = words; now.toggleAttribute("data-on", this.looks.on); }
     }
-    if (!devFixtures || !farLand || !this.scene.vista) return;
+    if (!devFixtures || !farLand || !outlooksOver(this.scene)) return;
+    if (this.scene.farLand) {
+      // It clears up for the keeper as well, and after a fall.
+      farLand.fight = { fighting: Run.stage.of(arena) === "playing" && !Wave.intermission[arena] && !openLifts.count, quiet: Study.quiet[arena] };
+      farLand.haste = 1;
+      const ms = this.rate.frame(lifted);
+      if (ms && lifted === 1) farLand.timed(ms);
+      return;
+    }
     farLand.fight = this.waves ? { fighting: !Wave.intermission[arena], quiet: Study.quiet[arena] } : undefined;
     this.showAngle();
     const keeper = button("vista-keeper"), calls = openLifts.count ? "Send the keeper away" : "Call the keeper";
@@ -519,7 +532,7 @@ export class StudyTools {
   // Whether the camera is up. The button says so, until something else happens that
   // would move it.
   overlooks() {
-    if (!this.scene.vista || !this.stage.overlooks) return false;
+    if (!outlooksOver(this.scene) || !this.stage.overlooks) return false;
     const usual = this.quietEnough();
     if (usual !== this.usual) { this.usual = usual; this.asked = undefined; }
     const up = this.asked ?? usual, words = `${up ? "Lower" : "Raise"} the camera`, move = button("vista-move");
@@ -531,7 +544,7 @@ export class StudyTools {
   private quietEnough() {
     // These have views of their own, and the shoes need the usual one to start from.
     if (openLifts.count || bossFalling() || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives()) return false;
-    if (!this.waves) return !this.vistaShoes.checked;
+    if (this.scene.vista && !this.waves) return !this.vistaShoes.checked;
     const quiet = Wave.intermission[arena], { me } = this.show;
     if (!quiet) this.swung = false;
     else if (me !== undefined && swingOf(me) >= 0 && quiet > .6) this.swung = true;
@@ -632,8 +645,15 @@ export class StudyTools {
     game.toggleAttribute("data-looks", looks);
     // After whoever asked for this fight has set it out.
     if (looks) setTimeout(() => void this.openLooks());
-    const vista = devFixtures && !!this.scene.vista && playing;
-    el("vista-tools").hidden = !vista;
+    this.playing = playing;
+    this.showTools();
+  }
+  private playing = false;
+  // The full game has none of them. It only says when its far land isn't there yet.
+  private showTools() {
+    const vista = devFixtures && !!this.scene.vista && this.playing, waits = devFixtures && !!this.scene.farLand && this.playing && !el("vista-state").hidden, tools = el("vista-tools");
+    tools.hidden = !vista && !waits;
+    tools.toggleAttribute("data-waits", waits);
     game.toggleAttribute("data-vista", vista);
   }
 }

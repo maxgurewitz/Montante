@@ -661,6 +661,7 @@ small {
 :is(#combat-footer, #fairy-speech) { transition:opacity .6s; }
 /* Above the header, whose empty part would take the mouse while the keeper is there. */
 #vista-tools { z-index:6; gap:.3rem .8rem; padding:.3rem .7rem; }
+#vista-tools[data-waits] > :not(#vista-state, #vista-reload) { display:none; }
 #vista-tools button { min-width:6.5rem; font-variant:small-caps; text-transform:none; }
 #vista-tools details[open] { flex-basis:100%; }
 #vista-tools details[open]::details-content { display:flex; flex-wrap:wrap; justify-content:center; gap:.3rem .8rem; }
