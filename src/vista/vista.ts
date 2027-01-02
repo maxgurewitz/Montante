@@ -83,6 +83,8 @@ uniform float varnish;
 varying vec3 skyRay;
 const float eyeHigh=640., round=7.3e6, tau=6.2831853;
 const vec2 landSpan=vec2(${(-15 * Math.PI / 180).toFixed(6)},${(25 * Math.PI / 180).toFixed(6)}), cloudSpan=vec2(${(-Math.PI / 180).toFixed(6)},${(30 * Math.PI / 180).toFixed(6)});
+// The picture goes all the way round. Whatever is laid over it has to meet
+// itself behind the fighter, so noise fits a whole number of times into the ring.
 // What the sun gives beyond the hours at which it shines on the meadow: it
 // reaches the summits first and leaves them last.
 float dayPart(){return smoothstep(-.10,.05,daylight.solar.y);}
@@ -112,7 +114,7 @@ const vec4 chosen[8]=vec4[8](
   vec4(-1.40,.205,.210,.095), vec4(-2.30,.150,.130,.070), vec4(2.92,.085,.120,.055), vec4(.56,.030,.060,.040));
 float lightOn(float az,float rise,float far){
   // The edge of the light is ragged, for it fell through clouds.
-  vec2 rag=textureLod(ripple,vec2(az*1.3+seconds*.0006,rise*2.6),1.).rg-.5;
+  vec2 rag=textureLod(ripple,vec2(az*8./tau+seconds*.0006,rise*2.6),1.).rg-.5;
   float much=0.;
   for(int i=0;i<8;i++){
     vec4 c=chosen[i];
@@ -121,25 +123,25 @@ float lightOn(float az,float rise,float far){
     much=max(much,(1.-smoothstep(.40,1.6,length(d)))*(.86+.14*sin(seconds*.07+float(i)*2.1)));
   }
   // The clouds go by before the sun, and their shadows over the mountains.
-  float passing=textureLod(ripple,vec2(az*.62+beam.w*.0085,rise*1.1-beam.w*.0020)+rag*.08,1.).g;
+  float passing=textureLod(ripple,vec2(az*4./tau+beam.w*.0085,rise*1.1-beam.w*.0020)+rag*.08,1.).g;
   much*=mix(.16,1.12,smoothstep(.40,.58,passing))*(1.-.80*smoothstep(.25,.95,act.y));
   // Over the low land it goes in long pools, with sharp borders.
   // How far it is is only known in steps, so it may count for little.
-  vec2 q=vec2(az*1.5+beam.w*.0100,log2(far/1000.)*.34-beam.w*.0032)+rag*.10;
-  float fine=clamp(1.7*log2(far/1800.),0.,3.), n=.68*textureLod(ripple,q,1.+.6*fine).g+.32*textureLod(ripple,q*3.1+.4,1.+fine).r;
+  vec2 q=vec2(az*9./tau+beam.w*.0100,log2(far/1000.)*.34-beam.w*.0032)+rag*.10;
+  float fine=clamp(1.7*log2(far/1800.),0.,3.), n=.68*textureLod(ripple,q,1.+.6*fine).g+.32*textureLod(ripple,q*3.+.4,1.+fine).r;
   float shut=.16*smoothstep(.2,.9,act.y);
   return max(much,smoothstep(.49+shut-.035*fine,.63+shut+.045*fine,n)*(1.-smoothstep(9500.,12500.,far))*(1.-.7*smoothstep(.5,1.,act.y)));
 }
 // However dark it gets, far out over the sea the sky stands open below the clouds.
 float gapAt(float az,float rise){
   float a=az-.66; a-=tau*floor(a/tau+.5);
-  float rag=textureLod(ripple,vec2(az*.9-beam.w*.0006,rise*2.+.4),0.).g-.5;
+  float rag=textureLod(ripple,vec2(az*6./tau-beam.w*.0006,rise*2.+.4),0.).g-.5;
   return smoothstep(.45,1.,act.y)*exp(-a*a*3.2)*(1.-smoothstep(.030,.115,rise+.10*rag+.05*a*a));
 }
 // The one shaft that the storm lets through goes over the land like a finger.
 float shaftOn(float az,float rise){
   if(beam.z<=0.)return 0.;
-  vec2 rag=textureLod(ripple,vec2(az*2.1+seconds*.0015,rise*3.1),1.).rg-.5;
+  vec2 rag=textureLod(ripple,vec2(az*13./tau+seconds*.0015,rise*3.1),1.).rg-.5;
   vec2 d=(vec2(az-beam.x,rise-beam.y)+rag*vec2(.10,.07))/vec2(.125,.085);
   return beam.z*(1.-smoothstep(.35,1.45,length(d)));
 }
@@ -151,7 +153,7 @@ vec3 column(float az,float rise){
   key-=tau*floor(key/tau+.5);
   float x=az-beam.x-.42*sign(key)*min(1.,abs(key))*up, wide=.085-.07*up;
   float t=x/max(.02,wide), streak=.6*textureLod(ripple,vec2(t*.085+.2,seconds*.004),1.).r+.4*textureLod(ripple,vec2(t*.31,up*.3-seconds*.006),1.).g;
-  float cut=textureLod(ripple,vec2(az*1.3-beam.w*.0012,rise*1.9),1.).b;
+  float cut=textureLod(ripple,vec2(az*8./tau-beam.w*.0012,rise*1.9),1.).b;
   return sunColor*vec3(1.04,.98,.88)*beam.z*exp(-t*t*2.2)*smoothstep(.30,.72,streak)*smoothstep(-.05,.07,up)*(1.-smoothstep(.16,.44,up+.5*(cut-.5)))*.36;
 }
 // It rakes over the land from the sun's side, at every hour, so that each ridge
@@ -163,7 +165,7 @@ vec3 raking(vec3 ray,float remote){
 }
 // Where the sky opens: around the sun, and behind the great mountain.
 float opening(float az,float rise,float toward){
-  float a=az+.12, b=az+1.05, rag=textureLod(ripple,vec2(az*.45+seconds*.0005,rise*.9),1.).r-.5;
+  float a=az+.12, b=az+1.05, rag=textureLod(ripple,vec2(az*3./tau+seconds*.0005,rise*.9),1.).r-.5;
   a-=tau*floor(a/tau+.5); b-=tau*floor(b/tau+.5);
   float gap=max(exp(-a*a*9.-pow((rise-.22)/.20,2.)),.8*exp(-b*b*14.-pow((rise-.20)/.17,2.)));
   return smoothstep(.12,.72,max(gap,pow(toward,5.))+rag*.9);
@@ -189,12 +191,12 @@ vec3 painted(vec3 c){
 float storm(float az){
   float a=az-storming.x, b=az+1.75;
   a-=tau*floor(a/tau+.5); b-=tau*floor(b/tau+.5);
-  a+=.22*(textureLod(ripple,vec2(az*.35,beam.w*.0014),0.).r-.5);
+  a+=.22*(textureLod(ripple,vec2(az*2./tau,beam.w*.0014),0.).r-.5);
   return max(max(storming.y*exp(-a*a*3.6),.55*exp(-b*b*9.)),.62*smoothstep(.7,1.,act.y));
 }
 // Rain hangs from them in curtains.
 float rainAt(float az,float rise){
-  float s=storm(az), n=.68*textureLod(ripple,vec2(az*.9+rise*(.34+.7*act.x)+beam.w*.0016,rise*.10+seconds*.004),1.5).r+.32*textureLod(ripple,vec2(az*3.6+rise*(1.36+2.8*act.x)+beam.w*.005,rise*.22+seconds*.018),1.5).g;
+  float s=storm(az), n=.68*textureLod(ripple,vec2(az*6./tau+rise*(.34+.7*act.x)+beam.w*.0016,rise*.10+seconds*.004),1.5).r+.32*textureLod(ripple,vec2(az*23./tau+rise*(1.36+2.8*act.x)+beam.w*.005,rise*.22+seconds*.018),1.5).g;
   return s*max(act.z,.45*(1.-act.y))*smoothstep(.30,.74,n)*smoothstep(-.06,.02,rise)*(1.-smoothstep(.16,.34,rise));
 }
 vec3 gloom(){return daylight.ambient*.20+daylight.horizon*.07+daylight.direct*.022;}
@@ -215,11 +217,11 @@ vec3 shafts(float az,float rise,float far){
 // sun is low. Light, and how much is hidden.
 vec4 mist(float az,float rise,float reached){
   float high=eyeHigh+13000.*tan(rise), turn=az/tau;
-  vec2 warp=textureLod(ripple,vec2(turn*3.+beam.w*.0030,high/9000.),0.).rg-.5;
+  vec2 warp=textureLod(ripple,vec2(turn*19./tau+beam.w*.0030,high/9000.),0.).rg-.5;
   vec2 q=vec2(turn*6.+beam.w*.0065,high/3600.)+warp*.13;
   float n=.60*textureLod(ripple,q,0.).r+.28*textureLod(ripple,q*vec2(3.,2.6)+warp*.4-beam.w*vec2(.0110,0.),0.).g+.12*textureLod(ripple,q*vec2(8.,7.)+warp,0.).b;
   float over=.60*textureLod(ripple,q+vec2(0.,.045),0.).r+.28*textureLod(ripple,(q+vec2(0.,.045))*vec2(3.,2.6)+warp*.4-beam.w*vec2(.0110,0.),0.).g+.12*n;
-  float a=(high-2150.-900.*(textureLod(ripple,vec2(turn*2.+.3,.21),0.).g-.5))/(780.+900.*smoothstep(.5,.7,warp.y+.5)), b=(high-420.)/330., low=1.-smoothstep(.10,.55,daylight.solar.y);
+  float a=(high-2150.-900.*(textureLod(ripple,vec2(turn*13./tau+.3,.21),0.).g-.5))/(780.+900.*smoothstep(.5,.7,warp.y+.5)), b=(high-420.)/330., low=1.-smoothstep(.10,.55,daylight.solar.y);
   float much=smoothstep(.49,.66,n)*exp(-a*a)*.92;
   much=max(much,smoothstep(.40,.62,n)*exp(-b*b)*max(mix(.25,.85,low),.95*storming.z));
   float lit=clamp(.55+6.*(n-over),.12,1.25);
@@ -239,12 +241,12 @@ vec3 air(vec3 ray,float lit){
   return mix(shaded,low,lit)+lit*daylight.direct*(.05+.34*pow(toward,4.))*mix(.25,1.,dayPart())*vec3(1.05,.88,.66);
 }
 // Vapor lies in the air in drifts, thicker here than there.
-float vapor(float az,float rise){return .68+.64*smoothstep(.30,.70,textureLod(ripple,vec2(az*.55+seconds*.0004,rise*2.1+.1*sin(az*3.)),2.).g);}
+float vapor(float az,float rise){return .68+.64*smoothstep(.30,.70,textureLod(ripple,vec2(az*3./tau+seconds*.0004,rise*2.1+.1*sin(az*3.)),2.).g);}
 vec3 landAt(vec2 uv,vec3 ray,out float share){
   // How far it is decides how soft it is. At the skyline that is known from below.
   float soft=softness(1000.*pow(50.,max(around(when,uv,1.).b,textureLod(when,uv-vec2(0.,.010),0.).b)));
   uv+=(textureLod(ripple,uv*vec2(150.,15.),0.).rg-.5)*soft*vec2(1.5,1.1)/vec2(6144.,640.);
-  float side=atan(ray.x,-ray.z), gust=act.x*smoothstep(.42,.72,textureLod(ripple,vec2(side*2.6-beam.w*.008*(.88*cos(side)-.47*sin(side)),ray.y*4.+beam.w*.002),0.).g);
+  float side=atan(ray.x,-ray.z), gust=act.x*smoothstep(.42,.72,textureLod(ripple,vec2(side*16./tau-beam.w*.008*(.88*cos(side)-.47*sin(side)),ray.y*4.+beam.w*.002),0.).g);
   uv.x+=sin(seconds*3.1+side*1400.+ray.y*900.)*gust*.55/6144.;
   vec3 a=softly(tone,uv,soft), b=softly(shape,uv,soft), c=softly(when,uv,min(soft,1.5));
   share=smoothstep(.05,.95,b.b);
@@ -280,9 +282,9 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   float falls=smoothstep(.62,.80,min(a.r,a.b))*(1.-smoothstep(1900.,2300.,high));
   // Spray hides them here and there.
   float whole=falls;
-  falls*=.35+.65*smoothstep(.35,.6,textureLod(ripple,vec2(az*31.,high/900.),1.).g);
+  falls*=.35+.65*smoothstep(.35,.6,textureLod(ripple,vec2(az*195./tau,high/900.),1.).g);
   a*=1.-.6*(whole-falls);
-  a*=1.+falls*(.9*textureLod(ripple,vec2(az*19.,high/420.+seconds*.055),0.).b-.25);
+  a*=1.+falls*(.9*textureLod(ripple,vec2(az*119./tau,high/420.+seconds*.055),0.).b-.25);
   // In the dark the land is one mass, and hides what is in it.
   float gray=dot(a,vec3(.25,.62,.13)), leafy=smoothstep(.02,.24,(a.g-max(a.r,a.b))/max(.01,a.g))*(1.-smoothstep(.16,.42,gray));
   // A gust runs through the woods and turns up the pale side of the leaves.
@@ -538,7 +540,7 @@ vec3 heavens(vec3 ray,float az){
   }
   float gap=gapAt(az,rise);
   if(gap>0.){
-    float bars=smoothstep(.50,.70,textureLod(ripple,vec2(az*1.1-beam.w*.0009,rise*13.+.2),0.).r+.25*smoothstep(.02,.10,rise));
+    float bars=smoothstep(.50,.70,textureLod(ripple,vec2(az*7./tau-beam.w*.0009,rise*13.+.2),0.).r+.25*smoothstep(.02,.10,rise));
     vec3 open_=sunColor*mix(vec3(1.02,.93,.76)*1.02,vec3(1.,.66,.46)*.72,smoothstep(.005,.085,rise))+daylight.horizon*.22;
     color=mix(color,mix(open_,open_*vec3(.50,.44,.50),.75*bars),.92*gap);
   }
@@ -566,8 +568,8 @@ float banners(float az,float rise){
   float lat=downwind.x*cos(az)+downwind.y*sin(az); lat=(lat<0. ? -1. : 1.)*max(.40,abs(lat));
   float reach=mix(.080,.23,wind), run=beam.w*.022*lat, sum=0.;
   // It rolls as it goes, in large waves and small ones.
-  float roll=.030*(textureLod(ripple,vec2(az*1.5-run*.6,rise*1.2+beam.w*.003),1.).g-.5)+.011*(textureLod(ripple,vec2(az*5.-run*2.2,rise*4.),1.).r-.5);
-  float powder=textureLod(ripple,vec2(az*31.-run*9.,rise*47.),0.).b;
+  float roll=.030*(textureLod(ripple,vec2(az*9./tau-run*.6,rise*1.2+beam.w*.003),1.).g-.5)+.011*(textureLod(ripple,vec2(az*31./tau-run*2.2,rise*4.),1.).r-.5);
+  float powder=textureLod(ripple,vec2(az*195./tau-run*9.,rise*47.),0.).b;
   for(int i=0;i<12;i++){
     float d=(float(i)+powder)/12., from=az-lat*reach*d;
     vec3 line=textureLod(skyline,vec2(from/tau+.5,.5),0.).rgb;
@@ -577,7 +579,7 @@ float banners(float az,float rise){
     sum+=line.g*source*smoothstep(.10,.17,top)*exp(-off*off/(wide*wide))*(1.-d)*(1.-.5*d);
   }
   // Combed by the wind into long threads.
-  float y=rise-roll*2.-lat*az*.16, threads=.55*textureLod(ripple,vec2(az*1.3-run*1.1,y*11.),1.).r+.45*textureLod(ripple,vec2(az*3.4-run*2.6,y*25.),1.).g;
+  float y=rise-roll*2.-lat*sin(az)*.16, threads=.55*textureLod(ripple,vec2(az*8./tau-run*1.1,y*11.),1.).r+.45*textureLod(ripple,vec2(az*21./tau-run*2.6,y*25.),1.).g;
   return clamp(sum*.62*mix(.42,1.15,smoothstep(.34,.62,threads))*mix(.55,1.,smoothstep(.15,.5,wind)),0.,.92);
 }
 // An avalanche: a cloud of snow that grows on its way down.
@@ -585,7 +587,7 @@ float avalanche(float az,float rise){
   if(slide.z<0.)return 0.;
   float f=(slide.y-rise)/slideFall, part=slide.z, head=1.12*part*(1.6-.6*part);
   if(f<-.15 || f>1.2)return 0.;
-  vec3 b=textureLod(ripple,vec2(az*7.,rise*7.+seconds*.030),0.).rgb-.5, c=textureLod(ripple,vec2(az*21.-seconds*.01,rise*21.+seconds*.06),0.).rgb-.5;
+  vec3 b=textureLod(ripple,vec2(az*44./tau,rise*7.+seconds*.030),0.).rgb-.5, c=textureLod(ripple,vec2(az*132./tau-seconds*.01,rise*21.+seconds*.06),0.).rgb-.5;
   float x=az-slide.x-slide.w*f+.016*b.r, wide=.006+.050*max(0.,f)*(.45+.55*part);
   float body=1.-smoothstep(.35,1.15,abs(x)/wide+1.1*b.g+.7*c.g);
   return .95*body*smoothstep(head+.03,head-.06,f+.18*b.b+.06*c.r)*smoothstep(head-1.1,head-.35,f)*(1.-smoothstep(.72,1.,part));
@@ -630,14 +632,14 @@ void main(){
   if(below>0.){
     // Back and forth over one piece of forest, and larger the nearer it is.
     float big=1.+2.5*below;
-    vec2 q=vec2(az/big/.62,below/big/.062), fold=abs(fract(q*.5)*2.-1.);
+    vec2 q=vec2(abs(fract((az-2.2)/tau)-.5)*tau/big/.62,below/big/.062), fold=abs(fract(q*.5)*2.-1.);
     vec2 from=vec2((mix(-1.95,-1.33,fold.x))/tau+.5,(mix(-.098,-.036,fold.y)-landSpan.x)/(landSpan.y-landSpan.x));
-    float turned=az+1.1*textureLod(ripple,vec2(az*.9,rise*3.),2.).r;
+    float turned=az+1.1*textureLod(ripple,vec2(az*6./tau,rise*3.),2.).r;
     vec3 wood=landAt(from,vec3(sin(turned),-.13,-cos(turned)),more);
     land=mix(land,wood,smoothstep(0.,.030,below));
     share=max(share,smoothstep(0.,.012,below));
-    float wisps=textureLod(ripple,vec2(az*1.7+beam.w*.004,rise*5.),1.).g;
-    vec3 vale=(daylight.ambient*.16+daylight.horizon*.24+daylight.direct*.05)*mix(.72,1.3,textureLod(ripple,vec2(az*1.1+beam.w*.006,rise*3.2),1.).r);
+    float wisps=textureLod(ripple,vec2(az*11./tau+beam.w*.004,rise*5.),1.).g;
+    vec3 vale=(daylight.ambient*.16+daylight.horizon*.24+daylight.direct*.05)*mix(.72,1.3,textureLod(ripple,vec2(az*7./tau+beam.w*.006,rise*3.2),1.).r);
     land=mix(land,vale,clamp(smoothstep(.0,.19,below+.14*(wisps-.5))*.94,0.,1.));
   }
   if(share>.995)color=land;
