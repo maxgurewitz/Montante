@@ -1,5 +1,5 @@
 """Cuts the book's fonts down to the letters of western Europe.
-fonts.py <im-fell-dw-pica roman> <its italic> <EBGaramond[wght].ttf> <out folder>"""
+fonts.py <im-fell-dw-pica roman> <its italic> <EBGaramond[wght].ttf> <SourceSerif4[opsz,wght].ttf> <out folder>"""
 import sys
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -17,7 +17,9 @@ def cut(font, letters, features, path):
     font.save(path)
 
 
-roman, italic, garamond, out = sys.argv[1:]
+roman, italic, garamond, plain, out = sys.argv[1:]
 cut(TTFont(roman), latin, ["liga", "kern"], out + "/fell.woff2")
 cut(TTFont(italic), latin, ["liga", "kern"], out + "/fell-italic.woff2")
 cut(instantiateVariableFont(TTFont(garamond), {"wght": 520}), [*latin, 0x2766, 0x2767, 0x2619], ["liga", "kern", "lnum", "tnum", "onum", "smcp", "c2sc"], out + "/garamond.woff2")
+# The same sturdy letters at every size, because they stand over grass and mud.
+cut(instantiateVariableFont(TTFont(plain), {"wght": 470, "opsz": 14}), latin, ["liga", "kern", "lnum", "tnum", "smcp", "c2sc"], out + "/plain.woff2")

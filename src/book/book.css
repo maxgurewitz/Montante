@@ -2,6 +2,8 @@
 @font-face { font-family:"Fell"; font-style:italic; src:url("./fell-italic.woff2") format("woff2"); font-display:block; }
 /* For numbers and whatever is small: the 1 of the Fell types looks like an I. */
 @font-face { font-family:"Garamond of the book"; src:url("./garamond.woff2") format("woff2"); font-display:block; }
+/* For the main menu and whatever stands over the game: plain, and easy to read. */
+@font-face { font-family:"Over the game"; src:url("./plain.woff2") format("woff2"); font-display:block; }
 
 #book-tools {
   position:absolute; z-index:7; left:max(12px,env(safe-area-inset-left)); bottom:max(12px,env(safe-area-inset-bottom)); display:flex; gap:10px; align-items:center;
@@ -9,21 +11,23 @@
 }
 #book-tools label { display:flex; gap:6px; align-items:center; min-height:28px; cursor:pointer; }
 #book-tools input { margin:0; accent-color:#d8b77b; }
-#book-tools button { padding:4px 8px; border:1px solid #ad916d; background:#3b2f27; color:inherit; font:inherit; letter-spacing:0; text-transform:none; cursor:pointer; }
-#game:not([data-book]) :is(.book,.book-front,.book-head,.book-end,.book-aside), #game:not([data-book]) #book-tools button, #game:not([data-mode="ready"]) #book-tools button { display:none; }
+#game:not([data-book]) :is(.book-front,.book-head,.book-end,.book-aside) { display:none; }
 #game[data-controls="touch"] #book-tools { bottom:auto; top:calc(max(12px,env(safe-area-inset-top)) + 58px); }
 #game[data-controls="touch"]:is([data-mode="ready"],[data-mode="menu"]) #book-tools { top:max(6px,env(safe-area-inset-top)); left:max(6px,env(safe-area-inset-left)); }
-#game[data-controls="touch"]:has(.menu[data-page]) #book-tools { display:none; }
+#game[data-controls="touch"]:has(.menu[data-page],#waiting-room:not([hidden])) #book-tools { display:none; }
 
 #game[data-book] {
   --ink:#231711; --faint:#5b4636; --red:#97281a; --cream:#f7ead0;
-  --type:"Fell","Garamond of the book",Georgia,serif; --small:"Garamond of the book",Georgia,serif;
+  --type:"Over the game",Georgia,serif; --small:var(--type); --slant:normal;
   /* The leaves under a page, the board they lie on, and its shadow. */
   --leaves:1px 1px 0 #b79f74, 2px 2px 0 #eadcb9, 3px 3px 0 #b39a6e, 4px 4px 0 #e4d4ae, 5px 5px 0 #a98f63;
   --board:5px 5px 0 7px #4b2212, 5px 5px 0 8px #1e0c06, 8px 22px 60px 10px #0009;
   --paper:radial-gradient(ellipse at 52% 46%,#fff0 55%,#a9803f42 100%), linear-gradient(90deg,#7a5b3270,#fff0 5%), url("./paper.webp") #ecdfc0;
 
-  /* ---- Type that anything on paper shares */
+  /* ---- Only the book itself is set in the old types */
+  [data-page], #encyclopedia { --type:"Fell","Garamond of the book",Georgia,serif; --small:"Garamond of the book",Georgia,serif; --slant:italic; }
+
+  /* ---- Type that the menus share */
   .menu, .game-dialog, #waiting-sheet { color:var(--ink); font-family:var(--type); text-shadow:none; letter-spacing:0; }
   :is(.menu,.game-dialog) :is(h1,h2,h3,p,label,small,output), #waiting-sheet :is(h2,p) { color:inherit; text-shadow:none; letter-spacing:0; text-transform:none; }
   :is(.menu,.game-dialog) :is(.menu-actions,.menu-preferences) button {
@@ -33,7 +37,7 @@
   :is(.menu,.game-dialog) .menu-actions button { min-height:42px; padding:6px 30px; }
   .menu-actions button:is(#action,#confirm-new) { color:var(--red); font-size:27px; }
   :is(.menu,.game-dialog) .menu-preferences { flex-wrap:wrap; gap:0 2px; margin:0; }
-  :is(.menu,.game-dialog) .menu-preferences button { min-height:34px; padding:4px 9px; font-style:italic; font-size:18px; }
+  :is(.menu,.game-dialog) .menu-preferences button { min-height:34px; padding:4px 9px; font-style:var(--slant); font-size:18px; }
   /* A printer's leaf on either side of what is pointed at. */
   :is(.menu,.game-dialog) .menu-actions button::before, :is(.menu,.game-dialog) .menu-actions button::after {
     content:"\2766"; position:absolute; top:50%; left:4px; translate:0 -50%; font:.72em/1 var(--small); color:var(--red); opacity:0; transition:opacity .12s;
@@ -56,7 +60,7 @@
   }
   .menu:not([data-page])::before, .game-dialog:not([data-page])::before { content:""; display:block; height:auto; aspect-ratio:960 / 108; margin:0 0 18px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
   .menu h1 { margin:0 0 4px; font:36px/1.05 var(--type); font-variant:normal; }
-  .menu #subtitle { margin:0 0 12px; font:italic 20px/1.25 var(--type); }
+  .menu #subtitle { margin:0 0 12px; font:var(--slant) 20px/1.25 var(--type); }
   .menu #hint { position:static; width:auto; max-width:none; margin:10px auto 0; padding-top:10px; border-top:1px solid var(--ink); font:15px/1.3 var(--small); font-variant:normal; color:var(--faint); }
 
   /* ---- Before a game: only lettering, low over the clearing */
@@ -82,44 +86,6 @@
       #hint { margin-top:2px; padding:0; border:0; }
     }
   }
-  /* While the game loads there is nothing to see but the book. */
-  &[data-boot="loading"] {
-    .menu > :not(#boot-progress) { visibility:hidden; }
-    #boot-progress { position:fixed; z-index:4; inset:auto calc(50% - 90px) 14px; width:auto; height:6px; margin:0; background:#1c0b05; box-shadow:0 0 0 1px #b98a3c; }
-    #boot-progress::before { background:linear-gradient(#f0cd7c,#a77429); }
-  }
-
-  /* ---- The book: its cover opens on the title page, and then it is put away */
-  .book {
-    position:absolute; z-index:3; inset:0; container-type:size; display:grid; place-items:center; padding-bottom:34px; pointer-events:none;
-    visibility:hidden; opacity:0; translate:0 46px; scale:.94; transition:opacity .7s,translate .7s ease-in,scale .7s ease-in,visibility 0s .7s;
-  }
-  &[data-boot="loading"] .book, .book.shown { visibility:visible !important; opacity:1; translate:0 0; scale:1; transition:none; }
-  &:not([data-boot],[data-mode="ready"]) .book { display:none; }
-  .book-page {
-    --high:min(94cqh,(97cqw - 22px) * 4 / 3); --wide:calc(var(--high) * .75);
-    position:relative; box-sizing:border-box; width:var(--wide); height:var(--high); padding:calc(var(--high) * .33) calc(var(--wide) * .25) calc(var(--high) * .17);
-    display:flex; flex-direction:column; align-items:center; justify-content:space-between; color:var(--ink); font:calc(var(--wide) * .042)/1.22 var(--type); text-align:center; box-shadow:var(--leaves),var(--board);
-    background:radial-gradient(ellipse at 52% 46%,#fff0 60%,#a9803f3d 100%), linear-gradient(90deg,#7a5b3270,#fff0 4%), url("./title.webp") center / 100% 100%, url("./paper.webp") #fffaf0; background-blend-mode:multiply;
-    p { margin:0; }
-    b { display:block; font-weight:400; text-transform:uppercase; letter-spacing:.06em; }
-    b + b { font-size:1.3em; }
-  }
-  .book-name { color:var(--red); font-size:1.72em; line-height:1; letter-spacing:.03em; text-transform:uppercase; }
-  .book-imprint { font-style:italic; }
-  @media (max-aspect-ratio:2/3) {
-    .book-page { --high:min(96cqh,(97cqw - 16px) * 1.94); --wide:calc(var(--high) / 1.94); font-size:calc(var(--wide) * .046); background-image:radial-gradient(ellipse at 52% 46%,#fff0 60%,#a9803f3d 100%), linear-gradient(90deg,#7a5b3270,#fff0 4%), url("./title-tall.webp"), url("./paper.webp"); }
-    .book-cover { background-image:url("./cover-tall.webp"); }
-  }
-  .book-cover {
-    position:absolute; inset:-8px -14px -14px -6px;
-    background:url("./cover.webp") center / 100% 100%; border-radius:3px 6px 6px 3px; box-shadow:0 18px 50px #000a;
-    transform-origin:0 50%; transform:perspective(2600px) rotateY(-178deg); transform-style:preserve-3d; transition:transform 1.6s cubic-bezier(.45,.05,.3,1);
-  }
-  /* Its inside is lined with paper. */
-  .book-cover i { position:absolute; inset:0; background:linear-gradient(270deg,#5a3c1c80,#fff0 12%), url("./paper.webp") #e2d3ae; border:9px solid #4b2212; border-radius:inherit; box-sizing:border-box; transform:rotateY(180deg); backface-visibility:hidden; }
-  .book.shut .book-cover { transform:perspective(2600px) rotateY(0); transition:none; }
-  @media (prefers-reduced-motion:reduce) { .book, .book-cover { transition:none !important; } }
 
   /* ---- Settings, and every other dialog: a page with a woodcut at its head */
   .game-dialog {
@@ -358,11 +324,12 @@
   }
   #waiting-sheet::before { content:""; aspect-ratio:960 / 108; margin-bottom:14px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
   #waiting-title, &[data-company] h1 { margin:0; font:28px/1.15 var(--type); color:var(--ink); text-align:left; }
-  #waiting-note, &[data-company] .menu #subtitle { font:italic 19px/1.3 var(--type); color:var(--faint); text-align:left; }
+  #waiting-note, &[data-company] .menu #subtitle { font:19px/1.3 var(--type); color:var(--faint); text-align:left; }
   #waiting-room button, &[data-company] .menu-actions button { border:1.5px solid var(--ink); outline:1px solid #23171155; outline-offset:-5px; background:#fff3; color:var(--ink); font:20px/1.2 var(--type); text-align:center; }
-  #waiting-room button small { color:var(--faint); font:italic 16px/1.25 var(--type); }
+  #waiting-room button small { color:var(--faint); font:16px/1.25 var(--type); }
   #waiting-room button.main, &[data-company] .menu-actions #action { border-color:var(--ink); background:var(--ink); color:#f3e7cb; outline-color:#f3e7cb77; font-size:22px; }
-  #waiting-room button.link { border:0; outline:0; background:none; color:var(--red); font-style:italic; font-size:18px; }
+  #waiting-room button.main small { color:#dccba6; }
+  #waiting-room button.link { border:0; outline:0; background:none; color:var(--red); font-size:18px; }
   #waiting-room button#waiting-back { background:var(--paper); font-size:18px; outline:0; }
   #waiting-code { font-size:18px; }
   #waiting-code output, #waiting-join i { color:var(--ink); font-family:var(--small); font-variant-numeric:lining-nums; }
@@ -386,7 +353,7 @@
   #partner-vitals .bar i { background:repeating-linear-gradient(118deg,#0000 0 2.6px,#0005 2.6px 3.8px), var(--partner); }
   .wave { gap:16px; font:clamp(24px,3.4vw,38px)/1 var(--type); font-variant:normal; letter-spacing:.03em; visibility:visible; }
   .rule { width:clamp(34px,5vw,58px); height:auto; aspect-ratio:72 / 56; background:var(--cream); -webkit-mask:url("./finial.webp") center / 100% 100%; mask:url("./finial.webp") center / 100% 100%; }
-  .eyebrow { color:inherit; font:italic 20px/1 var(--type); letter-spacing:0; text-transform:none; }
+  .eyebrow { color:inherit; font:20px/1 var(--type); letter-spacing:0; text-transform:none; }
   .tally { gap:9px; }
   .tally strong { font:31px/1 var(--small); font-variant-numeric:lining-nums tabular-nums; }
   .tally button { border:1px solid var(--cream); outline:1px solid #f7ead066; outline-offset:-4px; background:#1d0f0a9c; color:var(--cream); }
@@ -401,13 +368,14 @@
   .pad { border:1px solid #f7ead0a8; background:radial-gradient(circle,#0000 61%,#f7ead08c 62% 63%,#0000 64%), #1d0f0a4a; box-shadow:none; }
   .pad::after { content:""; position:absolute; inset:1px; border-radius:50%; pointer-events:none; background:repeating-conic-gradient(#f7ead0b8 0 .9deg,#0000 .9deg 10deg); -webkit-mask:radial-gradient(farthest-side,#0000 88%,#000 89%); mask:radial-gradient(farthest-side,#0000 88%,#000 89%); }
   .pad i { border-color:var(--cream); background:#f7ead03d; }
-  .control span { font:italic 15px/1 var(--type); letter-spacing:0; text-transform:none; }
-  #leap { border-color:#f7ead0b8; background:#1d0f0a80; color:var(--cream); font:italic 16px/1 var(--type); letter-spacing:0; text-transform:none; }
-  /* What is said stands on slips of paper, in the ink of whoever says it. */
-  .speech, #giant-speech, #grizzly-speech { --said:#1f4a63; text-wrap:balance; padding:7px 14px; border:1px solid var(--said); border-radius:0; outline:1px solid color-mix(in srgb,var(--said) 45%,#0000); outline-offset:-4px; background:#ecdfc0; color:var(--said); font-family:var(--type); font-weight:400; font-style:italic; box-shadow:0 3px 12px #0009; }
-  #giant-speech { --said:#5e2410; font-style:normal; }
-  #grizzly-speech { --said:#7a2417; }
-  .speech::after { background:#ecdfc0; border-color:var(--said); }
+  .control span { font:15px/1 var(--type); letter-spacing:0; text-transform:none; }
+  #leap { border-color:#f7ead0b8; background:#1d0f0a80; color:var(--cream); font:16px/1 var(--type); letter-spacing:0; text-transform:none; }
+  /* What is said is white on black, so that it can be read at a glance. Only the
+     fine line around it tells who says it. */
+  .speech, #giant-speech, #grizzly-speech { --says:#8fb9d3; text-wrap:balance; padding:7px 14px; border:1px solid var(--says); border-radius:3px; background:#000; color:#fff; font-family:var(--type); font-weight:400; font-style:normal; text-shadow:none; box-shadow:0 3px 12px #0009; }
+  #giant-speech { --says:#d79a72; }
+  #grizzly-speech { --says:#d98a7c; }
+  .speech::after { background:#000; border-color:var(--says); }
   #reward-choices button { color:var(--cream); font-family:var(--type); }
   #fight-tools { top:auto; bottom:calc(max(12px,env(safe-area-inset-bottom)) + 46px); left:12px; transform:none; max-width:300px; justify-content:flex-start; }
   &[data-controls="touch"] #fight-tools { bottom:auto; top:calc(max(12px,env(safe-area-inset-top)) + 100px); }

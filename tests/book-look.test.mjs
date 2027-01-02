@@ -66,3 +66,22 @@ test("the menus and the encyclopedia are pages of one book, as large as each oth
   assert.ok(wide(css.match(/dialog\[open\]\[data-page\], \.menu\[data-page\] \{[^]*?\n  \}/)[0]));
   assert.ok(wide(css.match(/#encyclopedia \{\n[^]*?\n  \}/)[0]));
 });
+
+test("the old types are only in the book, and what stands over the game is plain", () => {
+  const outer = css.match(/#game\[data-book\] \{\n[^]*?;\n\n/)[0];
+  assert.match(outer, /--type:"Over the game"/);
+  const old = css.match(/^ *(.*) \{ --type:"Fell"/m)[1];
+  for (const page of ["[data-page]", "#encyclopedia"]) assert.ok(old.split(", ").includes(page), page);
+  const over = css.slice(css.indexOf("#waiting-sheet, &[data-company] .menu {"));
+  assert.doesNotMatch(over, /italic|"Fell"/, "slanted letters are harder to read over a fight");
+});
+
+test("what is said over the fight is white on black, without any paper", () => {
+  const said = css.match(/\.speech, #giant-speech, #grizzly-speech \{[^}]*\}/)[0];
+  assert.match(said, /background:#000; color:#fff;/);
+  for (const [rule] of css.matchAll(/(?:\.speech|#\w+-speech)[^{}]*\{[^}]*\}/g)) assert.doesNotMatch(rule, /--paper|url\(/, rule);
+});
+
+test("while the game loads there is only the clearing with the title over it, which then comes into focus", () => {
+  assert.doesNotMatch(css, /data-boot="loading"/, "the look of loading is the game's own");
+});

@@ -13,31 +13,13 @@ function make(tag: string, className: string, html = "") {
   return node;
 }
 
+// What the title page says.
 const title = `<p class="book-name">Montante</p>
   <p>or <b>The Art of the</b> <b>Great Sword,</b> <i>proved upon divers Beasts</i></p>
   <p class="book-imprint">Printed for the Keeper,<br>at the Sign of the Oak</p>`;
-// The book itself is only there while the game loads. Afterwards the clearing
-// has the screen to itself.
-const book = make("div", "book shut", `<div class="book-page">
-  ${title}
-  <div class="book-cover"><i></i></div>
-</div>`);
-book.setAttribute("aria-hidden", "true");
-const tools = make("div", "", `<label><input type="checkbox" checked> Book style</label><button type="button">Show the book again</button>`);
+const tools = make("div", "", `<label><input type="checkbox" checked> Book style</label>`), box = tools.querySelector("input")!;
 tools.id = "book-tools";
-
-const [box, again] = [tools.querySelector("input")!, tools.querySelector("button")!];
-const open = () => setTimeout(() => book.classList.remove("shut"), 900);
-let worn = false, away = 0;
 box.onchange = () => { box.blur(); show(); };
-again.onclick = () => {
-  again.blur();
-  book.classList.add("shut", "shown");
-  void import("./foley").then(({ rustle }) => setTimeout(rustle, 900, "open", .5));
-  open();
-  clearTimeout(away);
-  away = window.setTimeout(() => book.classList.remove("shown"), 5000);
-};
 // The keys belong to the fighter.
 tools.onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
 const show = () => { game.toggleAttribute("data-book", box.checked); };
@@ -86,12 +68,12 @@ function look() {
 }
 const watch = new MutationObserver(look);
 
+let worn = false;
 export function wearBook() {
   if (worn) return;
   worn = true;
-  game.append(book, tools);
+  game.append(tools);
   show();
-  open();
   compose();
   watch.observe(game, { childList: true, attributes: true, attributeFilter: ["data-book", "data-boot", "data-mode", "data-company"] });
   watch.observe(overlay, { attributes: true, attributeFilter: ["hidden"] });
