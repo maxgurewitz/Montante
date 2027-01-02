@@ -89,11 +89,7 @@ export interface Recoil {
   readonly drop: number;
   readonly air: number;
   readonly interruptedSpit?: number;
-  // How high it flies, over the whole of the phase, turning over once.
-  readonly toss?: number;
 }
-// That much of a throw is in the air.
-export const tossed = .72;
 export interface BeastMoment extends BeastMemory {
   time: number;
   // When the pose before this one was struck.
@@ -128,15 +124,9 @@ export const stepCount = ({ stride, e }: BeastMemory, rhythm: number) => Math.fl
 
 // Which of them have a body on springs like this.
 const weighs = (form: number) => form === ramFolk || form === wolfFolk || form === hyenaFolk;
-const over = new Quaternion(), about = new Vector3();
-function flyOver({ hip }: BeastRig, { x, z, phase }: Recoil, height: number) {
-  hip.position.y += 4 * height * phase * (1 - phase);
-  hip.quaternion.premultiply(over.setFromAxisAngle(about.set(z, 0, -x).normalize(), 2 * Math.PI * smooth(phase, 0, 1)));
-}
 const inPlace: Butt = { distance: 0, missed: false };
 export function poseBeast(rig: BeastRig, m: BeastMoment) {
   strikePose(rig, m);
-  if (m.recoil?.toss) flyOver(rig, m.recoil, m.recoil.toss);
   if (m.gaze) lookUp(rig, m, m.gaze * moodGaze(m.mood));
   // It grows out of the neck, with all that hangs from it.
   if (m.headSize) rig.head.scale.multiplyScalar(m.headSize);

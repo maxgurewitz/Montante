@@ -72,6 +72,10 @@ const trunkStrain = () => {
   const state = Cyclops.state.of(cyclops);
   return state === "attack" ? Cyclops.move.of(cyclops) === "sweep" ? 1 : .12 : state === "rise" ? .35 : 0;
 };
+// Head over heels about the point that lifts it, the way that it flies.
+const over = new T.Vector3(), arm = new T.Vector3();
+const tumbling = (flies: T.Vector3, point: T.Vector3, about: T.Vector3) =>
+  over.set(flies.z, 0, -flies.x).normalize().multiplyScalar(4.5).cross(arm.subVectors(point, about)).clone().add(flies);
 export class FieldView {
   readonly shots: EnemyProjectiles;
   readonly acid: VultureAcid;
@@ -543,7 +547,7 @@ export class FieldView {
     const beast = this.beasts.get(number);
     if (!beast) return;
     beast.whole = true;
-    beast.onward = new T.Vector3((large ? 7 : 10) * past.x, large ? 2.5 : 4.5, (large ? 7 : 10) * past.y);
+    beast.onward = new T.Vector3((large ? 8 : 12) * past.x, large ? 3 : 5.5, (large ? 8 : 12) * past.y);
   }
   enemyWounded(e: Entity, by: Entity) { return this.sweeps.begin(e, by); }
   enemyKilled(e: Entity, number: number, by: Entity, struck: Blow, { ranged, strike, source }: Struck): Undo | undefined {
@@ -559,7 +563,7 @@ export class FieldView {
     this.layBeast(beast, 1, false);
     const fall = remains.fall(fig, by);
     // Thrown over his shoulder it doesn't fall away from him, and every limb comes along.
-    if (beast.whole) { fall.away.set(0, 0, 0); fall.history = { velocity: (_node, _point, all) => all.clone() }; }
+    if (beast.whole) { fall.away.set(0, 0, 0); fall.history = { velocity: (_node, point, all) => tumbling(all, point, blow.point) }; }
     const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, this.flare(by, strike, source), fall, remains.store);
     return remains.add(body, this.drinker(by, true, blunt));
   }

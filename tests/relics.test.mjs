@@ -11,7 +11,6 @@ const { palmAt } = await r.load("/src/swordsmanPose.ts");
 const { greatsword } = await r.load("/src/greatsword.ts");
 const { rigOf } = await r.load("/src/rules/fighter.ts");
 const { comingAt } = await r.load("/src/rules/relics.ts");
-const { bossesSeen } = await r.load("/src/rules/companionSenses.ts");
 const formOf = species => bestiary.findIndex(entry => entry.species === species);
 const all = ["sanguine-amethyst", "grafted-point", "feathered-moccasins"];
 
@@ -66,7 +65,8 @@ function play(foes, { gifts = all, fixture = "relics", side = 1, health, speed =
   return { move: moves[0], moves, heard, names, seen, standing, lost: standing.map(e => life - (r.Health.has(e) ? r.Health.left[e] : 0)), start, count: what => names.filter(name => name === what).length, f };
 }
 const turned = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-const comes = { charge: 8 };
+// What one strike is enough for.
+const comes = { charge: 8, life: 1 };
 
 test("each needs its own gift and its own moment, and nobody has them outside their fixture", () => {
   const ram = [["goat", 6]], run = [["bull", 4.6]];
@@ -97,25 +97,32 @@ test("he kneels for whoever runs straight at him, and for nobody who walks, stan
   assert.equal(first([["hyena", 1.45], ["goat", 6]]), "pommel");
 });
 
-test("they run onto the point, and it costs them what any strike does", () => {
-  const usual = play([["goat", 3.5]], { gifts: [] }).lost[0];
+test("he only kneels for somebody whom the strike will kill", () => {
+  const first = (life, how = {}) => play([["goat", 6]], { ...comes, ticks: 1, life, ...how }).move;
+  for (const side of [1, -1]) for (const life of [.5, 1]) assert.equal(first(life, { side }), "brace", `${life} left`);
+  for (const side of [1, -1]) for (const life of [1.1, 2, 9]) assert.notEqual(first(life, { side }), "brace", `${life} left`);
+});
+
+test("they run onto the point and die on it, and fly on past him", () => {
   for (const side of [1, -1]) for (const species of ["goat", "bull", "wolf", "hyena", "crocodile"]) for (const [charge, ahead] of [[6, 5.2], [8, 5], [8, 6.2], [12, 6.6]]) {
-    const what = `${species} at ${charge} from ${ahead}`, { move, lost, count, names, seen, standing } = play([[species, ahead]], { side, charge });
+    const what = `${species} at ${charge} from ${ahead}`, { move, count, seen } = play([[species, ahead]], { ...comes, side, charge, ticks: 50 });
     assert.equal(move, "brace", what);
-    assert.equal(count("enemyHit"), 1, what);
-    assert.equal(lost[0], usual, what);
+    assert.deepEqual([count("enemyKilled"), count("enemyHit"), count("heaved")], [1, 0, 1], what);
     assert.ok(seen.some(({ kneels }) => kneels), what);
-    // At once, without a stop on the blade: it goes on past him and comes down behind.
-    const over = seen.findIndex(({ foes, at }) => foes[0].z > at.z + .5);
-    assert.ok(seen.slice(1, over).every(({ foes }, i) => foes[0].z > seen[i].foes[0].z + .03), `${what}: it stops on the way`);
-    assert.ok(seen[60].foes[0].z > seen[60].at.z, `${what}: it is in front of him still`);
-    assert.ok(names.includes("heaved") && standing.length);
   }
 });
 
-test("whoever dies of it is thrown as well", () => {
-  const { count } = play([["goat", 6]], { ...comes, life: .5 });
-  assert.deepEqual([count("heaved"), count("enemyKilled")], [1, 1]);
+test("nothing about him stands still while he waits for them", () => {
+  for (const side of [1, -1]) for (const [charge, ahead] of [[6, 5.2], [6, 5.8], [8, 6.4]]) {
+    const { seen, move } = play([["goat", ahead]], { ...comes, side, charge, ticks: 60 }), what = `${charge} from ${ahead}`;
+    assert.equal(move, "brace");
+    const tips = seen.map(({ tip }) => tip), speed = tips.slice(1).map((tip, i) => 60 * tip.distanceTo(tips[i])), set = seen.findIndex(({ tip }) => tip.y < 1.6), over = seen.findIndex(({ tip }, i) => i > set && tip.y > 3);
+    assert.ok(set > 0 && over > set, what);
+    assert.ok(Math.min(...speed.slice(0, over)) > .25, `${what}: the point stops at ${Math.min(...speed.slice(0, over))} m/s`);
+    // And then all at once.
+    const up = Math.max(...speed.slice(over - 4, over + 6)), down = Math.min(...speed.slice(over - 12, over));
+    assert.ok(up > 6 * down, `${what}: ${down} and then ${up}`);
+  }
 });
 
 test("he never stays on his knee", () => {
@@ -124,7 +131,7 @@ test("he never stays on his knee", () => {
     assert.equal(move, "brace");
     const up = seen.findIndex(({ phase }) => phase > .6);
     assert.ok(up > 0 && up < 46, `halts after ${halts}: he rises at ${up}`);
-    assert.ok(Math.max(...seen.map(({ tip }) => tip.y)) > 4, "the blade goes over");
+    assert.ok(Math.max(...seen.map(({ tip }) => tip.y)) > 3.6, "the blade goes over");
   }
 });
 
@@ -132,28 +139,6 @@ test("at a sprint the slide comes first", () => {
   for (const side of [1, -1]) {
     assert.equal(play([["goat", 5]], { ...comes, side, speed: 9, ticks: 1 }).move, "slide");
     assert.equal(play([["goat", 5]], { ...comes, side, speed: 9, gifts: all.slice(0, 2), ticks: 1 }).move, "brace");
-  }
-});
-
-test("a boss that runs him down meets the point too, and isn't thrown", () => {
-  for (const [foe, struck] of [["cyclops", "cyclopsStruck"], ["grizzly", "cut"], ["chimera", "cut"]]) {
-    const game = new r.Game().enter(), moves = [], met = [];
-    r.setInputs([r.idle()]);
-    r.layRun({ seed: 5, players: 1, fixture: "relics", gifts: ["grafted-point"], study: { foe, foeCount: 1, immortal: true } });
-    const f = r.fighterAt(0), at = r.Position.at(f);
-    let was = false;
-    for (let t = 0; t < 60 * 60 && met.length < 2; t++) {
-      r.Health.left[f] = r.Health.most[f];
-      const [boss] = bossesSeen(at), heading = boss && Math.atan2(at.x - boss.x, at.z - boss.z), ready = boss && !r.Wheeling.has(f);
-      if (ready) r.setYaw(f, heading);
-      r.listen(name => { if (name === struck && r.Bracing.has(f)) met.push(name); assert.notEqual(name, "heaved"); });
-      r.advance([{ ...r.idle(), acts: !t ? [{ k: "begin" }] : ready && comingAt(f, heading) ? [{ k: "strike", heading }] : [] }]);
-      r.listen(undefined);
-      game.enter();
-      if (r.Wheeling.has(f) && !was) moves.push(r.Wheeling.attack.of(f));
-      was = r.Wheeling.has(f);
-    }
-    assert.ok(moves.includes("brace") && met.length >= 2, `${foe}: ${moves} ${met.length}`);
   }
 });
 

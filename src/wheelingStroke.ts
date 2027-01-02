@@ -120,10 +120,11 @@ const slidingCut = {
   pitch: [0, .34, .05, -.10, -.16, -.14, .04, .36],
 };
 // Up from one knee with somebody on the blade, over the shoulder on the far side and
-// round behind it. Until then it lies where the pose puts it (src/swordsmanPose.ts).
+// down into the guard there. Until then it lies where the pose puts it
+// (src/swordsmanPose.ts).
 const heave = {
-  yaw: [0, .30, .02, 0, 0, -.55, -2.35, -2.50],
-  pitch: [0, .46, .42, .42, .42, 1.22, .98, .52],
+  yaw: [0, 1.20, .50, .10, .04, -.34, -1.30, -1.84],
+  pitch: [0, .36, .22, .30, .42, 1.06, 1.00, .58],
 };
 // What follows a kill. Written like the cuts, for one that goes from his right to
 // his left. The sword has just come round, and what it has left goes into the next.
@@ -318,6 +319,8 @@ export const wheelingStroke = {
   size: num(), snap: num(),
   // Where the pommel has to come down: how high, and how far in front of him.
   skullHeight: num(1.5), skullAway: num(.8),
+  // How high the chest is that runs onto the point.
+  chestHeight: num(1.1),
   // Which way he slides, and how fast that strike goes: it keeps time with him, or
   // with whoever runs onto the blade.
   slideYaw: num(), slideRate: num(1),
@@ -468,7 +471,7 @@ export function wheelImpactPulse(wheel: WheelingStroke, e: number) {
   // The long way round is fast before the cut as well.
   if (wheelGoesOn(wheel, e) && wheel.phase[e] < wheelContact(wheel, e)) return 1;
   // The point is down in no time, and up again as quickly.
-  if (wheelBracing(wheel, e)) return wheel.phase[e] < .80 ? 1 : 0;
+  if (wheelBracing(wheel, e)) return 1;
   const offset = (wheel.phase[e] - wheelContact(wheel, e)) / .135;
   return Math.max(0, 1 - offset * offset) ** 2;
 }
@@ -620,10 +623,10 @@ export function wheelSlide(wheel: WheelingStroke, e: number) {
   return wheelSliding(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .01, .27) * (1 - MathUtils.smootherstep(wheel.phase[e], .66, .93)) : 0;
 }
 
-// From when on he is down, and when he heaves. In between nothing moves, and it
-// takes as long as they need to get there.
+// From when on the point is set, and when he heaves. In between he sinks further and
+// leans into it, and that takes as long as they need to get there.
 export const braced = { from: .27, until: .47 } as const;
-// Down facing them, and a little way round with them for as long as he kneels.
+// Down facing them, and a little way round with them for as long as he sinks.
 export function aimBrace(wheel: WheelingStroke, e: number, yaw: number, rate: number, dt: number, first = false) {
   if (first) {
     wheel.spinStart[e] = wheel.facing[e];
@@ -633,8 +636,6 @@ export function aimBrace(wheel: WheelingStroke, e: number, yaw: number, rate: nu
   wheel.spinBearing[e] += MathUtils.clamp(shortest(yaw - wheel.spinBearing[e]), -most, most);
   wheel.slideRate[e] = rate;
 }
-// They are on the blade, or won't be any more.
-export function heaveNow(wheel: WheelingStroke, e: number) { wheel.clock[e] = Math.max(wheel.clock[e], braced.until); }
 function advanceWheelBrace(wheel: WheelingStroke, e: number, dt: number) {
   wheel.phase[e] = wheel.clock[e];
   const yaw = MathUtils.lerp(wheel.spinStart[e], wheel.spinBearing[e], MathUtils.smootherstep(wheel.clock[e], 0, .24));
@@ -643,12 +644,27 @@ function advanceWheelBrace(wheel: WheelingStroke, e: number, dt: number) {
   wheel.spinWeight[e] = 0;
   if (!wheel.queued.of(e)) wheel.target[e] = yaw;
 }
-export function wheelKneel(wheel: WheelingStroke, e: number) {
-  return wheelBracing(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .01, braced.from - .02) * (1 - MathUtils.smootherstep(wheel.phase[e], braced.until, .68)) : 0;
-}
-// The blade leaves before the knee does.
-export function wheelPlanted(wheel: WheelingStroke, e: number) {
-  return wheelBracing(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .01, braced.from - .03) * (1 - MathUtils.smootherstep(wheel.phase[e], braced.until, .58)) : 0;
+// How far he is down, from the ground up: his legs let go of it before his chest does,
+// his chest before his hands, and the blade comes last.
+type Kneel = { level: number; legs: number; chest: number; hands: number; blade: number; sunk: number; hit: number; thrown: number };
+const upright: Kneel = { level: 0, legs: 0, chest: 0, hands: 0, blade: 0, sunk: 0, hit: 0, thrown: 0 };
+export function wheelKneel(wheel: WheelingStroke, e: number): Kneel {
+  if (!wheelBracing(wheel, e)) return upright;
+  const a = wheel.phase[e], ease = MathUtils.smootherstep, { until } = braced;
+  return {
+    // From his back foot to their chest, which is about this far off.
+    level: MathUtils.clamp(Math.atan((wheel.chestHeight[e] - .2) / 3.6), .14, .42) + .35 * ease(a, until - .02, .66),
+    legs: ease(a, 0, .30) * (1 - ease(a, until + .01, .68)),
+    chest: ease(a, .02, .36) * (1 - ease(a, until + .03, .72)),
+    hands: ease(a, .02, .34) * (1 - ease(a, until + .01, .72)),
+    blade: ease(a, .03, .40) * (1 - ease(a, until + .01, .76)),
+    // Deeper and further into it for as long as he waits.
+    sunk: MathUtils.smoothstep(a, .10, until + .02),
+    // Their weight arrives, and drives him back onto his heel.
+    hit: ease(a, until - .02, until + .05) * (1 - ease(a, until + .06, until + .15)),
+    // All of him goes round after the blade, and catches itself.
+    thrown: ease(a, until + .06, .74) * (1 - ease(a, .76, 1)),
+  };
 }
 
 function advanceWheelSpin(wheel: WheelingStroke, e: number, dt: number) {

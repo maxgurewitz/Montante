@@ -1,3 +1,4 @@
+import { amethystLight } from "./greatsword";
 import { killFlash, killGrade } from "./killFlash";
 import * as T from "three";
 
@@ -91,7 +92,7 @@ export class AirWake {
           vec3 c=texture2D(sceneColor,warped).rgb;
           float crest=exp(-22.*(across-.27)*(across-.27));
           c+=vec3(.14,.16,.17)*(crest+billow*(.16+.75*crest))*air;
-          c=mix(c,c*.55+vec3(.95,.012,.03),.8*drunk*air);
+          c=mix(c,c*.55+${amethystLight},.8*drunk*air);
           gl_FragColor=vec4(gradeScene(c),air*mix(.78,1.,drunk));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

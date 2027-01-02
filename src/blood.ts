@@ -270,9 +270,9 @@ type ReturnArc = {
   wind?:number;
 };
 const dropsPerJet = 3;
-// What is drawn up the hilt: so many drops, one behind the other, and so often
-// round it. The last ones are there when the last jet would be.
-const windingDrops = 54, windings = 2.7, windingFlight = .36, windingFrom = .33;
+// What is drawn up the hilt: so many drops in two streams, how often each goes round
+// it and how long that takes, and how long more of it follows.
+const windingDrops = 56, windings = 1, windingFlight = 1.1, windingFrom = .08, windingLasts = .7, windingStretch = 1.7;
 type Drop = { p:T.Vector3; v:T.Vector3; radius:number; deposit:number; arc?:ReturnArc };
 type Pool = { p: T.Vector3; area: number; shown: number; yaw: number };
 
@@ -401,32 +401,33 @@ export class BloodSpill {
   }
   get isReturning() { return this.returning>0; }
 
-  // The stone is right above the skull, and the blood goes straight there.
-  private windUp(receiver: BloodReceiver, from: T.Vector3) {
+  // Two thin streams climb the hilt without haste, one behind the other round it.
+  // They cling to the sword, wherever it goes meanwhile.
+  private windUp(receiver: BloodReceiver) {
     if (this.receiver || this.age > 0 || !receiver.alive()) return;
     this.receiver = receiver;
-    const last = jetTurnsAt(returningJets - 1) + jetFlight(returningJets - 1);
     for (let i = 0; i < windingDrops; i++) {
-      const arrives = windingFrom + (last - windingFrom) * i / (windingDrops - 1), start = from.clone();
-      start.x += (Math.random() - .5) * .16; start.y += (Math.random() - .3) * .12; start.z += (Math.random() - .5) * .16;
-      const radius = .030 + .014 * Math.random();
-      this.drops.push({ p: start.clone(), v: new T.Vector3(), radius: 0, deposit: 0,
-        arc: { start, control: start, curl: start, turnAt: arrives - windingFlight > 0 ? arrives - windingFlight : 0, duration: Math.min(arrives, windingFlight), radius, heal: 0, wind: i % 2 * Math.PI + i * .11 } });
+      const along = i / (windingDrops - 1), at = new T.Vector3();
+      this.drops.push({ p: at, v: new T.Vector3(), radius: 0, deposit: 0,
+        arc: { start: at, control: at, curl: at, turnAt: windingFrom + windingLasts * along, duration: windingFlight,
+          radius: .012 + .013 * Math.sin(Math.PI * (.12 + .76 * along)) + .004 * Math.random(), heal: 0, wind: i % 2 * Math.PI } });
       this.returning++;
     }
   }
-  private followWind(drop: Drop, arc: ReturnArc, dt: number) {
-    const t = Math.min(1, (this.age - arc.turnAt) / arc.duration), up = T.MathUtils.smoothstep(t, .10, 1);
-    const round = arc.wind! + 2 * Math.PI * windings * t * (.6 + .4 * t), wide = .04 + .25 * Math.sin(Math.PI * Math.min(1, .25 + .75 * t)) * (1 - .55 * t);
-    this.receiver!.sword!.localToWorld(this.temp.set(wide * Math.cos(round), T.MathUtils.lerp(greatsword.pommel - .03, amethystSeat.y, up), wide * Math.sin(round)));
-    this.temp.lerp(arc.start, 1 - T.MathUtils.smoothstep(t, 0, .38));
-    if (dt > 0) drop.v.subVectors(this.temp, drop.p).divideScalar(dt);
-    drop.p.copy(this.temp);
-    drop.radius = arc.radius * T.MathUtils.smoothstep(t, 0, .12) * (1 - .5 * T.MathUtils.smoothstep(t, .8, 1));
+  private onHilt(t: number, wind: number, out: T.Vector3) {
+    const round = wind + 2 * Math.PI * windings * t, wide = .045 + .075 * Math.sin(Math.PI * Math.min(1, .08 + .92 * t));
+    return this.receiver!.sword!.localToWorld(out.set(wide * Math.cos(round), T.MathUtils.lerp(greatsword.pommel, amethystSeat.y, t), wide * Math.sin(round)));
+  }
+  private followWind(drop: Drop, arc: ReturnArc) {
+    const t = Math.min(1, (this.age - arc.turnAt) / arc.duration);
+    this.onHilt(t, arc.wind!, drop.p);
+    // It lies along the stream, and not along the way that the sword flies.
+    this.onHilt(t + .02, arc.wind!, drop.v).sub(drop.p).setLength(windingStretch);
+    drop.radius = arc.radius * T.MathUtils.smoothstep(t, 0, .10) * (1 - .6 * T.MathUtils.smoothstep(t, .88, 1));
     return t === 1;
   }
   recall(receiver: BloodReceiver) {
-    if (receiver.winds && this.drops.length) { this.windUp(receiver, this.drops[0].p); return; }
+    if (receiver.winds && this.drops.length) { this.windUp(receiver); return; }
     if (!this.lethal || this.receiver || this.age > 0 || !receiver.alive()) return;
     this.receiver = receiver;
     // Draw four jets out of the fatal fan. Their satellite drops follow a
@@ -592,7 +593,7 @@ export class BloodSpill {
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       if(d.arc && this.age>=d.arc.turnAt){
-        if(d.arc.wind===undefined ? this.followArc(d,d.arc,dt) : this.followWind(d,d.arc,dt)){
+        if(d.arc.wind===undefined ? this.followArc(d,d.arc,dt) : this.followWind(d,d.arc)){
           if(d.arc.heal || d.arc.wind!==undefined)this.receiver!.absorb(d.arc.heal);
           if(--this.returning===0)this.receiver=undefined;
           this.drops.splice(i,1);

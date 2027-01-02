@@ -106,13 +106,8 @@ export function bossAimPoint(from: Vector3, reach: number, within: (point: Vecto
 // An attack that is over, or that was broken off, leaves its boss open.
 export function exposeBosses(dt: number) {
   if (!Study.answers[arena]) return;
-  for (const { id, x, z, landsIn } of bossesSeen()) {
-    const known = Exposed.has(id);
+  for (const { id, landsIn } of bossesSeen()) {
     Exposed.ensure(id);
-    const was = Exposed.was.at(id), pace = Exposed.pace.at(id), far = known ? Math.hypot(x - was.x, z - was.y) : Infinity;
-    // Put somewhere else, it hasn't run there.
-    if (far > 30 * dt) pace.set(0, 0); else pace.set(MathUtils.damp(pace.x, (x - was.x) / dt, 20, dt), MathUtils.damp(pace.y, (z - was.y) / dt, 20, dt));
-    was.set(x, z);
     if (landsIn !== undefined) Exposed.left[id] = openSeconds;
     else Exposed.left[id] = Math.max(0, Exposed.left[id] - dt);
     Exposed.striking[id] = Number(landsIn !== undefined);
