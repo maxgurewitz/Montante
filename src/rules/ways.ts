@@ -7,7 +7,7 @@ import { everyFighter, isStanding } from "./fighter";
 import { heading, turnTo } from "./footing";
 import { shove, strikeHero } from "./hits";
 import { land } from "./land";
-import { inView } from "./hunting";
+import { inPicture, inView, looksNow } from "./hunting";
 import { roll } from "./luck";
 import { Acting, type ActKind, arena, Attacking, type AttackKind, Clock, Enemy, Facing, Health, living, Position, Reeling, Runner, seatOf, Temper, Velocity } from "./schema";
 import { act, actOf, actSeconds, actShare, distanceTo, type Move, offFront, soon } from "./temper";
@@ -223,7 +223,10 @@ function lurk(e: Entity, prey: Entity, dt: number) {
   const aims = Math.abs(turnTo(Facing.yaw[e], toward(e, Position.x[prey], Position.z[prey]))) < .45;
   // Nobody came. It doesn't try that again for a while.
   if (Acting.age[e] > patience) return leave(18 + 8 * roll(e));
-  if (Acting.age[e] < .7 || d > 6.3 || !aims) return false;
+  if (Acting.age[e] < .7 || d > 6.3 || !aims || !looksNow()) return false;
+  // Out of the picture it would spring from nowhere. It gives you a moment to come
+  // into view, and then goes at you without an ambush.
+  if (!inPicture(prey, e)) return Acting.age[e] > 1.5 && leave(8 + 4 * roll(e));
   // Out it comes. Its own windup is the warning.
   Temper.springs[e] = 1;
   Enemy.timer[e] = 0;

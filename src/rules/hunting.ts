@@ -14,7 +14,7 @@ import { cameraOf, viewOf } from "./input";
 import { Acting, arena, Attacking, Clock, Beast, Archer, enemies, Enemy, Facing, Health, living, Melee, partnerOf, Position, Reeling, Runner, seatOf,
   Velocity, Wave, Whirling, type AttackKind, Temper } from "./schema";
 import { eagerness, facesAway, feints, hasTemper, openingOf, planMove, prowlTurn, slippedAway } from "./temper";
-import { chargesFrom, commits, isApe, isBull, isRam, overture, ploughs, raves, spirit, yawFor } from "./ways";
+import { buttsFrom, chargesFrom, commits, isApe, isBull, isRam, overture, ploughs, raves, spirit, yawFor } from "./ways";
 import { wood } from "./wood";
 
 // How the ordinary enemies pick someone, close in and move.
@@ -93,6 +93,23 @@ export function inView(seat: number, at: Vector3, height: number) {
   onScreen.set(at.x, at.y + height, at.z).project(cameraOf(seat));
   return Math.abs(onScreen.x) < .87 && Math.abs(onScreen.y) < .74 && Math.abs(onScreen.z) < 1;
 }
+// Nobody is struck by something that they had no chance to see coming. Whoever
+// means to run, bite or pounce winds up inside the picture, and until then comes
+// closer, as the fighter is always in the middle of it. Anyone who throws or shoots
+// has to be in it as well.
+//
+//   about to strike ──► in the picture? ──► yes: winds up
+//                          ▲                no: comes straight in (see steer)
+//                          └── looks again six times a second
+//
+// A look at a partner's picture can mean playing the last moments again, so all of
+// them look on the same ticks.
+export const looksNow = () => Clock.tick[arena] % 10 === 0;
+export function inPicture(prey: Entity, e: Entity) {
+  onScreen.copy(Position.at(e)).setY(Position.y[e] + .9).project(cameraOf(seatOf(prey)));
+  return Math.abs(onScreen.x) < .92 && Math.abs(onScreen.y) < .88;
+}
+const comesInto = 1.5;
 // Look the prey over: which attack would reach, and is this the moment?
 export function sizeUp(dt: number) {
   for (const e of hunting) {
@@ -119,7 +136,11 @@ export function sizeUp(dt: number) {
     Hunt.range[e] = range;
     Hunt.close[e] = Number(close);
     Hunt.evading[e] = Number(evading);
-    Hunt.ready[e] = Number(distance <= range && (close || byHand) && Wave.packLead[arena] <= 0 && Enemy.timer[e] <= 0 && !evading && !Acting.has(e) &&
+    // From farther off a ram has its own way to do this (see runUp).
+    const strikes = (!choice || byHand) && distance <= (isRam(e) ? buttsFrom : range) && Enemy.timer[e] < .5 && !Acting.has(e);
+    if (!strikes) Enemy.sight[e] = 0;
+    else if (looksNow()) Enemy.sight[e] = inPicture(prey, e) ? 1 : 2;
+    Hunt.ready[e] = Number(distance <= range && (close || byHand) && (!strikes || Enemy.sight[e] === 1) && Wave.packLead[arena] <= 0 && Enemy.timer[e] <= 0 && !evading && !Acting.has(e) &&
       Math.abs(turnTo(Facing.yaw[e], toward)) < .5);
   }
 }
@@ -192,6 +213,9 @@ export function steer(dt: number) {
     }
     const plan = !evading && (!Hunt.choice.of(e) || isApe(e)) ? planMove(e, prey, range) : undefined;
     if (plan) { vx = plan.x; vz = plan.z; }
+    // It can't be seen from there.
+    const comes = Enemy.sight[e] === 2 && !evading && (Temper.called[e] === 1 || isApe(e));
+    if (comes) { const near = clamp((d - comesInto) * .95, 0, 1); vx = near * dx / d; vz = near * dz / d; }
     let crowded = 0;
     if (!ploughs(e)) for (const other of living.enemies) {
       if (other === e) continue;
