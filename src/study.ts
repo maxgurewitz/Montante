@@ -12,7 +12,7 @@ import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hor
 import { wear } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, openLifts, Run, Study, Wave } from "./rules/schema";
-import { bossFalling, call, dismissKeeper, nextWave, pickFight } from "./rules/waves";
+import { bossFalling, bossNext, call, dismissKeeper, nextWave, pickFight, quietFor } from "./rules/waves";
 import { centipedeLives } from "./rules/centipede";
 import { chimeraLives } from "./rules/chimera";
 import { cyclopsLives } from "./rules/cyclops";
@@ -522,7 +522,7 @@ export class StudyTools {
     if (!devFixtures || !farLand || !outlooksOver(this.scene)) return;
     if (this.scene.farLand) {
       // It clears up for the keeper as well, and after a fall.
-      farLand.fight = { fighting: this.playing && Run.stage.of(arena) === "playing" && !Wave.intermission[arena] && !openLifts.count, quiet: Study.quiet[arena] };
+      farLand.fight = { fighting: this.playing && Run.stage.of(arena) === "playing" && !Wave.intermission[arena] && !openLifts.count, quiet: quietFor() };
       farLand.haste = 1;
       const ms = this.rate.frame(lifted);
       if (ms && lifted === 1) farLand.timed(ms);
@@ -567,6 +567,7 @@ export class StudyTools {
     if (openLifts.count || bossFalling() || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives()) return false;
     if (this.scene.vista && !this.waves) return !this.vistaShoes.checked;
     // Somebody who swings on after the last kill, or at the air, still gets to see it.
+    if (bossNext()) return false;
     const quiet = Wave.intermission[arena];
     return quiet > .6 && quiet < Study.quiet[arena] - 1.2 - this.cameraman.descent;
   }

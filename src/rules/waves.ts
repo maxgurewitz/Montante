@@ -104,6 +104,11 @@ export function call(boss: BossKind | undefined) {
 }
 // The keeper goes at once, and takes his gifts along.
 export function dismissKeeper() { for (const f of everyFighter()) closeLift(f); }
+// A boss comes as soon as in the ordinary game. The view doesn't lift before him.
+export const bossNext = () => isBossWave(Wave.number[arena] + 1) && !fixture().vista;
+const beforeBoss = 2.8;
+export const quietFor = () => bossNext() ? Math.min(beforeBoss, Study.quiet[arena]) : Study.quiet[arena];
+
 export function nextWave(staged = false, lead = 0) {
   const scene = fixture();
   Wave.packLead[arena] = lead;
@@ -228,7 +233,7 @@ export function advanceWave(dt: number) {
   if (Wave.intermission[arena] === 0 && (scene.picks || !isBossWave(Wave.number[arena])))
     for (const f of everyFighter()) startRefill(f, "wave", scene.picks || scene.vista ? maxHealth : waveHealTarget(Wave.number[arena], healthOf(f), maxHealth));
   Wave.intermission[arena] += dt;
-  if (Wave.intermission[arena] <= Study.quiet[arena] || everyFighter().some(f => Refill.has(f))) return;
+  if (Wave.intermission[arena] <= quietFor() || everyFighter().some(f => Refill.has(f))) return;
   // On one machine the music may finish its bar first.
   const { score } = inputOf(0);
   if (scene.vista && !Wave.size[arena]) Wave.number[arena]--;

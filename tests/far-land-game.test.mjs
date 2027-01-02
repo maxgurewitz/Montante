@@ -40,3 +40,18 @@ test("it never touches the run that is kept, and goes on after a night", () => {
   assert.deepEqual(now.does.map(({ k }) => k), ["night"]);
   assert.equal(now.kept.solo, solo);
 });
+
+test("the long quiet is only for packs, and a boss comes as soon as ever", async () => {
+  const waves = await rules.load("/src/rules/waves.ts"), { Study, Wave } = rules;
+  const quiet = (fixture, wave) => {
+    new rules.Game().enter();
+    rules.setInputs([rules.idle()]);
+    rules.layRun({ seed: 1, players: 1, fixture });
+    Wave.number[rules.arena] = wave;
+    return [waves.quietFor(), Study.quiet[rules.arena]];
+  };
+  for (const wave of [1, 2, 3, 5, 6]) assert.equal(quiet("far-land-game", wave)[0], 10);
+  for (const wave of [4, 9, 14]) assert.equal(quiet("far-land-game", wave)[0], quiet(undefined, wave)[0]);
+  const [now, always] = quiet(undefined, 4);
+  assert.equal(now, always);
+});
