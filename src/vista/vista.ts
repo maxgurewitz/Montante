@@ -94,15 +94,24 @@ const vec2 landSpan=vec2(${(-15 * Math.PI / 180).toFixed(6)},${(25 * Math.PI / 1
 float dayPart(){return smoothstep(-.10,.05,daylight.solar.y);}
 vec2 dx,dy;
 vec4 around(sampler2D map,vec2 uv,float across){return textureGrad(map,uv,dx*vec2(1.,across),dy*vec2(1.,across));}
-// Nothing far away is sharp. The eye rests on what is near, and a painter lets
-// the rest go: soft edges, in dabs rather than in points.
+// The nearer hills are as sharp as the picture allows. Behind them a painter lets
+// go, more and more: soft edges, in dabs rather than in points.
 vec3 softly(sampler2D map,vec2 uv,float wide){
   const vec2 texel=1./vec2(6144.,640.);
-  float across=max(wide,length(dx/texel)*.9), lod=max(0.,log2(across));
+  float across=max(wide,length(dx/texel)*mix(.5,.9,min(1.,wide))), lod=max(0.,log2(across));
   vec2 a=texel*across*vec2(.62,.22), b=texel*across*vec2(-.22,.62);
   return .25*(textureLod(map,uv+a,lod).rgb+textureLod(map,uv-a,lod).rgb+textureLod(map,uv+b,lod).rgb+textureLod(map,uv-b,lod).rgb);
 }
-float softness(float far){return clamp(1.15*log2(far/4500.),0.,3.5);}
+float softness(float far){return clamp(1.15*log2(far/4500.),0.,3.5)*smoothstep(5000.,12500.,far);}
+// The picture of the land is coarser than a good screen. So treetops and rough stone
+// are drawn into the near part of it as it is seen: how bright they are, and which
+// way they lean. The nearer they are, the larger.
+vec3 grain(vec2 uv,float far){
+  float less=smoothstep(1500.,6500.,far);
+  const vec2 big=vec2(90.,9.4), small=vec2(210.,21.9);
+  vec3 a=textureGrad(ripple,uv*big,dx*big,dy*big).bag, b=textureGrad(ripple,uv*small+.37,dx*small,dy*small).bag;
+  return (mix(a,b,.35+.65*less)+.5*b-.75)*(1.-smoothstep(6000.,12000.,far));
+}
 // Shadows of clouds that drift over land and sea.
 float shadeAt(vec2 p){
   vec2 q=p/15000.+seconds*vec2(.00045,-.00018);
@@ -321,8 +330,16 @@ vec3 landAt(vec2 uv,vec3 ray,out float share){
   a.b=min(a.b,1.2*max(a.r,a.g));
   a=mix(a,vec3(.03,.05,.05),wet);
   vec2 lean=b.rg*2.-1.;
+  float far=1000.*pow(50.,c.b), crisp=1.-smoothstep(5000.,11000.,far);
+  // Woods are rough, and open grass and bare rock much less so.
+  vec3 around_=textureLod(tone,uv,2.5).rgb;
+  float woods=smoothstep(.10,.34,(around_.g-max(around_.r,around_.b))/max(.01,around_.g))*(1.-smoothstep(.09,.20,dot(around_,eyeful)));
+  vec3 rough=grain(uv,far)*(1.-wet)*mix(.22,1.,woods);
+  a=max(a*.35,a+(a-textureLod(tone,uv,1.8).rgb)*.8*crisp);
+  a*=max(.3,1.+1.9*rough.x);
+  lean=clamp(lean+.85*rough.yz,-.95,.95);
   vec3 n=normalize(vec3(lean.x,sqrt(max(.0,1.-dot(lean,lean))),-lean.y));
-  float far=1000.*pow(50.,c.b), high=max(0.,eyeHigh+far*ray.y);
+  float high=max(0.,eyeHigh+far*ray.y);
   vec2 p=ray.xz*far;
   float from=5.6+c.r*6.4, until=12.+c.g*6.4;
   float shone=smoothstep(from-.10,from+.14,hour)*(1.-smoothstep(until-.14,until+.10,hour));
@@ -770,11 +787,11 @@ void main(){
 
 const summerLeaf = new T.Vector3(1.06, 1.27, .44);
 
-// The far land is painted into a picture of its own, for it costs a lot. It is
-// smaller than the screen, for far things are soft, and each frame paints only
-// half of it. The sky in the scene then shows the last whole picture, turned to
+// The far land is painted into a picture of its own, for it costs a lot. Each frame
+// paints only a part of it. While the camera moves it is smaller than the screen. Once
+// it holds still the picture is as fine as the screen, and only takes more frames. The sky in the scene then shows the last whole picture, turned to
 // where the camera looks by now.
-const margin = 1.08, most = .8, least = .34, halves = 2;
+const margin = 1.08, usual = .8, least = .34, halves = 2, mostParts = 8;
 class Picture {
   readonly view = new T.Matrix4();
   // How much of the target is painted.
@@ -791,14 +808,17 @@ export class Vista {
   ahead = 0;
   drama: Drama;
   // How large the picture is against the screen. It shrinks on a slow device.
-  detail = most;
+  detail = usual;
   private readonly uniforms;
   private readonly pane = { picture: { value: null as T.Texture | null }, seen: { value: new T.Matrix4() }, part: { value: new T.Vector2() } };
   private shown = new Picture();
   private next = new Picture();
   private done = halves;
-  // When the picture that is being painted was begun.
-  private begun = NaN;
+  // In how many parts it is painted, and when the latest one was.
+  private parts = halves;
+  private latest = NaN;
+  // The moment that it shows.
+  private moment = NaN;
   private lit = false;
   private readonly looked = new T.Quaternion();
   private zoom = 0;
@@ -910,12 +930,12 @@ export class Vista {
       throw error;
     }
     this.update(0);
-    for (let i = 0; i < halves; i++) this.paint(renderer, camera);
+    do this.paint(renderer, camera); while (this.done < this.parts);
     this.fresh = false;
-    this.done = halves;
+    this.done = this.parts;
   }
   // The view has gone down. The next one starts with a new picture.
-  rest() { this.fresh = false; this.done = halves; }
+  rest() { this.fresh = false; this.done = this.parts; }
   paint(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, foot = -1) {
     const { size, eye, pane } = this, moment = this.uniforms.seconds.value + this.ahead;
     // While the camera turns, all of a smaller picture is painted each time. It costs
@@ -926,11 +946,14 @@ export class Vista {
     const lit = this.drama.flash > .01 || this.lit;
     this.lit = this.drama.flash > .01;
     // After a jump nothing of the old picture is of use, and a flash waits for none.
-    if (Math.abs(moment - this.begun) > .25 || lit) this.rest();
-    if (this.done >= halves) {
+    if (Math.abs(moment - this.latest) > .25 || lit || moving && this.parts > halves) this.rest();
+    this.latest = moment;
+    if (this.done >= this.parts) {
       const { next } = this;
       renderer.getDrawingBufferSize(size);
-      const wide = Math.ceil(size.x * most), high = Math.ceil(size.y * most), share = (moving ? .72 : 1) * this.detail / most;
+      const wide = size.x, high = size.y, still = !moving && !lit && this.fresh, share = still ? 1 : (moving ? .72 : 1) * this.detail;
+      // Each part costs as much as before.
+      this.parts = still ? Math.min(mostParts, Math.ceil(halves / this.detail ** 2)) : halves;
       if (next.target.width !== wide || next.target.height !== high) next.target.setSize(wide, high);
       next.part.set(Math.round(wide * share) / wide, Math.round(high * share) / high);
       camera.updateMatrixWorld();
@@ -943,12 +966,11 @@ export class Vista {
       // A little more than one sees now, as the land may sink before the next picture.
       next.foot = Math.max(-1, foot - .10);
       this.done = 0;
-      this.begun = moment;
     }
     const was = renderer.getRenderTarget(), clears = renderer.autoClear;
     renderer.autoClear = false;
     do {
-      const { next: { target, part, foot: low } } = this, wide = Math.round(target.width * part.x), high = Math.round(target.height * part.y), from = Math.round(wide * this.done / halves), to = Math.round(wide * ++this.done / halves);
+      const { next: { target, part, foot: low } } = this, wide = Math.round(target.width * part.x), high = Math.round(target.height * part.y), from = Math.round(wide * this.done / this.parts), to = Math.round(wide * ++this.done / this.parts);
       target.viewport.set(0, 0, wide, high);
       const bottom = T.MathUtils.clamp(Math.floor(high * (low / margin * .5 + .5)), 0, high - 1);
       target.scissor.set(from, bottom, to - from, high - bottom);
@@ -956,10 +978,10 @@ export class Vista {
       renderer.setRenderTarget(target);
       renderer.render(this.easel, eye);
       // Lightning would leave a seam between two halves.
-    } while ((!this.fresh || lit || moving) && this.done < halves);
+    } while ((!this.fresh || lit || moving) && this.done < this.parts);
     renderer.setRenderTarget(was);
     renderer.autoClear = clears;
-    if (this.done < halves) return;
+    if (this.done < this.parts) return;
     [this.shown, this.next] = [this.next, this.shown];
     this.fresh = true;
     pane.picture.value = this.shown.target.texture;
@@ -973,11 +995,15 @@ export class Vista {
     const { late } = this;
     late.push(ms);
     if (late.length < 90) return;
-    const usual = late.sort((a, b) => a - b)[45];
+    const middle = late.sort((a, b) => a - b)[45];
     late.length = 0;
-    if (usual > 21) this.detail = Math.max(least, this.detail * .86);
+    if (middle > 21) this.detail = Math.max(least, this.detail * .86);
   }
   update(seconds: number) {
+    // All parts of a picture show the same moment, or the clouds would have moved on
+    // between them. Only a flash, or a jump in time, doesn't wait.
+    if (this.fresh && this.done < this.parts && !this.lit && this.drama.flash <= .01 && Math.abs(seconds - this.moment) < .25) return;
+    this.moment = seconds;
     const { hour, haze, seconds: clock, leafLight, varnish, act, storming, beam, bolt, slide, slideFall, sunColor, land, rare } = this.uniforms, { drama } = this, { left, uniform: { value: light } } = dayNight;
     hour.value = dayNight.hour;
     // Small numbers keep the noise smooth on a phone.
