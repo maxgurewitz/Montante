@@ -67,3 +67,17 @@ test("a boss can be seen from any angle, with both in the picture", async () => 
     for (const at of [player, boss]) { const { x, y } = at.clone().project(camera); assert.ok(Math.abs(x) < 1 && Math.abs(y) < 1, `${steady}° at ${away} m`); }
   }
 });
+
+test("the fastest run only tilts the usual view: the fighter stays in his place, and as large", () => {
+  const { turnRound, gameplayFrame: { height, back, aim, lead } } = view, at = new Vector3(4, 0, -7);
+  for (const yaw of [0, 2.2]) {
+    const camera = new PerspectiveCamera(46, 1.8, .1, 400), waist = () => { camera.updateMatrixWorld(); return at.clone().setY(1).project(camera); }, far = () => camera.position.distanceTo(at.clone().setY(1));
+    camera.position.set(4 + back * Math.sin(yaw), height, -7 + back * Math.cos(yaw));
+    camera.lookAt(4 - lead * Math.sin(yaw), aim, -7 - lead * Math.cos(yaw));
+    const before = waist(), range = far();
+    turnRound(camera, at, 30);
+    assert.ok(waist().distanceTo(before) < 1e-6);
+    assert.ok(Math.abs(far() - range) < 1e-6);
+    assert.ok(Math.abs(Math.asin(-camera.getWorldDirection(new Vector3()).y) * 180 / Math.PI - 30) < 1e-6);
+  }
+});

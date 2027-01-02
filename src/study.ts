@@ -41,7 +41,7 @@ const clockTime = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].
 const vistaHour = 9.5;
 // The left end of the slider for the camera's angle, in degrees.
 const steepest = 52;
-const viewLabels: Record<ViewName, string> = { fight: "Fight", keeper: "Keeper", boss: "Boss", lookout: "Lookout" };
+const viewLabels: Record<ViewName, string> = { fight: "Fight", keeper: "Keeper", boss: "Boss", run: "Fast run", lookout: "Lookout" };
 // Fetched as the page opens. A version that is published later takes the files of
 // this one away, and then nobody could get it any more.
 const farLandCode = devFixtures ? import("./vista/vista") : undefined;
@@ -144,7 +144,9 @@ export class StudyTools {
     // Some browsers refuse an address that changes too often.
     this.vistaAngle.onchange = () => this.keepAngles();
     on(button("vista-usual"), () => { delete this.cameraman.angles[this.cameraman.showing]; this.keepAngles(); });
-    for (const slider of [this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.oninput = () => this.showVista();
+    for (const slider of [this.vistaPace, this.vistaHaste]) slider.oninput = () => this.showVista();
+    // The lookout has its own, and the other views share one.
+    this.vistaEdge.oninput = () => { this.cameraman.ends[this.ending] = this.vistaEdge.valueAsNumber; this.showAngle(); };
     input("vista-waves").onchange = () => { const box = input("vista-waves"); box.blur(); look(box.checked); };
     this.vistaTime.oninput = () => this.applyVistaTime();
     for (const { name, label } of acts) this.vistaAct.add(new Option(label, name));
@@ -461,7 +463,7 @@ export class StudyTools {
     this.waves = devFixtures && !!this.scene.vista && query.get("view") === "waves";
     if (devFixtures && outlooksOver(this.scene)) {
       this.usual = this.asked = undefined;
-      this.stage.edge = 30;
+      Object.assign(this.cameraman.ends, { lookout: 20, others: 30 });
       this.cameraman.climb = 2.4;
       this.arrival = this.fetchFarLand();
     }
@@ -575,18 +577,20 @@ export class StudyTools {
     history.replaceState(history.state, "", asks);
     this.showAngle();
   }
+  private get ending() { return this.cameraman.showing === "lookout" ? "lookout" : "others"; }
   private showAngle() {
     const { cameraman: { showing, angle, angles }, vistaAngle } = this, told = `${viewLabels[showing]}: ${Math.round(angle)}° down`;
     if (document.activeElement !== vistaAngle) vistaAngle.value = String(Math.round(steepest - angle));
     if (el("vista-down").textContent !== told) el("vista-down").textContent = told;
+    const ends = this.cameraman.ends[this.ending], far = `${viewLabels[showing]}: ${ends} m`;
+    if (document.activeElement !== this.vistaEdge) this.vistaEdge.value = String(ends);
+    if (el("vista-far").textContent !== far) el("vista-far").textContent = far;
     button("vista-usual").disabled = angles[showing] === undefined;
   }
   private showVista() {
     const { waves, vistaTime, vistaQuiet } = this, asks = new URL(location.href);
     input("vista-waves").checked = waves;
     this.cameraman.climb = this.vistaPace.valueAsNumber;
-    this.stage.edge = this.vistaEdge.valueAsNumber;
-    el("vista-far").textContent = `${this.vistaEdge.value} m`;
     el("vista-takes").textContent = `${this.vistaPace.valueAsNumber.toFixed(1)} s`;
     vistaTime.closest("label")!.hidden = this.vistaAct.closest("label")!.hidden = waves;
     vistaQuiet.closest("label")!.hidden = !waves;
