@@ -123,14 +123,12 @@ const fend = {
   yaw: [0, 2.45, 2.50, 1.70, .45, -.38, -.80, -1.62],
   pitch: [0, .10, -.52, -.60, -.25, .36, .52, .50],
 };
-// At somebody behind him while he runs on. The chest turns back over the shoulder
-// that the sword is on, which takes the blade round past them. It comes back through
-// them as he unwinds, and goes over his head to the other side. This is for
-// somebody at `partingFrom` to that side, and `wheelBlade` moves it to where they are.
-const partingFrom = 2.2;
+// At somebody behind him while he runs on. The whole body turns round to them, away
+// from the side that the sword is on, and the blade trails in front of that shoulder.
+// It comes through level as the hips arrive.
 const parting = {
-  yaw: [0, 2.72, 3.25, 3.05, partingFrom, .90, -.45, -1.45],
-  pitch: [0, .78, .52, .20, -.02, .30, .82, .80],
+  yaw: [0, 2.00, 1.86, 1.45, .50, -.70, -1.50, -1.90],
+  pitch: [0, .74, .62, .36, .08, -.06, .10, .36],
 };
 // What follows a kill. Written like the cuts, for one that goes from his right to
 // his left. The sword has just come round, and what it has left goes into the next.
@@ -199,7 +197,7 @@ const composed = {
   pommel: { normal: [1, 0, 0], palms: [[.12,.62,-.32], [.07,.96,-.22], [.05,1.06,-.16], [.04,1.18,-.58], [.04,1.18,-.56], [0,.98,-.50], [-.10,.40,-.42]] },
   longCut: { normal: [-.15, 1, .08], palms: [[.20,.42,-.30], [.24,.50,-.30], [.17,.46,-.48], [.03,.42,-.66], [-.10,.36,-.60], [-.20,.24,-.42], [-.19,.16,-.33]] },
   fend: { normal: [.75, 1, -.04], palms: [[.21,.22,-.32], [.23,.10,-.32], [.18,.12,-.46], [.04,.30,-.62], [-.04,.44,-.60], [-.09,.40,-.50], [-.16,.20,-.34]] },
-  parting: { normal: [0, 1, 0], palms: [[.22,.44,-.26], [.30,.54,-.24], [.32,.46,-.34], [.27,.34,-.48], [.08,.46,-.54], [-.06,.66,-.38], [-.14,.40,-.33]] },
+  parting: { normal: [-.15, 1, .08], palms: [[.20,.42,-.30], [.23,.50,-.31], [.17,.45,-.48], [.03,.40,-.64], [-.10,.36,-.59], [-.20,.26,-.42], [-.19,.18,-.33]] },
   overhead: { normal: [1, 0, 0], palms: [[.13,.60,-.30], [.06,.94,-.19], [.02,1.0,-.20], [0,.74,-.52], [0,.27,-.60], [-.09,.14,-.45], [-.17,.15,-.32]] },
   carryOn: { normal: [-.45, 1, .10], palms: [[-.12,.60,-.36], [-.02,.92,-.26], [.08,.96,-.20], [.15,.74,-.32], [.01,.38,-.58], [-.13,.16,-.42], [-.17,.14,-.31]] },
   rollOver: { normal: [1, .25, .10], palms: [[.14,.60,-.32], [.08,.94,-.21], [.03,1.0,-.20], [.02,.76,-.50], [-.05,.30,-.60], [-.14,.14,-.44], [-.18,.14,-.32]] },
@@ -325,6 +323,8 @@ export const wheelingStroke = {
   skullHeight: num(1.5), skullAway: num(.8),
   // Which way he runs, and how much sooner or later than usual the blow has to land.
   course: num(), haste: num(1),
+  // Where he turns to when he runs on, and whether he is on his way.
+  onward: num(), leaves: flag(),
 };
 export type WheelingStroke = Columns<typeof wheelingStroke>;
 
@@ -332,22 +332,43 @@ export type WheelingStroke = Columns<typeof wheelingStroke>;
 // drag or another press still steers by the aim alone.
 export function wheelAimHeading(wheel: WheelingStroke, e: number) { return wheel.target[e] + wheel.pull[e]; }
 
-// Where the hips go. On the run they stay with the legs, and only open a little to
-// the side that he looks back over.
-const openFrom = 2.5, opensMost = 1;
 export function setCourse(wheel: WheelingStroke, e: number, course: number) { wheel.course[e] = course; }
 const around = (angle: number) => ((angle % tau) + tau) % tau;
 // How far round to the side of the sword somebody is, seen from this heading.
 export const roundTo = (from: number, toward: number, side: number) => around(-side * (toward - from));
-function bodyHeading(wheel: WheelingStroke, e: number) {
-  if (!wheelParting(wheel, e)) return wheelAimHeading(wheel, e);
-  const t = wheel.clock[e], opens = MathUtils.clamp(roundTo(wheel.course[e], wheelAimHeading(wheel, e), wheel.flank[e]) - openFrom, .2, opensMost);
-  const to = wheel.course[e] - wheel.flank[e] * opens * MathUtils.smootherstep(t, 0, .22) * (1 - MathUtils.smootherstep(t, .42, .76));
-  return wheel.facing[e] + shortest(to - wheel.facing[e]);
+
+// ---- The turn of the cut on the run
+// He comes round to them in the stride and keeps his speed. If he strikes again he
+// stays like that, and is backing off. If not, he goes on round the same way until he
+// runs on, so that the sword never has to come back.
+const turnsIn = [0, .37], turnsOut = [.41, .76];
+// Once he is past them he may already turn to the next one.
+const partingTurns = (wheel: WheelingStroke, e: number) => wheelParting(wheel, e) && !(wheel.queued.of(e) && wheel.clock[e] >= turnsIn[1]);
+function advanceParting(wheel: WheelingStroke, e: number, dt: number) {
+  const t = wheel.clock[e], way = wheel.flank[e];
+  if (t < turnsIn[1]) wheel.spinBearing[e] += MathUtils.clamp(shortest(wheelAimHeading(wheel, e) - wheel.spinBearing[e]), -4 * dt, 4 * dt);
+  const to = wheel.spinBearing[e];
+  let yaw = MathUtils.lerp(wheel.spinStart[e], to, MathUtils.smoothstep(t, turnsIn[0], turnsIn[1]));
+  if (t >= turnsOut[0]) {
+    if (!wheel.leaves[e]) {
+      // If he now goes their way, it is the short way.
+      const on = around(way * (wheel.course[e] - to));
+      wheel.leaves[e] = 1;
+      wheel.onward[e] = to + way * (on > 1.5 * Math.PI ? on - tau : on);
+    }
+    wheel.onward[e] += MathUtils.clamp(shortest(wheel.course[e] - wheel.onward[e]), -8 * dt, 8 * dt);
+    yaw = MathUtils.lerp(to, wheel.onward[e], MathUtils.smootherstep(t, turnsOut[0], turnsOut[1]));
+  }
+  wheel.yawRate[e] = dt > 0 ? (yaw - wheel.facing[e]) / dt : 0;
+  wheel.facing[e] = yaw;
+  wheel.aimLead[e] = MathUtils.damp(wheel.aimLead[e], 0, 20, dt);
+  wheel.aimLeadRate[e] = 0;
 }
-// How far the chest has turned back, from 0 to 1, and how far the long cut is out.
-export function wheelLooksBack(wheel: WheelingStroke, e: number) {
-  return wheelParting(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .03, .31) * (1 - MathUtils.smootherstep(wheel.phase[e], .50, .80)) : 0;
+// A long way round takes a little longer.
+export function turnHaste(wheel: WheelingStroke, e: number) { return MathUtils.clamp(3.5 / Math.abs(wheel.spinBearing[e] - wheel.spinStart[e]), .84, 1); }
+// His head is round before the rest of him.
+export function wheelLooksRound(wheel: WheelingStroke, e: number) {
+  return wheelParting(wheel, e) ? MathUtils.smootherstep(wheel.clock[e], 0, .14) * (1 - MathUtils.smootherstep(wheel.clock[e], .18, .36)) : 0;
 }
 export function wheelLeansIn(wheel: WheelingStroke, e: number) {
   return wheelLongCut(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .30, .56) * (1 - MathUtils.smootherstep(wheel.phase[e], .68, .94)) : 0;
@@ -434,8 +455,8 @@ export function wheelStepHeading(wheel: WheelingStroke, e: number) { return whee
 // Mid-pass corrections need a footfall even when the heading change is
 // too small to warrant a full spinning step. Ignore the opening windup.
 export function wheelAdjustmentArc(wheel: WheelingStroke, e: number) {
-  return !wheelRound(wheel, e) && (wheel.pass[e] > 0 || wheel.phase[e] > .18)
-    ? Math.abs(bodyHeading(wheel, e) - wheel.facing[e]) : 0;
+  return !wheelRound(wheel, e) && !wheelParting(wheel, e) && (wheel.pass[e] > 0 || wheel.phase[e] > .18)
+    ? Math.abs(wheelAimHeading(wheel, e) - wheel.facing[e]) : 0;
 }
 export function wheelRising(wheel: WheelingStroke, e: number) { return wheelFending(wheel, e) || wheel.attack.of(e) === "rising" || wheel.attack.of(e) === "risingDrive" || wheel.attack.of(e) === "rebound"; }
 export function wheelCrossing(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "highCross" || wheel.attack.of(e) === "lowCross"; }
@@ -451,7 +472,7 @@ export function wheelOverhead(wheel: WheelingStroke, e: number) { return wheel.a
 export function wheelDownright(wheel: WheelingStroke, e: number) { return wheelOverhead(wheel, e) || wheelTurningAbout(wheel, e); }
 // They get further away by the moment, so these land sooner than the others. The
 // time of it, and how far along its path the strike is by then.
-const landings: Partial<Record<Attack, readonly [time: number, along: number]>> = { longCut: [.43, .565], fend: [.44, .534], parting: [.37, .50] };
+const landings: Partial<Record<Attack, readonly [time: number, along: number]>> = { longCut: [.43, .565], fend: [.44, .534], parting: [.37, .565] };
 const contactAlong = (wheel: WheelingStroke, e: number) => landings[wheel.attack.of(e)]?.[1] ?? wheelContact(wheel, e);
 function wheelContact(wheel: WheelingStroke, e: number) { return landings[wheel.attack.of(e)]?.[0] ?? usualContact(wheel, e); }
 function usualContact(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? .59 : wheelSpinning(wheel, e) ? .5 : wheelRising(wheel, e) ? .534 : .558; }
@@ -479,7 +500,7 @@ const tempos: Partial<Record<Attack, Tempo>> = {
   stab: [[0, 0], [.16, .20], [.25, .25], [.40, .50], [.455, .535], [.60, .715], [1, 1]],
   longCut: [[0, 0], [.19, .26], [.335, .36], [.43, .565], [.49, .69], [.72, .83], [1, 1]],
   fend: [[0, 0], [.17, .21], [.35, .385], [.44, .534], [.49, .66], [.74, .80], [1, 1]],
-  parting: [[0, 0], [.17, .25], [.28, .33], [.37, .50], [.44, .66], [.66, .82], [1, 1]],
+  parting: [[0, 0], [.16, .24], [.275, .35], [.37, .565], [.44, .70], [.66, .84], [1, 1]],
 };
 // How many of these fit into a stroke of the usual length.
 const paces: Partial<Record<Attack, number>> = { pommel: 1.2, carryOn: 1.24, rollOver: 1.26, rebound: 1.26, walkThrough: 1.16, turnOut: 1.20, stride: 1.20, windOut: 1.20, shoulder: .46 };
@@ -500,8 +521,8 @@ export function wheelImpactPulse(wheel: WheelingStroke, e: number) {
   if (wheelResting(wheel, e)) return .3;
   // The long way round is fast before the cut as well.
   if (wheelGoesOn(wheel, e) && wheel.phase[e] < wheelContact(wheel, e)) return 1;
-  // Round behind him is a long way for the blade.
-  if (wheelParting(wheel, e)) return MathUtils.smoothstep(wheel.phase[e], .05, .18) * (1 - MathUtils.smoothstep(wheel.phase[e], .72, .90));
+  // The turn of his body carries this one on top of what his arms do.
+  if (wheelParting(wheel, e)) return 1.7 * MathUtils.smoothstep(wheel.phase[e], .01, .08) * (1 - MathUtils.smoothstep(wheel.phase[e], .72, .84));
   const offset = (wheel.phase[e] - contactAlong(wheel, e)) / .135;
   return Math.max(0, 1 - offset * offset) ** 2;
 }
@@ -582,7 +603,8 @@ export function leadWheel(wheel: WheelingStroke, e: number, heading: number) {
 
 function beginWheelPass(wheel: WheelingStroke, e: number, heading: number) {
   wheel.target[e] = wheel.facing[e] + shortest(heading - wheel.facing[e]);
-  if (!wheelRound(wheel, e)) return;
+  wheel.leaves[e] = 0;
+  if (!wheelRound(wheel, e) && !wheelParting(wheel, e)) return;
   wheel.spinStart[e] = wheel.facing[e];
   // Unwrap around the rear bearing once. A long drag across the front
   // must not swap the sign of the bias halfway through the orbit.
@@ -664,7 +686,7 @@ function advanceWheelStep(wheel: WheelingStroke, e: number, dt:number) {
   wheel.spinWeight[e] = MathUtils.smoothstep(Math.abs(wheel.yawRate[e]),.35,5);
 }
 
-export function wheelTurnSettled(wheel: WheelingStroke, e: number) { return wheelSpinning(wheel, e) ? wheel.phase[e] >= .94 : Math.abs(bodyHeading(wheel, e) - wheel.facing[e]) < .02 && Math.abs(wheel.yawRate[e]) < .24; }
+export function wheelTurnSettled(wheel: WheelingStroke, e: number) { return wheelSpinning(wheel, e) || wheelParting(wheel, e) ? wheel.phase[e] >= .94 : Math.abs(wheelAimHeading(wheel, e) - wheel.facing[e]) < .02 && Math.abs(wheel.yawRate[e]) < .24; }
 
 export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry: number, brace: number, pivotPush = 0) {
   wheel.inputAge[e] += dt;
@@ -675,7 +697,7 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   // the hips to catch a wide change in bearing.
   // Out of a kill he is turning already.
   const gathering = (wheelFlowing(wheel, e) ? .35 : 1) * (1 - MathUtils.smootherstep(wheel.phase[e], .40, .54));
-  const turning = MathUtils.smoothstep(Math.abs(bodyHeading(wheel, e) - wheel.facing[e]), .35, 1.9);
+  const turning = wheelParting(wheel, e) ? 0 : MathUtils.smoothstep(Math.abs(wheelAimHeading(wheel, e) - wheel.facing[e]), .35, 1.9);
   const cadence = (1 + .10 * pivotPush) / (1.12 - .17 * carry + .07 * brace);
   // The point goes where he faces, so a stab waits longer for the turn.
   const waiting = wheelThrusting(wheel, e) ? .80 * MathUtils.smoothstep(Math.abs(wheelAimHeading(wheel, e) - wheel.facing[e]), .25, .95) : .54 * turning;
@@ -694,7 +716,7 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   if (wheel.clock[e] >= 1) {
     const queued = wheel.queued.of(e);
     if (queued) {
-      const newOrbit = wheelRound(wheel, e) || goesRound(queued);
+      const newOrbit = wheelRound(wheel, e) || goesRound(queued) || queued === "parting";
       const flowed = wheelFlowing(wheel, e);
       wheel.clock[e] -= 1;
       if (!goesOn(queued)) wheel.flank[e] *= -1;
@@ -725,7 +747,11 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   wheel.phase[e] = tempo ? alongAt(tempo, wheel.clock[e]) : wheel.clock[e] + t * burst * (wheelRising(wheel, e) ? .56 : .90);
   wheel.phase[e] += (t > 0 ? .55 : -.15) * wheel.snap[e] * t * burst;
 
-  const error = bodyHeading(wheel, e) - wheel.facing[e];
+  if (partingTurns(wheel, e)) {
+    advanceParting(wheel, e, dt);
+    return;
+  }
+  const error = wheelAimHeading(wheel, e) - wheel.facing[e];
   const turnAcceleration = 14 + 4 * pivotPush;
   const pivotLimit = 6.7;
   // Allow half a simulation step for braking before the target.
@@ -739,7 +765,7 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   wheel.yawRate[e] = landed ? 0 : next;
   // Let the upper body steer into a new bearing while the turning foot
   // catches up. Ease out as the hips arrive and the hands settle in guard.
-  const lead = MathUtils.clamp(bodyHeading(wheel, e) - wheel.facing[e] - .06 * wheel.yawRate[e], -.65, .65);
+  const lead = MathUtils.clamp(wheelAimHeading(wheel, e) - wheel.facing[e] - .06 * wheel.yawRate[e], -.65, .65);
   const rate = MathUtils.clamp(12 * (lead - wheel.aimLead[e]), -4, 4);
   wheel.aimLeadRate[e] = MathUtils.damp(wheel.aimLeadRate[e], rate, 20, dt);
   wheel.aimLead[e] += wheel.aimLeadRate[e] * dt;
@@ -754,11 +780,6 @@ export function wheelBlade(wheel: WheelingStroke, e: number, out: Vector3, side:
   const on = wheelGoesOn(wheel, e);
   const yaw = sampleArc(keys, "yaw", wheel.phase[e], side, rightYaw, leftBladeGuard.yaw, over, on);
   const loopPitch = sampleArc(keys, "pitch", wheel.phase[e], side, rightPitch, leftBladeGuard.pitch, over, on);
-  if (wheelParting(wheel, e)) {
-    const there = MathUtils.smootherstep(wheel.phase[e], .05, .30) * (1 - MathUtils.smootherstep(wheel.phase[e], .56, .80));
-    const off = MathUtils.clamp(roundTo(wheel.facing[e], wheelAimHeading(wheel, e), side) - partingFrom, -.9, 1.3);
-    return aimBlade(out, yaw + side * off * there, loopPitch - .36 * wheelLowCut(wheel, e) * there);
-  }
   if (over || wheelThrusting(wheel, e) || wheelFlowing(wheel, e) || wheelLeaving(wheel, e)) {
     // Square to where it lands: the crown of somebody small, and the brow of somebody tall.
     const steep = wheelPommel(wheel, e) ? wheelHammer(wheel, e) * .5 * MathUtils.clamp(pommelFalls.height - wheel.skullHeight[e], -.5, .5) : 0;
@@ -825,7 +846,7 @@ export function alignWheelEdge(wheel: WheelingStroke, e: number, weapon: Joint, 
 const raised: Partial<Record<Attack, readonly [number, number, number, number]>> = {
   carryOn: [.03, .24, .38, .58], windOut: [.03, .24, .34, .52], rollOver: [.04, .28, .44, .62],
   rebound: [2, 3, 4, 5], walkThrough: [2, 3, 4, 5], turnOut: [2, 3, 4, 5], stride: [2, 3, 4, 5], shoulder: [2, 3, 4, 5],
-  pommel: [.05, .26, .60, .84], longCut: [.06, .24, .36, .54], fend: [2, 3, 4, 5], parting: [.05, .22, .34, .50],
+  pommel: [.05, .26, .60, .84], longCut: [.06, .24, .36, .54], fend: [2, 3, 4, 5], parting: [.05, .24, .36, .54],
 };
 export function wheelRaisedHilt(wheel: WheelingStroke, e: number) {
   const own = raised[wheel.attack.of(e)];

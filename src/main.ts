@@ -19,7 +19,7 @@ import { grizzlyLives, grizzlyWalksIn } from "./rules/grizzly";
 import { chimeraLives, chimeraWalksIn } from "./rules/chimera";
 import { readRow } from "./rules/columns";
 import { Game } from "./rules/ecs";
-import { fixtureOf, type FixtureId } from "./rules/fixtures";
+import { fixtureOf, type FixtureId, outlooksOver } from "./rules/fixtures";
 import { setInputs, settle, viewOf } from "./rules/input";
 import { begin, bringPartner, enlist, knownFixture, layRun, resume, takeCheckpoint, type Plan } from "./rules/run";
 import { isHere, liftOf } from "./rules/fighter";
@@ -32,7 +32,7 @@ import { devFixtures, query, StudyTools } from "./study";
 import { Desk } from "./ux/desk";
 import { modeOf, type Mode } from "./ux/look";
 import type { Kept } from "./ux/kept";
-import { kindOf, pair, type Deed, type Ux } from "./ux/machine";
+import { campaign, kindOf, pair, type Deed, type Ux } from "./ux/machine";
 import { shelfFor } from "./ux/shelf";
 import { tabWords } from "./ux/words";
 import { Cameraman, type Subject } from "./view/cameraman";
@@ -286,7 +286,7 @@ function spoiled(kind: RunKind, error: unknown) {
 // ---- What the rules say about the run
 function checkpoint(at: Checkpoint["stage"]) {
   // A run for two in two places is saved as the room decided it, by the party.
-  if (party.online) return;
+  if (party.online || !campaign(fixture)) return;
   runStore.save(kindOf(fixture), takeCheckpoint(at));
   // Keep the whole game with it, as soon as this frame is over.
   keptAt = -Infinity;
@@ -298,7 +298,7 @@ const keepEvery = 5 * ticksPerSecond;
 let keptAt = 0;
 let whole = false;
 function keep() {
-  if (!whole || party.online || !scene().campaign || dawn || farewell) return;
+  if (!whole || party.online || !campaign(fixture) || dawn || farewell) return;
   session.game.enter();
   if (Run.stage.of(arena) !== "playing" || Clock.tick[arena] === keptAt) return;
   keptAt = Clock.tick[arena];
@@ -459,7 +459,7 @@ uploadLate(stage, () => { redraw = true; });
 function frame(at: number) {
   try { nextFrame(at); } catch (error) {
     // What was kept a moment ago would lead back here. Its checkpoint won't.
-    if (mode === "playing" && desk.ux.place.at === "fight" && !party.online) runStore.spoil(kindOf(fixture));
+    if (mode === "playing" && desk.ux.place.at === "fight" && !party.online && campaign(fixture)) runStore.spoil(kindOf(fixture));
     throw error;
   }
 }
@@ -527,14 +527,14 @@ function draw(dt: number) {
     farewell.update(dt);
     if (farewell.over && mode === "dying") desk.tell({ k: "settled" });
   } else if (dt) {
-    cameraman.outward = !!scene().vista && stage.overlooks;
+    cameraman.outward = outlooksOver(scene()) && stage.overlooks;
     cameraman.outlook = study.overlooks();
     cameraman.follow(subject(), dt);
   }
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle, show.ally);
-  if (!scene().vista || !stage.overlooks) stage.round(middle, dt);
-  stage.beyond(mine.at, farewell || dawn ? 0 : cameraman.lifted, !!scene().vista);
+  if (!outlooksOver(scene()) || !stage.overlooks) stage.round(middle, dt);
+  stage.beyond(middle, farewell || dawn ? 0 : cameraman.lifted, outlooksOver(scene()));
   if (dt) study.clocked(cameraman.lifted || (stage.seen ? .5 : 0), dt);
   meadow?.update(middle, clock, camera);
   lawn?.update(middle, clock, camera);
@@ -564,7 +564,7 @@ function draw(dt: number) {
   const moving = live() || mode === "dying";
   if (moving) killFlash.update(dt);
   // The night after a run is clear.
-  if (scene().campaign) {
+  if (scene().campaign && !(outlooksOver(scene()) && stage.overlooks)) {
     const on = Run.stage.of(arena) === "playing" && !farewell && !dawn;
     stage.weather?.follow(on ? Wave.weather.of(arena) : undefined, (Run.played[arena] - Wave.weatherFrom[arena]) * step);
   }

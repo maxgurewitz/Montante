@@ -64,6 +64,8 @@ export const slashSteps = {
   // A lunge has footwork of its own, and so has the dive behind a cut from
   // overhead. Then this is how far the body has gone when the edge arrives.
   thrust: flag(), dives: flag(),
+  // He turns round in the middle of his run, and every boot has to stay where it lands.
+  turns: flag(),
   pass: optional({ phase: num(), stepHeading: num() }),
   toes: fixed(vec3(), 2), strideToes: fixed(vec3(), 2), planted: fixed(flag(), 2), lastContact: fixed(num(-Infinity), 2),
   time: num(), drift: fixed(vec3(), 2), applied: fixed(vec3(), 2),
@@ -74,7 +76,7 @@ export function beginSteps(steps: SlashSteps, e: number, boots: readonly Joint[]
   steps.entrySpeed[e] = speed;
   steps.standingPass[e] = Number(speed < .025);
   steps.pass.on[e] = 0;
-  steps.lunge[e] = steps.thrust[e] = steps.dives[e] = 0;
+  steps.lunge[e] = steps.thrust[e] = steps.dives[e] = steps.turns[e] = 0;
   if (!continuing) steps.pivotWeight[e] = steps.pivotDirection[e] = 0;
   steps.beatOffset[e] = 0;
   const support = phase % tau < Math.PI ? 0 : 1;
@@ -265,6 +267,8 @@ export function placeStep(steps: SlashSteps, e: number, i: number, root: Joint, 
   const tuck = brace ? .105*steps.coil[e] + .12*steps.catch[e] : .19*steps.drive[e] + .12*steps.coil[e];
   target.y += moving * (.035*load + tuck*(.7+.55*speed)) * swingLift;
   foot.pitch -= moving * swingLift * (brace ? .28*steps.coil[e] : .48*steps.drive[e]);
+  // Turned round he comes down on the toe. It stays clear of the ground until it lands.
+  if (steps.turns[e]) target.y += .06 * moving * MathUtils.smoothstep(airborne, 0, .2) * (1 - MathUtils.smoothstep(airborne, .88, 1));
   if (!lockSole) return;
   if (steps.pass.on[e] && steps.standingPass[e] && still===1 && stroke>.53) {
     // Both boots have already passed through in the pivot. Hold the
@@ -320,7 +324,7 @@ export function placeStep(steps: SlashSteps, e: number, i: number, root: Joint, 
   // The standing and moving gaits can disagree about which boot is down.
   // Ease off its old anchor even if the new stride is already in flight.
   const release = 1 - MathUtils.smoothstep(steps.time[e] - steps.lastContact[e * 2 + i], 0, .10);
-  const weight = (1-MathUtils.smootherstep(stroke,.85,1)) *
+  const weight = (1-MathUtils.smootherstep(stroke,steps.turns[e] ? .94 : .85,1)) *
     Math.max(release, MathUtils.lerp(1-MathUtils.smoothstep(airborne,0,.50),steps.dives[e] ? Number(lift < 1e-6) : 1-step,still));
   const correction = steps.applied.at(e * 2 + i).copy(steps.drift.at(e * 2 + i)).clampLength(0,.52).multiplyScalar(weight);
   steps.strideToes.at(e * 2 + i).addVectors(toe, correction);

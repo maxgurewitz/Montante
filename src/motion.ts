@@ -23,7 +23,7 @@ const stepThroughArc = { start: .505, end: .755 } as const;
 const thrustArc = { start: .39, end: .72 } as const;
 // The pommel has no edge. It only tells on the way down.
 const pommelArc = { start: .445, end: .60 } as const;
-// At somebody behind him. Not on the way up, and not on the way over his head.
+// At somebody behind him. Not while it still comes round with him.
 export const partingArc = { start: .40, end: .68 } as const;
 export const slashDriveStart = .425;
 // The hands put the final drive into the edge as it crosses the aim line at mid-cut.

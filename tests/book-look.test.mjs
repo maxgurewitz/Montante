@@ -94,7 +94,18 @@ test("the sticks and the health are gone while the pause lies open, as a phone h
 
 test("every kind of page has a whole family of ornaments", () => {
   const families = [...css.matchAll(/--set:(\w+);([^}\n]*)/g)];
-  assert.deepEqual(families.map(([, name]) => name).sort(), ["gem", "knot", "oak", "sun", "sword", "thorn", "vine"]);
+  assert.deepEqual(families.map(([, name]) => name).sort(), ["centipede", "chimera", "cyclops", "gem", "grizzly", "knot", "oak", "sun", "sword", "thorn", "vine"]);
   for (const [, name, rest] of families) for (const part of ["band", "tail"]) assert.match(rest, new RegExp(`--${part}:url\\("\\./ornaments/${name}-${part}\\.webp"\\)`));
   for (const season of ["spring", "summer", "autumn", "winter"]) assert.match(css, new RegExp(`\\[data-season="${season}"\\] & \\.rule \\{ --piece:url\\("\\./ornaments/over-${season}\\.webp"\\)`));
+});
+
+test("each boss has ornaments of its own, at the ends of its bar and on its page", () => {
+  const source = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
+  const order = JSON.parse(source("src/bestiary.ts").match(/bossOrder: readonly BossKind\[\] = (\[.*?\])/)[1]), hud = source("src/view/hud.ts"), entries = source("src/encyclopedia/entries.ts");
+  assert.equal(order.length, 4);
+  for (const boss of order) {
+    assert.ok(hud.includes(`kind: "${boss}"`) && entries.includes(`id: "${boss}"`), boss);
+    assert.ok(css.includes(`#boss-hud[data-boss="${boss}"] .bar { --piece:url("./ornaments/over-${boss}.webp"); }`), boss);
+    assert.ok(css.includes(`#encyclopedia[data-entry="${boss}"] { --set:${boss};`), boss);
+  }
 });

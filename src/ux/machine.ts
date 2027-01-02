@@ -191,6 +191,9 @@ export function addressOf(ux: Ux): Address {
 
 // ---- Asking about a state
 export const campaign = (scene: Scene) => !scene || scene === pair;
+// The whole campaign as well, but on trial. It is never kept, so that it can't take
+// the place of a run that is.
+export const trial = "far-land-game";
 export const kindOf = (scene: Scene): RunKind => scene === pair ? "pair" : "solo";
 // The title offers to go on from this checkpoint, and shows its land.
 export const offered = ({ place, scene, can }: Ux, { solo }: Kept): Run | undefined => place.at === "title" && !place.stopped && !scene && !can.pinned ? solo : undefined;
@@ -332,7 +335,7 @@ function go(ux: Ux, kept: Kept): Next {
     case "fallen":
       // Two who fell together gather by themselves.
       if (!place.over || place.room) return { ux, kept, does: [] };
-      if (campaign(scene) && place.night) return { ux: { ...ux, place: alone("closed", true) }, kept, does: [{ k: "night" }] };
+      if ((campaign(scene) || scene === trial) && place.night) return { ux: { ...ux, place: alone("closed", true) }, kept, does: [{ k: "night" }] };
       return askForNew(ux, kept);
     case "clearing": return { ux, kept, does: [] };
   }

@@ -1,7 +1,7 @@
 import type { Checkpoint } from "../checkpoint";
 import type { Landing } from "../worldSeed";
 import { type Entity, playing } from "./ecs";
-import { type FixtureId, fixtureIds, fixtureOf, type Foe } from "./fixtures";
+import { type FixtureId, fixtureIds, fixtureOf, type Foe, outlookQuiet } from "./fixtures";
 import { everyFighter, healthOf, maxHealth } from "./fighter";
 import { beginReward, grant } from "./gifts";
 import { see, type View, viewFrom } from "./input";
@@ -38,7 +38,7 @@ export function layRun({ seed, players, companion, fixture, gifts, study, landin
   Wave.add(arena, { number: scene.wave - 1 });
   BossStory.add(arena);
   SpawnBag.add(arena);
-  Study.add(arena, { fixture, smallBlast: !scene.campaign, leaving: !!scene.leaving, ...study });
+  Study.add(arena, { fixture, smallBlast: !scene.campaign, leaving: !!scene.leaving, ...scene.farLand && { quiet: outlookQuiet }, ...study });
   giveLuck(arena, seed, 0);
   if (landing) {
     // The walk there is a scene of its own. The run begins sword in hand.
