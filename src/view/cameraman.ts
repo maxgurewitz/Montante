@@ -24,7 +24,8 @@ export const gameplayFrame = { height: 12.5, back: 8.4, aim: .5, lead: 1.1 };
 // little less time than the way up.
 const outlookFrame = { ...lookout, pitch: 1.4, down: .8 };
 // Low behind the fighter, with the keeper and the land behind him in front of them.
-const visitFrame = { height: 4.6, back: 7.5, aside: 1.9, pitch: 10 };
+// His cloth lies to the left of the lift, so one looks past that side of the fighter.
+const visitFrame = { height: 5.2, back: 7, aside: -3.4, pitch: 13.5 };
 // And so it goes down behind somebody who runs as fast as only the moccasins can.
 const chaseFrame = { height: 4.4, back: 8.6, pitch: 7 };
 const closeFrame = { height: 2.5, back: 3.4, aim: 1.55, lead: 3 };

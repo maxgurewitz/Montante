@@ -631,8 +631,8 @@ void main(){
   vec3 land=uv.y<.99 && below<.030 ? landAt(uv,ray,share) : vec3(0.);
   if(below>0.){
     // Back and forth over one piece of forest, and larger the nearer it is.
-    float big=1.+2.5*below;
-    vec2 q=vec2(abs(fract((az-2.2)/tau)-.5)*tau/big/.62,below/big/.062), fold=abs(fract(q*.5)*2.-1.);
+    // The same number of times all around at every height, or else it is drawn out sideways.
+    vec2 q=vec2(az*8./tau,log(1.+2.5*below)/2.5/.074), fold=abs(fract(q*.5)*2.-1.);
     vec2 from=vec2((mix(-1.95,-1.33,fold.x))/tau+.5,(mix(-.098,-.036,fold.y)-landSpan.x)/(landSpan.y-landSpan.x));
     float turned=az+1.1*textureLod(ripple,vec2(az*6./tau,rise*3.),2.).r;
     vec3 wood=landAt(from,vec3(sin(turned),-.13,-cos(turned)),more);
