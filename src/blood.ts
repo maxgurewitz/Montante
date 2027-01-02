@@ -410,12 +410,12 @@ export class BloodSpill {
       const along = i / (windingDrops - 1), at = new T.Vector3();
       this.drops.push({ p: at, v: new T.Vector3(), radius: 0, deposit: 0,
         arc: { start: at, control: at, curl: at, turnAt: windingFrom + windingLasts * along, duration: windingFlight,
-          radius: .012 + .013 * Math.sin(Math.PI * (.12 + .76 * along)) + .004 * Math.random(), heal: 0, wind: i % 2 * Math.PI } });
+          radius: .004 + .011 * Math.sin(Math.PI * (.06 + .88 * along)) * (.7 + .3 * Math.sin(23 * along)) + .002 * Math.random(), heal: 0, wind: i % 2 * Math.PI } });
       this.returning++;
     }
   }
   private onHilt(t: number, wind: number, out: T.Vector3) {
-    const round = wind + 2 * Math.PI * windings * t, wide = .045 + .075 * Math.sin(Math.PI * Math.min(1, .08 + .92 * t));
+    const round = wind + 2 * Math.PI * windings * t, wide = .032 + .046 * Math.sin(Math.PI * Math.min(1, .08 + .92 * t));
     return this.receiver!.sword!.localToWorld(out.set(wide * Math.cos(round), T.MathUtils.lerp(greatsword.pommel, amethystSeat.y, t), wide * Math.sin(round)));
   }
   private followWind(drop: Drop, arc: ReturnArc) {

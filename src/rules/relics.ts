@@ -94,7 +94,7 @@ export function settleRelics() {
 const charges = 5;
 // How far in front of him they meet the blade, how soon that can be and how late. He
 // has to get down first, and doesn't wait on his knee for anybody further off.
-const meets = 3.6, hasTo = .12, furthest = 12, waits = .46, longest = .62;
+const meets = 3.6, hasTo = .12, furthest = 12, waits = .36, longest = .52;
 // On somebody of size 1.
 const chest = 1.02;
 const inTheWay = MathUtils.degToRad(75), atHim = MathUtils.degToRad(50);
