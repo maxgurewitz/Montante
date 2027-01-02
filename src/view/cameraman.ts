@@ -26,14 +26,12 @@ const outlookFrame = { ...lookout, pitch: 1.4, down: .8 };
 // Low behind the fighter, with the keeper and the land behind him in front of them.
 // His cloth lies to the left of the lift, so one looks past that side of the fighter.
 const visitFrame = { height: 5.2, back: 7, aside: -3.4, pitch: 13.5 };
-// And so it goes down behind somebody who runs as fast as only the moccasins can.
-const chaseFrame = { height: 4.4, back: 8.6, pitch: 7 };
 // The title shows the fighter before the far land, who stands above the lettering and
 // beside the highest peak. It is as low as the grass allows, and level.
 const titleFrame = { height: 1.7, back: 6.2, aside: -1.9 };
 // How steeply each view looks down by itself. The frames above say where the camera
 // stands at the angle they were made for, and `turnedTo` takes it to these.
-const ownAngles = { keeper: 30, run: chaseFrame.pitch, lookout: 0 };
+const ownAngles = { keeper: 30, lookout: 0 };
 // How steeply the two of them look down, in degrees.
 export const pitches = { usual: T.MathUtils.radToDeg(Math.atan2(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead)), level: outlookFrame.pitch };
 // Every view between them, for somebody who wants to fight with more of the land
@@ -55,7 +53,7 @@ export function turnedTo(frame: { height: number; back: number; pitch: number },
 }
 // The views that there are, and how steeply each looks down by itself. Against a boss
 // that goes by the distance.
-export const viewNames = ["fight", "keeper", "boss", "run", "lookout"] as const;
+export const viewNames = ["fight", "keeper", "boss", "lookout"] as const;
 export type ViewName = typeof viewNames[number];
 const closeFrame = { height: 2.5, back: 3.4, aim: 1.55, lead: 3 };
 const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead);
@@ -118,11 +116,10 @@ export class Cameraman implements Eyes {
   // How far it has come up, from 0 to 1, and how fast it moves.
   private raised = 0;
   private raising = 0;
-  // Where there is a far land, these show it too: a boss some way off, the keeper, and
-  // the fastest run. This is how far the view has gone down for the last two.
+  // Where there is a far land, these show it too: a boss some way off, and the
+  // keeper. This is how far the view has gone down for him.
   outward = false;
   private visiting = 0;
-  private chasing = 0;
   private readonly regard = new T.Vector3();
   // Where it would be without all that. Whoever steers or hides goes by this one.
   private readonly usual = new T.PerspectiveCamera();
@@ -149,7 +146,7 @@ export class Cameraman implements Eyes {
     return { eye: [p.x, p.y, p.z], look: [target.x, target.y, target.z], fov: camera.getEffectiveFOV(), aspect: camera.aspect, yaw };
   }
   private get steering() { return this.moved ? this.usual : this.stage.camera; }
-  private get moved() { return this.raised || this.visiting || this.chasing; }
+  private get moved() { return this.raised || this.visiting; }
   // How much of the far land is in the picture, from 0 to 1.
   get lifted() { return smoothstep(this.raised, 0, 1); }
   // Where something is in the picture, from -1 to 1 each way.
@@ -187,7 +184,7 @@ export class Cameraman implements Eyes {
   place(at: T.Vector3, yaw = 0) {
     const { stage: { camera, target } } = this, { height, back, aim, lead } = this.stand, s = Math.sin(yaw), c = Math.cos(yaw);
     this.yaw = yaw;
-    this.sprint = this.duel = this.pair = this.returning = this.raised = this.raising = this.visiting = this.chasing = 0;
+    this.sprint = this.duel = this.pair = this.returning = this.raised = this.raising = this.visiting = 0;
     this.feet.copy(at);
     camera.position.set(at.x + back * s, height, at.z + back * c);
     target.set(at.x - lead * s, aim, at.z - lead * c);
@@ -228,8 +225,7 @@ export class Cameraman implements Eyes {
     this.track(subject, dt);
     if (!this.outward) this.lookDown();
     this.visiting = this.sink(this.visiting, this.seesKeeper(subject), 2.2, dt);
-    this.chasing = this.sink(this.chasing, this.runsFree(subject), 3, dt);
-    this.showing = this.opponent(subject.field) ? "boss" : Lift.has(liftOf(subject.me)) ? "keeper" : this.outlook ? "lookout" : this.chasing > .3 ? "run" : "fight";
+    this.showing = this.opponent(subject.field) ? "boss" : Lift.has(liftOf(subject.me)) ? "keeper" : this.outlook ? "lookout" : "fight";
     if (this.outlook || this.moved) {
       camera.updateMatrixWorld();
       usual.copy(camera, false);
@@ -261,24 +257,8 @@ export class Cameraman implements Eyes {
     this.regard.copy(Lift.at.at(visit));
     return 1;
   }
-  // One has to see what one runs into. So nobody may be near, and the way has to
-  // lead into the picture.
-  private runsFree({ me, at, field }: Subject) {
-    // Nor does the view rise for it.
-    if (!this.outward || (this.angles.fight ?? pitches.usual) < (this.angles.run ?? chaseFrame.pitch) || this.opponent(field) || Lift.has(liftOf(me))) return 0;
-    const fast = smoothstep(this.sprint, 1.15, 1.75), { x, y } = Runner.velocity.at(me), speed = Math.hypot(x, y);
-    if (!fast || speed < sprintSpeed) return 0;
-    const ahead = -(x * Math.sin(this.yaw) + y * Math.cos(this.yaw)) / speed;
-    let nearest = Infinity;
-    for (const foe of field.footing()) nearest = Math.min(nearest, Math.hypot(foe.x - at.x, foe.z - at.z));
-    return fast * smoothstep(ahead, .1, .6) * smoothstep(nearest, 14, 22);
-  }
   private lower({ at }: Subject) {
-    const { stage: { camera }, yaw, chasing, visiting, regard, desired } = this, s = Math.sin(yaw), c = Math.cos(yaw), wide = smoothstep(camera.aspect, .6, 1.3);
-    if (chasing) {
-      const { height, back, pitch } = turnedTo(chaseFrame, this.angles.run ?? chaseFrame.pitch);
-      this.pose(smoothstep(chasing, 0, 1), desired.set(at.x + back * s, height, at.z + back * c), pitch, yaw, lerp(.74, .84, wide));
-    }
+    const { stage: { camera }, yaw, visiting, regard, desired } = this, s = Math.sin(yaw), c = Math.cos(yaw), wide = smoothstep(camera.aspect, .6, 1.3);
     if (visiting) {
       const { height, back, pitch } = turnedTo(visitFrame, this.angles.keeper ?? ownAngles.keeper), aside = visitFrame.aside * lerp(.45, 1, wide);
       desired.set(at.x + back * s + aside * c, height, at.z + back * c - aside * s);

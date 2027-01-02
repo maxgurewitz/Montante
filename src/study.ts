@@ -41,7 +41,7 @@ const clockTime = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].
 const vistaHour = 9.5;
 // The left end of the slider for the camera's angle, in degrees.
 const steepest = 52;
-const viewLabels: Record<ViewName, string> = { fight: "Fight", keeper: "Keeper", boss: "Boss", run: "Fast run", lookout: "Lookout" };
+const viewLabels: Record<ViewName, string> = { fight: "Fight", keeper: "Keeper", boss: "Boss", lookout: "Lookout" };
 // Fetched as the page opens. A version that is published later takes the files of
 // this one away, and then nobody could get it any more.
 const farLandCode = devFixtures ? import("./vista/vista") : undefined;
