@@ -38,6 +38,19 @@ export function frameAt(pitch: number) {
   const height = lerp(gameplayFrame.height, outlookFrame.height, 1 - (1 - level) ** 1.6), back = lerp(gameplayFrame.back, outlookFrame.back, level);
   return { height, back, lead, aim: height - Math.tan(degToRad(pitch)) * (back + lead), level };
 }
+// The view of one of these frames, when it has to look down more or less steeply. It
+// goes round the fighter, who stays at the same height in the picture, and backs away
+// as it rises towards the usual view.
+export function turnedTo(frame: { height: number; back: number; pitch: number }, pitch: number) {
+  const waist = 1, seen = ({ height, back, pitch }: typeof frame) => ({ range: Math.hypot(height - waist, back), under: Math.atan2(height - waist, back) - degToRad(pitch) });
+  const own = seen(frame), usual = seen({ ...gameplayFrame, pitch: pitches.usual }), steep = clamp((pitch - frame.pitch) / (pitches.usual - frame.pitch), 0, 1);
+  const range = lerp(own.range, usual.range, steep), angle = degToRad(pitch) + lerp(own.under, usual.under, steep);
+  return { height: waist + range * Math.sin(angle), back: range * Math.cos(angle), pitch };
+}
+// The views that there are, and how steeply each looks down by itself. Against a boss
+// that goes by the distance.
+export const viewNames = ["fight", "keeper", "boss", "run", "lookout"] as const;
+export type ViewName = typeof viewNames[number];
 const closeFrame = { height: 2.5, back: 3.4, aim: 1.55, lead: 3 };
 const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead);
 // Past the farthest useful view the camera returns to its own fighter, and an
@@ -71,9 +84,18 @@ export class Cameraman implements Eyes {
   // How much nearer than in the game a fixture is seen.
   nearer = 1;
   private sprint = 0;
-  // How steeply it looks down in an ordinary fight, in degrees.
-  pitch = pitches.usual;
-  private get stand() { return frameAt(this.pitch); }
+  // How steeply a fixture wants each view to look down, in degrees.
+  readonly angles: Partial<Record<ViewName, number>> = {};
+  // The view that there is now.
+  showing: ViewName = "fight";
+  // How steeply that one looks down.
+  get angle() {
+    const { showing, angles, stage: { camera } } = this, own = { fight: pitches.usual, keeper: visitFrame.pitch, run: chaseFrame.pitch, lookout: outlookFrame.pitch };
+    if (showing !== "boss") return angles[showing] ?? own[showing];
+    return angles.boss ?? T.MathUtils.radToDeg(Math.asin(clamp(-camera.getWorldDirection(this.regarding).y, -1, 1)));
+  }
+  private readonly regarding = new T.Vector3();
+  private get stand() { return frameAt(this.angles.fight ?? pitches.usual); }
   // 1 while a boss or the keeper is in the frame as well.
   private duel = 0;
   // 1 while the view opens up to keep the partner in it.
@@ -193,10 +215,12 @@ export class Cameraman implements Eyes {
     const { stage: { camera }, usual } = this;
     if (this.moved) { camera.position.copy(usual.position); camera.quaternion.copy(usual.quaternion); }
     this.bossCamera.outward = this.outward;
+    this.bossCamera.steady = this.angles.boss;
     this.track(subject, dt);
     if (!this.outward) this.lookDown();
     this.visiting = this.sink(this.visiting, this.seesKeeper(subject), 2.2, dt);
     this.chasing = this.sink(this.chasing, this.runsFree(subject), 3, dt);
+    this.showing = this.opponent(subject.field) ? "boss" : Lift.has(liftOf(subject.me)) ? "keeper" : this.outlook ? "lookout" : this.chasing > .3 ? "run" : "fight";
     if (this.outlook || this.moved) {
       camera.updateMatrixWorld();
       usual.copy(camera, false);
@@ -232,7 +256,7 @@ export class Cameraman implements Eyes {
   // lead into the picture.
   private runsFree({ me, at, field }: Subject) {
     // Nor does the view rise for it.
-    if (!this.outward || this.pitch < chaseFrame.pitch || this.opponent(field) || Lift.has(liftOf(me))) return 0;
+    if (!this.outward || (this.angles.fight ?? pitches.usual) < (this.angles.run ?? chaseFrame.pitch) || this.opponent(field) || Lift.has(liftOf(me))) return 0;
     const fast = smoothstep(this.sprint, 1.15, 1.75), { x, y } = Runner.velocity.at(me), speed = Math.hypot(x, y);
     if (!fast || speed < sprintSpeed) return 0;
     const ahead = -(x * Math.sin(this.yaw) + y * Math.cos(this.yaw)) / speed;
@@ -243,11 +267,11 @@ export class Cameraman implements Eyes {
   private lower({ at }: Subject) {
     const { stage: { camera }, yaw, chasing, visiting, regard, desired } = this, s = Math.sin(yaw), c = Math.cos(yaw), wide = smoothstep(camera.aspect, .6, 1.3);
     if (chasing) {
-      const { height, back, pitch } = chaseFrame;
+      const { height, back, pitch } = turnedTo(chaseFrame, this.angles.run ?? chaseFrame.pitch);
       this.pose(smoothstep(chasing, 0, 1), desired.set(at.x + back * s, height, at.z + back * c), pitch, yaw, lerp(.74, .84, wide));
     }
     if (visiting) {
-      const { height, back, pitch } = visitFrame, aside = visitFrame.aside * lerp(.45, 1, wide);
+      const { height, back, pitch } = turnedTo(visitFrame, this.angles.keeper ?? visitFrame.pitch), aside = visitFrame.aside * lerp(.45, 1, wide);
       desired.set(at.x + back * s + aside * c, height, at.z + back * c - aside * s);
       const look = Math.atan2(desired.x - .5 * (at.x + regard.x), desired.z - .5 * (at.z + regard.z));
       this.pose(smoothstep(visiting, 0, 1), desired, pitch, look, lerp(.74, .92, wide));
@@ -268,7 +292,7 @@ export class Cameraman implements Eyes {
     this.raised = clamp(this.raised + this.raising * dt, 0, 1);
     if (this.raised === (outlook ? 1 : 0)) this.raising = 0;
     if (!this.raised) return;
-    const much = T.MathUtils.smootherstep(this.raised, 0, 1), { height, back, pitch } = outlookFrame;
+    const much = T.MathUtils.smootherstep(this.raised, 0, 1), { height, back, pitch } = turnedTo(outlookFrame, this.angles.lookout ?? outlookFrame.pitch);
     const away = back + gameplayFrame.lead, x = target.x + away * Math.sin(yaw), z = target.z + away * Math.cos(yaw);
     this.pose(much, this.desired.set(x, height + .5 * (target.y - this.stand.aim), z), pitch, yaw, this.outlookZoom);
   }

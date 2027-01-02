@@ -20,6 +20,10 @@ interface CameraSubject {
 
 export class BossCamera {
   outward = false;
+  // A fixture may choose how steeply it looks down, in degrees. By itself it goes by how
+  // far the two stand apart. Any flatter, and the grass would hide them.
+  steady?: number;
+  static readonly flattest = 5;
   private readonly subject = new Vector3();
   private readonly landmarks = [new Vector3(), new Vector3(), new Vector3()];
   private readonly fighter = new Vector3();
@@ -32,7 +36,7 @@ export class BossCamera {
   follow(camera: PerspectiveCamera, target: Vector3, player: Vector3, boss: CameraSubject,
     sprint: number, shakeX: number, shakeY: number, dt: number) {
     boss.cameraLandmarks(this.subject, this.landmarks);
-    return this.frame(camera,target,player,19.5+1.5*sprint,1.35*boss.size,.68*boss.size,shakeX,shakeY,dt);
+    return this.frame(camera,target,player,19.5+1.5*sprint,1.35*boss.size,.68*boss.size,shakeX,shakeY,dt,.54,this.steady);
   }
 
   followKeeper(camera: PerspectiveCamera, target: Vector3, player: Vector3, keeper: BossRewards,
@@ -42,7 +46,7 @@ export class BossCamera {
   }
 
   private frame(camera: PerspectiveCamera, target: Vector3, player: Vector3, baseRange: number,
-    subjectRadius: number, landmarkRadius: number, shakeX: number, shakeY: number, dt: number, focusWeight=.54) {
+    subjectRadius: number, landmarkRadius: number, shakeX: number, shakeY: number, dt: number, focusWeight=.54, steady?: number) {
     this.fighter.copy(player).y += 1;
     this.offset.subVectors(camera.position, target);
     const distance = Math.min(this.offset.length(), maxRange);
@@ -58,7 +62,8 @@ export class BossCamera {
     // Keep the upper edge of wide phone lenses on the ground during a chase.
     const pursuitPitch = this.outward ? Math.max(outlookPitch,Math.atan(tangent)-skyShare) : MathUtils.clamp(Math.atan(tangent) + MathUtils.degToRad(4),approachPitch,duelPitch);
     const pitch = MathUtils.lerp(duelPitch,pursuitPitch,this.outward ? MathUtils.smoothstep(separation,8,17) : MathUtils.smoothstep(separation,8,23));
-    const tilt = MathUtils.damp(Math.atan2(this.offset.y,Math.hypot(this.offset.x,this.offset.z)),pitch,4,dt);
+    const chosen = steady === undefined ? pitch : MathUtils.degToRad(Math.max(BossCamera.flattest,steady));
+    const tilt = MathUtils.damp(Math.atan2(this.offset.y,Math.hypot(this.offset.x,this.offset.z)),chosen,4,dt);
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     this.back.set(sin*Math.cos(tilt),Math.sin(tilt),cos*Math.cos(tilt));
     this.right.set(cos,0,-sin);

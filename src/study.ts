@@ -22,7 +22,7 @@ import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
 import type { Compare, LookScenes } from "./lookScenes";
 import type { SeasonMusic } from "./seasonMusic";
-import { type Cameraman, pitches } from "./view/cameraman";
+import { type Cameraman, type ViewName, viewNames } from "./view/cameraman";
 import type { Show } from "./view/show";
 import type { Stage } from "./view/stage";
 
@@ -39,6 +39,9 @@ const foeNames: Record<Foe, string> = {
 const clockTime = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
 // When the far land is first seen.
 const vistaHour = 9.5;
+// The left end of the slider for the camera's angle, in degrees.
+const steepest = 52;
+const viewLabels: Record<ViewName, string> = { fight: "Fight", keeper: "Keeper", boss: "Boss", run: "Fast run", lookout: "Lookout" };
 // Fetched as the page opens. A version that is published later takes the files of
 // this one away, and then nobody could get it any more.
 const farLandCode = devFixtures ? import("./vista/vista") : undefined;
@@ -140,8 +143,9 @@ export class StudyTools {
       });
     };
     on(button("vista-move"), () => { this.asked = !this.overlooks(); });
-    // It is the view of a fight, so the camera comes down to show it.
-    this.vistaAngle.oninput = () => { this.asked = false; this.showVista(); };
+    // It turns the view that there is now, and each keeps its own angle.
+    this.vistaAngle.oninput = () => { this.cameraman.angles[this.cameraman.showing] = steepest - this.vistaAngle.valueAsNumber; this.keepAngles(); };
+    on(button("vista-usual"), () => { delete this.cameraman.angles[this.cameraman.showing]; this.keepAngles(); });
     for (const slider of [this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.oninput = () => this.showVista();
     input("vista-waves").onchange = () => { const box = input("vista-waves"); box.blur(); look(box.checked); };
     this.vistaTime.oninput = () => this.applyVistaTime();
@@ -467,8 +471,12 @@ export class StudyTools {
     this.snowfall.value = "";
     this.showTime();
     this.vistaSeason.value = seasonNames.find(name => name === query.get("season")) ?? "summer";
-    this.cameraman.pitch = pitches.usual;
-    if (scene.vista) { this.vistaAngle.value = query.get("angle") ?? this.vistaAngle.value; this.vistaTime.value = this.time.value; this.showVista(); }
+    const { angles } = this.cameraman;
+    for (const name of viewNames) {
+      const asked = Number.parseFloat(new URL(location.href).searchParams.get(`angle-${name}`) ?? "");
+      if (scene.vista && asked >= 0 && asked <= steepest) angles[name] = asked; else delete angles[name];
+    }
+    if (scene.vista) { this.vistaTime.value = this.time.value; this.showVista(); }
     const begins = seasonNames.find(name => name === query.get("season")) ?? (query.get("fixture") === "winter" ? "winter" : "spring");
     this.season.value = begins;
     this.applySnow();
@@ -505,6 +513,7 @@ export class StudyTools {
     }
     if (!devFixtures || !farLand || !this.scene.vista) return;
     farLand.fight = this.waves ? { fighting: !Wave.intermission[arena], quiet: Study.quiet[arena] } : undefined;
+    this.showAngle();
     const ms = this.rate.frame(lifted);
     if (ms && lifted === 1) farLand.timed(ms);
     if (!this.rate.due) return;
@@ -542,13 +551,22 @@ export class StudyTools {
     else if (me !== undefined && swingOf(me) >= 0 && quiet > .6) this.swung = true;
     return !this.swung && quiet > .6 && quiet < Study.quiet[arena] - 1.2 - this.cameraman.descent;
   }
+  // They stay in the address, for a reload and to send to somebody.
+  private keepAngles() {
+    const asks = new URL(location.href), { angles } = this.cameraman;
+    for (const name of viewNames) if (angles[name] === undefined) asks.searchParams.delete(`angle-${name}`); else asks.searchParams.set(`angle-${name}`, String(angles[name]));
+    history.replaceState(history.state, "", asks);
+    this.showAngle();
+  }
+  private showAngle() {
+    const { cameraman: { showing, angle, angles }, vistaAngle } = this, told = `${viewLabels[showing]}: ${Math.round(angle)}° down`;
+    if (document.activeElement !== vistaAngle) vistaAngle.value = String(Math.round(steepest - angle));
+    if (el("vista-down").textContent !== told) el("vista-down").textContent = told;
+    button("vista-usual").disabled = angles[showing] === undefined;
+  }
   private showVista() {
     const { waves, vistaTime, vistaQuiet } = this, asks = new URL(location.href);
     input("vista-waves").checked = waves;
-    const angle = this.vistaAngle.valueAsNumber;
-    this.cameraman.pitch = MathUtils.lerp(pitches.usual, pitches.level, angle / 100);
-    el("vista-down").textContent = `${Math.round(this.cameraman.pitch)}° down`;
-    if (angle) asks.searchParams.set("angle", String(angle)); else asks.searchParams.delete("angle");
     this.cameraman.climb = this.vistaPace.valueAsNumber;
     this.stage.edge = this.vistaEdge.valueAsNumber;
     el("vista-far").textContent = `${this.vistaEdge.value} m`;
