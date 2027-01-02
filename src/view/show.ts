@@ -284,7 +284,7 @@ export class Show implements Screen {
       this.stage.sound.rage(tier, this.from(who));
       this.view(who).steam?.burst(tier, this.stage.clock, velocity);
     },
-    flourish: (who, move, side) => { this.stage.sound.flourish(move === "shoulder" || move === "salute", side, this.from(who)); },
+    flourish: (who, side) => { this.stage.sound.flourish(side, this.from(who)); },
     cutInto: (who, into, past) => {
       if (into) this.field.carried(into, past);
       if (!this.isMine(who)) return;

@@ -230,9 +230,8 @@ A kill doesn't stop the sword. The swing runs on into a cut at the next enemy, i
 | the spin | two or more | once more round, through most of them |
 | anything | 125° or more to the side | he turns about |
 | anything | none within 7.5 m, but more to come | the sword goes up on his shoulder |
-| anything | none | one slow circle, and he stands up straight |
 
-All but the last two are cuts like any other, with the same damage. One press is good for one more cut than it asks for. If you strike again meanwhile, that becomes the next of them, as long as somebody stands where you point. A leap or the pistol ends one that you didn't ask for. They gather speed late and let it go all at once: `whip` in `src/wheelingStroke.ts`. Kills within 3 seconds of each other make the next one a little larger, until a blow lands on him.
+All but the last are cuts like any other, with the same damage. One press is good for one more cut than it asks for. If you strike again meanwhile, that becomes the next of them, as long as somebody stands where you point. A leap or the pistol ends one that you didn't ask for. They gather speed late and let it go all at once: `whip` in `src/wheelingStroke.ts`. Kills within 3 seconds of each other make the next one a little larger, until a blow lands on him.
 
 A cut into somebody who is swinging at him goes deeper (`src/rules/into.ts`). It is the same strike, chosen as always, with the same damage and the same risk: strike too late, and the blow lands. He sinks and leans out of its line, and they go on past him while he goes down into the end of the cut. Bosses aren't moved by it.
 

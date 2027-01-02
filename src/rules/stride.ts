@@ -26,7 +26,7 @@ import { heavyDistance } from "../heavyAttack";
 import { advanceWhirl, dizzyDistance, whirlFinished, whirlPass, whirlWeight, whirlwindBladeScale } from "../whirlwind";
 import { beatCorrection, beginPivot, beginSteps, passTravel, timeFootfall, updatePivot } from "../slashSteps";
 import { braced, wheelBracing, advanceWheel, reconsiderWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelPommel, wheelSliding, wheelThrusting, wheelTurnSettled } from "../wheelingStroke";
-import { type FlowMove, wheelGoesOn, wheelResting } from "../wheelingStroke";
+import { wheelGoesOn, wheelResting } from "../wheelingStroke";
 import { stepInto } from "./into";
 import { drillRun } from "./drill";
 import { braceOn, kneels, slideOn } from "./relics";
@@ -341,7 +341,7 @@ function wheelOn(f: Entity, dt: number, attackDt: number) {
   if (!resting && !Bracing.has(f)) cutStep(f, dt, passTravel(steps, f, speed, previous, next), wheelStepHeading(Wheeling, f));
   const drives = wheelBracing(Wheeling, f) ? braced.until : slashDriveStart;
   if (previous < drives && next >= drives) {
-    if (resting) fx.flourish(f, Wheeling.attack.of(f) as FlowMove, Sword.side[f]);
+    if (resting) fx.flourish(f, Sword.side[f]);
     else fx.swing(f, false, Sword.carry[f], Sword.side[f]);
   }
   Stepping.cutting[f] = Number(!resting && swordContactInterval(previous, next, undefined, Stepping.interval.at(f), !!wheelPassing(Wheeling, f), wheelThrusting(Wheeling, f), wheelPommel(Wheeling, f),
