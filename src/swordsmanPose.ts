@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelSlide, wheelKneel, wheelPlanted, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTall, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelSlide, wheelKneel, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -785,18 +785,20 @@ function swordsmanPose(
     rig.head.rotation.x = lerp(rig.head.rotation.x, -.34, slid);
     rig.head.rotation.y = lerp(rig.head.rotation.y, d * lerp(.35, .30, turned), slid);
   }
-  // On the knee that is on the side of the sword, bent down over the hilt.
-  const knelt = wheel ? wheelKneel(wheel, e) : 0, atFoot = wheel ? wheelPlanted(wheel, e) : 0, back = Number(d > 0);
-  if (knelt) {
-    hip.position.set(lerp(hip.position.x, d * .04, knelt), lerp(hip.position.y, .43, knelt), lerp(hip.position.z, .14, knelt));
-    hip.rotation.x = lerp(hip.rotation.x, -.42, knelt);
-    hip.rotation.y = lerp(hip.rotation.y, -d * .30, knelt);
+  // Down to the knee that is on the side of the sword, bent over the hilt and leaning
+  // into it. Then up through the legs and round after the blade.
+  const kneel = wheel ? wheelKneel(wheel, e) : undefined, knelt = kneel?.legs ?? 0, back = Number(d > 0);
+  if (kneel && (knelt || kneel.chest || kneel.thrown)) {
+    const { chest, sunk, hit, thrown } = kneel;
+    hip.position.set(lerp(hip.position.x, d * lerp(.07, .02, sunk), knelt), lerp(hip.position.y, lerp(.52, .40, sunk) - .03 * hit, knelt), lerp(hip.position.z, lerp(.20, .05, sunk) + .12 * hit, knelt));
+    hip.rotation.x = lerp(hip.rotation.x, lerp(-.26, -.46, sunk) + .12 * hit, knelt) + .10 * thrown;
+    hip.rotation.y = lerp(hip.rotation.y, -d * lerp(.48, .22, sunk), knelt) + d * .34 * thrown;
     hip.rotation.z = lerp(hip.rotation.z, 0, knelt);
-    rig.spine.rotation.x = lerp(rig.spine.rotation.x, -.72, knelt);
-    rig.spine.rotation.y = lerp(rig.spine.rotation.y, -d * .30, knelt);
-    rig.spine.rotation.z = lerp(rig.spine.rotation.z, -d * .24, knelt);
-    rig.head.rotation.x = lerp(rig.head.rotation.x, .85, knelt);
-    rig.head.rotation.y = lerp(rig.head.rotation.y, d * .50, knelt);
+    rig.spine.rotation.x = lerp(rig.spine.rotation.x, lerp(-.50, -.76, sunk) + .20 * hit, chest) + .22 * thrown;
+    rig.spine.rotation.y = lerp(rig.spine.rotation.y, -d * lerp(.46, .24, sunk), chest) + d * .36 * thrown;
+    rig.spine.rotation.z = lerp(rig.spine.rotation.z, -d * lerp(.10, .26, sunk), chest);
+    rig.head.rotation.x = lerp(rig.head.rotation.x, lerp(.62, .86, sunk), chest);
+    rig.head.rotation.y = lerp(rig.head.rotation.y, d * lerp(.72, .42, sunk), chest) + d * .20 * thrown;
   }
   // Solve each leg against its own ground contact; in flight both knees
   // may fold. The lead and trailing feet pass under the body's midline.
@@ -1098,7 +1100,11 @@ function swordsmanPose(
   );
   if (wheel) {
     wheelBlade(wheel, e, blade, d, rightYaw, rightPitch);
-    if (atFoot) blade.lerp(inSlide.set(-d * .08, Math.sin(.42), -Math.cos(.42)).normalize(), atFoot).normalize();
+    if (kneel?.blade) {
+      // It dips as he goes down, and comes up to meet their chest.
+      const level = kneel.level - .12 * (1 - kneel.sunk), across = d * lerp(.20, -.06, kneel.sunk);
+      blade.lerp(inSlide.set(across, Math.sin(level), -Math.cos(level)).normalize(), kneel.blade).normalize();
+    }
     if (blade.y < 0) {
       // Budget the same vertical drop for the long graft. The point can
       // hang below the pommel without burying the extra length in the dirt.
@@ -1217,7 +1223,7 @@ function swordsmanPose(
   wrist.z -= .035 * leftCatch;
   if (wheel) poseWheelGrip(wheel, e, wrist, bladeInChest, handSpacing, d);
   // The pommel against the back foot.
-  if (atFoot) wrist.lerp(rig.spine.worldToLocal(rig.root.localToWorld(inSlide.set(d * .30, .14, .40).addScaledVector(blade, handSpacing + .10))), atFoot);
+  if (kneel?.hands) wrist.lerp(rig.spine.worldToLocal(rig.root.localToWorld(inSlide.set(d * .30, .14, .40).addScaledVector(blade, handSpacing + .10))), kneel.hands);
   if (redirect) {
     const catchGrip = new Vector3(.17*bladeInChest.x,-.20+.06*bladeInChest.y,-.32);
     catchGrip.addScaledVector(rig.arms[0].position,.5).addScaledVector(rig.arms[1].position,.5);

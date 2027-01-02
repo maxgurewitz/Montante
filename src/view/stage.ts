@@ -1,4 +1,4 @@
-import { edges, setBrow, sightOf } from "../brow";
+import { landEnds, edges, setBrow, sightOf } from "../brow";
 import { treeWind } from "../crown";
 import * as T from "three";
 import { AirWake } from "../airWake";
@@ -287,11 +287,20 @@ export class Stage {
     scene.add(vista.mesh);
     this.vista = vista;
   }
-  // `lifted` is how far the view has come up to it, from 0 to 1.
+  // How much of the picture the far land fills. Without any it isn't painted.
+  seen = 0;
+  // `lifted` is how far the view has come up to it, from 0 to 1. Other views may
+  // show it as well, whenever they reach over the edge of the land.
   beyond(at: T.Vector3, lifted: number, on: boolean) {
-    const { vista } = this;
+    const { vista, camera } = this;
     if (!vista) return;
-    setBrow(at.x, at.z, on ? this.edge : undefined, lifted);
+    setBrow(at.x, at.z, on ? this.edge : undefined, 0);
+    camera.updateMatrixWorld();
+    const foot = lifted || on ? landEnds(camera) : Infinity, seen = this.seen = T.MathUtils.clamp((1.04 - foot) / 2, 0, 1);
+    const open = seen ? Math.max(.001, lifted, T.MathUtils.smoothstep(seen, 0, .22)) : 0;
+    setBrow(at.x, at.z, on ? this.edge : undefined, open);
+    // Nobody sees the shadows of the trees out there from above.
+    this.shadows.reach = on && !seen ? 30 : 49;
     if (on) for (const slot of this.trees.spread(sightOf(7.2, 0) + 3.5)) this.shadows.plant(slot);
     // The same storm goes over the meadow, and its gusts come here a little later.
     treeWind.gale = on;
@@ -300,14 +309,14 @@ export class Stage {
       this.weather.guide = on ? sky => vista.reach(this.clock, sky) : undefined;
       if (!on) this.weather.clear();
     }
-    vista.mesh.visible = lifted > 0;
-    this.scene.getObjectByName("Sky")!.visible = !lifted;
-    this.resolve.openView = lifted;
-    this.atmosphere.farthest = lifted ? 14 : 1e4;
+    vista.mesh.visible = seen > 0;
+    this.scene.getObjectByName("Sky")!.visible = !seen;
+    this.resolve.openView = open;
+    this.atmosphere.farthest = seen ? 14 : 1e4;
     document.getElementById("game")!.toggleAttribute("data-outlook", lifted > .1);
-    if (!lifted) { vista.rest(); return; }
+    if (!seen) { vista.rest(); return; }
     vista.update(this.clock);
-    vista.paint(this.renderer, this.camera, lifted);
+    vista.paint(this.renderer, camera, foot);
   }
   shakeBy(strength: number) { this.shake = Math.max(this.shake, strength); }
   quakeBy(strength: number) { this.quake = Math.max(this.quake, strength); }

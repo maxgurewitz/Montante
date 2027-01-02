@@ -39,7 +39,7 @@ interface Setup {
 const setups: Record<Shown, Setup> = {
   pommel: { foes: ["hyena", "monkey"], apart: .85, head: true },
   drink: { foes: ["hyena", "monkey"], apart: .85, head: true, health: .45, falls: true },
-  brace: { foes: ["goat", "wolf", "bull", "hyena", "crocodile"], apart: 9.5, comes: true },
+  brace: { foes: ["goat", "wolf", "bull", "hyena", "crocodile"], apart: 9.5, comes: true, falls: true },
   slide: { foes: ["bull", "goat", "jackal", "wolf", "crocodile"], apart: 11.5, runs: true },
 };
 const setup = () => setups[Study.shown.of(arena)];

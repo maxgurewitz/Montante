@@ -8,12 +8,16 @@ import { hornShine } from "./hornSurface";
 import { putRow } from "./rules/columns";
 import { drillAgain, shownOn } from "./rules/drill";
 import { destroy } from "./rules/ecs";
-import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hornsHour, hornsYaw, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { swingOf } from "./rules/fighter";
 import { wear } from "./rules/gifts";
 import type { Plan } from "./rules/run";
-import { arena, flying, living, Study, Wave } from "./rules/schema";
-import { nextWave, pickFight } from "./rules/waves";
+import { arena, flying, living, openLifts, Study, Wave } from "./rules/schema";
+import { bossFalling, call, nextWave, pickFight } from "./rules/waves";
+import { centipedeLives } from "./rules/centipede";
+import { chimeraLives } from "./rules/chimera";
+import { cyclopsLives } from "./rules/cyclops";
+import { grizzlyLives } from "./rules/grizzly";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
 import type { SeasonMusic } from "./seasonMusic";
@@ -80,6 +84,8 @@ export class StudyTools {
   private readonly vistaEdge = input("vista-edge");
   private readonly vistaHaste = input("vista-haste");
   private readonly vistaAct = el("vista-act") as HTMLSelectElement;
+  private readonly vistaBoss = el("vista-boss") as HTMLSelectElement;
+  private readonly vistaShoes = input("vista-shoes");
   private readonly rate = new Speed();
   // How far from its usual hour a fixture plays.
   private hours = 0;
@@ -127,6 +133,15 @@ export class StudyTools {
       if (farLand && act) farLand.ahead = act.from + 1 - clock;
       this.vistaAct.blur();
     };
+    for (const kind of bossKinds) this.vistaBoss.add(new Option(foeNames[kind], kind));
+    this.vistaBoss.onchange = () => {
+      const kind = bossKinds.find(kind => kind === this.vistaBoss.value);
+      this.vistaBoss.value = "";
+      this.vistaBoss.blur();
+      if (kind) change(() => call(kind));
+    };
+    on(button("vista-keeper"), () => change(() => call(undefined)));
+    this.vistaShoes.onchange = () => { const on = this.vistaShoes.checked; this.vistaShoes.blur(); change(() => wear(living.fighters.first, "feathered-moccasins", on)); };
     this.vistaQuiet.oninput = () => { this.showVista(); this.tell(); };
     for (const slider of [this.vistaTime, this.vistaQuiet, this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.onpointerup = () => slider.blur();
     // On a phone they would cover the view.
@@ -344,6 +359,7 @@ export class StudyTools {
   plan(fixture: FixtureId | undefined): Partial<Plan> {
     this.enter(fixture);
     if (this.scene.campaign) return { fixture };
+    if (this.scene.vista && this.vistaShoes.checked) return { fixture, study: this.settings(), gifts: ["feathered-moccasins"] };
     const gloves = query.get("gloves") === "1" && this.pistol, point = this.picksFoe && this.point.checked;
     if (this.scene.relics) return { fixture, study: this.settings(), gifts: [...this.amethyst.checked ? ["sanguine-amethyst"] as const : [], ...point ? ["grafted-point"] as const : [], ...this.moccasins.checked ? ["feathered-moccasins"] as const : []] };
     return { fixture, study: this.settings(), ...((gloves || point) && { gifts: [...this.scene.gifts ?? [], ...gloves ? ["gale-gloves"] as const : [], ...point ? ["grafted-point"] as const : []] }) };
@@ -419,7 +435,9 @@ export class StudyTools {
   // Whether the view may lift: whenever it is quiet, and for a while yet. It is
   // down again before anybody comes, and as soon as somebody draws the sword.
   private quietEnough() {
-    if (!this.waves) return true;
+    // These have views of their own, and the shoes need the usual one to start from.
+    if (openLifts.count || bossFalling() || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives()) return false;
+    if (!this.waves) return !this.vistaShoes.checked;
     const quiet = Wave.intermission[arena], { me } = this.show;
     if (!quiet) this.swung = false;
     else if (me !== undefined && swingOf(me) >= 0 && quiet > .6) this.swung = true;

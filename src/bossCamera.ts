@@ -3,6 +3,9 @@ import type { BossRewards } from "./bossRewards";
 
 export const gameplayFar = 200;
 const duelPitch = MathUtils.degToRad(49);
+// Where there is a far land, the view goes low enough to show it behind a boss
+// that is some way off.
+const outlookPitch = MathUtils.degToRad(11), skyShare = MathUtils.degToRad(8);
 const approachPitch = MathUtils.degToRad(26);
 const maxRange = 26;
 
@@ -16,6 +19,7 @@ interface CameraSubject {
 }
 
 export class BossCamera {
+  outward = false;
   private readonly subject = new Vector3();
   private readonly landmarks = [new Vector3(), new Vector3(), new Vector3()];
   private readonly fighter = new Vector3();
@@ -52,8 +56,8 @@ export class BossCamera {
     yaw += MathUtils.clamp(step,-3.1*dt,3.1*dt) * MathUtils.smoothstep(separation,.8,2.6);
     const tangent = Math.tan(MathUtils.degToRad(camera.fov/2))/camera.zoom;
     // Keep the upper edge of wide phone lenses on the ground during a chase.
-    const pursuitPitch = MathUtils.clamp(Math.atan(tangent) + MathUtils.degToRad(4),approachPitch,duelPitch);
-    const pitch = MathUtils.lerp(duelPitch,pursuitPitch,MathUtils.smoothstep(separation,8,23));
+    const pursuitPitch = this.outward ? Math.max(outlookPitch,Math.atan(tangent)-skyShare) : MathUtils.clamp(Math.atan(tangent) + MathUtils.degToRad(4),approachPitch,duelPitch);
+    const pitch = MathUtils.lerp(duelPitch,pursuitPitch,this.outward ? MathUtils.smoothstep(separation,8,17) : MathUtils.smoothstep(separation,8,23));
     const tilt = MathUtils.damp(Math.atan2(this.offset.y,Math.hypot(this.offset.x,this.offset.z)),pitch,4,dt);
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     this.back.set(sin*Math.cos(tilt),Math.sin(tilt),cos*Math.cos(tilt));

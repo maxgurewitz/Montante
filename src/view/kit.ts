@@ -23,7 +23,6 @@ export class Kit {
   // A drop that flies home lights the stone up for a moment.
   readonly gemFlash = { value: 0 };
   private readonly gemGone = { value: 0 };
-  private readonly gemBlood = { value: 0 };
   // How long it has been drinking from the last one who died.
   private sated = Infinity;
   pistol?: Wheellock;
@@ -101,13 +100,12 @@ export class Kit {
       case "feather-cloak": this.figure.cloak!.surface.visible = on; return;
       case "sanguine-amethyst":
         if (!this.gem) {
-          this.gem = swordAmethyst(this.gemFlash, this.gemGone, this.gemBlood);
+          this.gem = swordAmethyst(this.gemFlash, this.gemGone);
           this.gem.position.copy(amethystSeat);
           this.figure.bladeHeel.parent!.add(this.gem);
         }
         this.gem.visible = on;
         this.figure.drunk.value.set(0, 0);
-        this.gemBlood.value = 0;
         if (on && Study.relics[arena] && !this.glow) {
           this.glow = bladeGlow(this.figure.drunk, this.figure.steel);
           this.figure.weapon!.node.add(this.glow);
@@ -137,14 +135,13 @@ export class Kit {
   }
   // The stone goes dark again, and what it drank climbs to the point and fades.
   calmGem(dt: number) {
-    const { value } = this.figure.drunk, { gemFlash, gemBlood } = this;
+    const { value } = this.figure.drunk, { gemFlash } = this;
     gemFlash.value = Math.max(0, gemFlash.value - dt * 4);
     if (this.glow) this.glow.visible = value.y > 0;
     if (value.y <= 0) return;
     this.sated += dt;
     value.x = Math.min(1.3, value.x + dt / (1.8 * climbs));
     if (this.sated > climbs) value.y = Math.max(0, value.y - dt / .95);
-    gemBlood.value = Math.min(1, 2.5 * value.y);
     gemFlash.value = Math.max(gemFlash.value, Math.min(1, 1.2 * value.y));
   }
   // Left out overnight with the sword, the stone fades away, from 0 to 1.

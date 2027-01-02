@@ -64,6 +64,8 @@ export class FigureShadows {
   }
 
   private readonly treeMasks:{slot:TreeSlot;top:boolean;proxy:THREE.Mesh}[]=[];
+  // How far away a tree may be and still cast one.
+  reach = 49;
   constructor(scene: THREE.Scene, trees:readonly TreeSlot[]=[]) {
     for(const slot of trees)this.plant(slot);
     this.casters.add(this.others);
@@ -183,7 +185,7 @@ export class FigureShadows {
       proxy.geometry=piece.shadow;
       proxy.matrix.copy(piece.mesh.matrixWorld);
       proxy.matrixWorldNeedsUpdate=true;
-      proxy.visible=Math.abs(slot.mesh.position.x-origin.x)<49 && Math.abs(slot.mesh.position.z-origin.y)<49;
+      proxy.visible=Math.abs(slot.mesh.position.x-origin.x)<this.reach && Math.abs(slot.mesh.position.z-origin.y)<this.reach;
     }
     const active = new Set<Caster>([hero, ...enemies.map(e => e.fig)]);
     if(hero.pointCaster?.bones[0].node.visible)active.add(hero.pointCaster);

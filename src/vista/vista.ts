@@ -631,8 +631,8 @@ void main(){
   vec3 land=uv.y<.99 && below<.030 ? landAt(uv,ray,share) : vec3(0.);
   if(below>0.){
     // Back and forth over one piece of forest, and larger the nearer it is.
-    float big=1.+2.5*below;
-    vec2 q=vec2(abs(fract((az-2.2)/tau)-.5)*tau/big/.62,below/big/.062), fold=abs(fract(q*.5)*2.-1.);
+    // The same number of times all around at every height, or else it is drawn out sideways.
+    vec2 q=vec2(az*8./tau,log(1.+2.5*below)/2.5/.074), fold=abs(fract(q*.5)*2.-1.);
     vec2 from=vec2((mix(-1.95,-1.33,fold.x))/tau+.5,(mix(-.098,-.036,fold.y)-landSpan.x)/(landSpan.y-landSpan.x));
     float turned=az+1.1*textureLod(ripple,vec2(az*6./tau,rise*3.),2.).r;
     vec3 wood=landAt(from,vec3(sin(turned),-.13,-cos(turned)),more);
@@ -674,6 +674,8 @@ class Picture {
   readonly view = new T.Matrix4();
   // How much of the target is painted.
   readonly part = new T.Vector2(1, 1);
+  // Nothing is painted below this height, from -1 to 1. The near land covers it.
+  foot = -1;
   constructor(readonly target = new T.WebGLRenderTarget(1, 1, { depthBuffer: false, generateMipmaps: false })) { target.texture.colorSpace = T.SRGBColorSpace; }
 }
 
@@ -694,6 +696,7 @@ export class Vista {
   private begun = NaN;
   private lit = false;
   private readonly looked = new T.Quaternion();
+  private zoom = 0;
   private fresh = false;
   private readonly size = new T.Vector2();
   private readonly eye = new T.PerspectiveCamera();
@@ -783,11 +786,12 @@ export class Vista {
   }
   // The view has gone down. The next one starts with a new picture.
   rest() { this.fresh = false; this.done = halves; }
-  paint(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, lifted = 1) {
+  paint(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, foot = -1) {
     const { size, eye, pane } = this, moment = this.uniforms.seconds.value + this.ahead;
     // While the camera turns, all of a smaller picture is painted each time. It costs
     // the same, and nothing at the edges comes too late.
-    const moving = lifted < .99 || this.looked.angleTo(camera.quaternion) > .012;
+    const moving = this.looked.angleTo(camera.quaternion) > .012 || Math.abs(camera.zoom - this.zoom) > .004 || foot < this.shown.foot + .02;
+    this.zoom = camera.zoom;
     this.looked.copy(camera.quaternion);
     const lit = this.drama.flash > .01 || this.lit;
     this.lit = this.drama.flash > .01;
@@ -806,15 +810,18 @@ export class Vista {
       eye.fov = Math.atan(tall) * 360 / Math.PI;
       eye.updateProjectionMatrix();
       next.view.extractRotation(eye.matrixWorldInverse).premultiply(eye.projectionMatrix);
+      // A little more than one sees now, as the land may sink before the next picture.
+      next.foot = Math.max(-1, foot - .10);
       this.done = 0;
       this.begun = moment;
     }
     const was = renderer.getRenderTarget(), clears = renderer.autoClear;
     renderer.autoClear = false;
     do {
-      const { next: { target, part } } = this, wide = Math.round(target.width * part.x), high = Math.round(target.height * part.y), from = Math.round(wide * this.done / halves), to = Math.round(wide * ++this.done / halves);
+      const { next: { target, part, foot: low } } = this, wide = Math.round(target.width * part.x), high = Math.round(target.height * part.y), from = Math.round(wide * this.done / halves), to = Math.round(wide * ++this.done / halves);
       target.viewport.set(0, 0, wide, high);
-      target.scissor.set(from, 0, to - from, high);
+      const bottom = T.MathUtils.clamp(Math.floor(high * (low / margin * .5 + .5)), 0, high - 1);
+      target.scissor.set(from, bottom, to - from, high - bottom);
       target.scissorTest = true;
       renderer.setRenderTarget(target);
       renderer.render(this.easel, eye);
