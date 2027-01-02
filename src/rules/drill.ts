@@ -35,7 +35,7 @@ const setups: Record<Shown, Setup> = {
   pommel: { foes: ["hyena", "monkey"], apart: .85 },
   longCut: { foes: walkers, apart: 1.5, goes: { back: true, stick: 1, for: .2 } },
   fend: { foes: walkers, apart: 3.4, goes: { back: true, stick: .6, for: .2 }, chase: 4.2 },
-  parting: { foes: walkers, apart: 2.6, goes: { back: false, stick: 1, for: 1.1 }, chase: 7 },
+  running: { foes: walkers, apart: 2.6, goes: { back: false, stick: 1, for: 1.1 }, chase: 7 },
 };
 const setup = () => setups[Study.shown.of(arena)];
 export const shownOn = (what: Shown) => setups[what].foes;

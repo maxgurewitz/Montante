@@ -450,7 +450,7 @@ export class StudyTools {
   }
   // A strike is being shown, which one that is, and how fast the whole game goes there.
   private get shows() { return !!this.scene.pommel && this.demo.checked || !!this.scene.leaving && !!this.shown.value; }
-  private get strike() { return this.scene.leaving && this.shown.value ? this.shown.value as "longCut" | "fend" | "parting" : "pommel"; }
+  private get strike() { return this.scene.leaving && this.shown.value ? this.shown.value as "longCut" | "fend" | "running" : "pommel"; }
   get pace() { return devFixtures && this.scene.finer ? Number(this.finerPace.value) : devFixtures && (this.scene.pommel || this.scene.leaving) ? Number(this.speed.value) : 1; }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 

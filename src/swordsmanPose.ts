@@ -582,7 +582,7 @@ function swordsmanPose(
     rig.head.rotation.x += .18 * (unwind-follow);
     rig.head.rotation.z -= .12 * d * raisedHilt;
   }
-  if (wheel) rig.head.rotation.y += d * .75 * wheelLooksRound(wheel, e);
+  if (wheel) rig.head.rotation.y += .6 * wheelLooksRound(wheel, e);
   if (guarded) {
     // Steering, the open guard and a loaded pivot can all wind the trunk
     // in the same direction. Share the end of the turn with the pelvis.
