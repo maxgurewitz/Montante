@@ -75,6 +75,7 @@ test("a storm stays until the wave is won, however long that takes", () => {
 test("it clears while it is quiet, with a bow over the bay, and the next wave begins clear", () => {
   for (const quiet of [8, 12, 20]) {
     const between = wave(60, quiet, 9);
+    assert.ok(between(60, 63).every(({ rain }) => rain > .2), "it still rains when the camera is up");
     assert.ok(between(60 + quiet - 2, 69 + quiet).every(({ rain }) => rain < .05));
     assert.ok(Math.max(...between(63, 60 + quiet - 3).map(({ bow }) => bow)) > .6, `a bow in ${quiet} s`);
     assert.ok(between(60 + quiet + 8, 69 + quiet).every(({ cover }) => cover < .35));

@@ -125,7 +125,7 @@ export function onMeadow({ wind, cover, rain, wet, seconds }: Drama, out: Sky) {
 export interface Fight { fighting: boolean; quiet: number }
 // Seconds into the wave, and how long it takes until the rain is at its heaviest.
 export const breaksAfter = 10, breaksIn = 15;
-const brewing = 62, height = 130, clears = 168, brightest = 196, over = wholeDrama;
+const brewing = 62, height = 130, clears = 168, breaking = 173, over = wholeDrama;
 // While it stays, the heart of it wanders between these, and its lightning goes
 // round and round through the strokes from the first to the last.
 const stays = { from: 126, to: 158 } as const, strokes = { from: 117, to: 168 } as const;
@@ -182,11 +182,11 @@ export class WaveStorm {
       if (this.own >= strokes.to) this.own = strokes.from;
     }
   }
-  // Rain and wind leave before the camera is up. Then the light comes through, and
-  // the bow stands over the bay until it goes down again.
+  // It still rains when the camera comes up. Then the clouds break, the light goes
+  // over the land, and there is a bow until the camera goes down again.
   private clear(dt: number, quiet: number) {
     if (this.at) {
-      const soon = this.since < 2.5, pace = soon ? 12 : Math.max(2.5, (230 - brightest) / Math.max(4, quiet - 4));
+      const pace = this.since < 2.5 ? 2 : (226 - breaking) / Math.max(3.5, quiet - 5.5);
       this.at = Math.min(over, this.at + pace * dt);
       if (this.at === over) this.at = 0;
     }
