@@ -1,5 +1,5 @@
 import * as T from "three";
-import { lookout } from "../brow";
+import { edges, landEnds, lookout } from "../brow";
 import { bossZoom, BossCamera } from "../bossCamera";
 import type { Eyes } from "../hands";
 import { sprintCameraEffort, sprintSpeed } from "../motion";
@@ -178,6 +178,7 @@ export class Cameraman implements Eyes {
     if (this.moved) { camera.position.copy(usual.position); camera.quaternion.copy(usual.quaternion); }
     this.bossCamera.outward = this.outward;
     this.track(subject, dt);
+    if (!this.outward) this.lookDown();
     this.visiting = this.sink(this.visiting, this.seesKeeper(subject), 2.2, dt);
     this.chasing = this.sink(this.chasing, this.runsFree(subject), 3, dt);
     if (this.outlook || this.moved) {
@@ -187,6 +188,18 @@ export class Cameraman implements Eyes {
       this.raise(dt);
       camera.updateMatrixWorld();
     }
+  }
+  // A wide view would reach over the edge of the land at a fast run. Then it looks down
+  // a little, and if that isn't enough it opens less.
+  private lookDown() {
+    const { stage: { camera } } = this, much = (1 - this.duel) * (this.close === undefined ? 1 : 0);
+    if (much < .01) return;
+    camera.updateMatrixWorld();
+    const foot = landEnds(camera, edges.farthest);
+    if (foot > 1.04) return;
+    const tall = Math.tan(degToRad(camera.fov / 2)) / camera.zoom, over = Math.atan(1.04 * tall) - Math.atan(foot * tall), turn = Math.min(over, degToRad(7));
+    camera.rotateX(-turn * much);
+    if (over > turn) this.setZoom(lerp(camera.zoom, 1.04 * Math.tan(degToRad(camera.fov / 2)) / Math.tan(Math.max(.05, Math.atan(foot * tall) + turn)), much));
   }
   private sink(now: number, wanted: number, rate: number, dt: number) {
     const next = damp(now, wanted, rate, dt);

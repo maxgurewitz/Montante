@@ -6,12 +6,10 @@ export const groundY = -0.035;
 
 export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosition=new THREE.Vector3(0,-1000,0), hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3(), partnerCanvas = new THREE.Vector4()) {
   const { material, cover, undergrowth, understory, samplePatches, sampleSurface, lampUniforms } = groundSurface(seed,fairyPosition,hatch);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(512, 512), material);
+  // To fall away in the distance, it needs more corners than four.
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(384, 384, 128, 128), material);
   ground.rotation.x = -Math.PI / 2;
   ground.name = "ground";
-
-  // To fall away in the distance, it needs more corners than four.
-  function bend() { ground.geometry.dispose(); ground.geometry = new THREE.PlaneGeometry(384, 384, 128, 128); }
 
   const cell = 8;
   scene.add(ground);
@@ -39,5 +37,5 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
     cover.setPonds(depth);
     lastX=lastZ=Infinity;
   }
-  return {update,bend,setSeed,setPonds,sampleSurface,lampUniforms,material,undergrowth,understory,cover,samplePatches,hatch,canvasClearing,partnerCanvas};
+  return {update,setSeed,setPonds,sampleSurface,lampUniforms,material,undergrowth,understory,cover,samplePatches,hatch,canvasClearing,partnerCanvas};
 }

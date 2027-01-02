@@ -522,6 +522,7 @@ function draw(dt: number) {
   }
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle, show.ally);
+  if (!scene().vista || !stage.overlooks) stage.round(middle, dt);
   stage.beyond(mine.at, farewell || dawn ? 0 : cameraman.lifted, !!scene().vista);
   if (dt) study.clocked(cameraman.lifted || (stage.seen ? .5 : 0));
   meadow?.update(middle, clock, camera);

@@ -24,8 +24,9 @@ import { heightOver } from "./sweep";
 // stones by the ponds, roots and ferns under the oaks, and what lives there.
 // All of it is for the eye. The rules know nothing of it.
 const { hypot, floor } = Math;
-// How far away anything small is drawn. It never ends within sight of a brow.
-const reach = () => Math.max(27, sightOf(1.2, 27));
+// How far away anything small is drawn. The reeds are the tallest of it, and come up
+// from behind the edge of the land.
+const reach = () => Math.max(27, sightOf(1.7, 27));
 // These bend under a boot, and a sword goes through them.
 const living = { blades: true, ferns: true, pads: true } as const;
 const isLiving = (sort: Sort): sort is keyof typeof living => sort in living;
@@ -86,7 +87,7 @@ export class Wilds {
     this.mirror.frustumCulled = false;
     // One mesh for each of the four shores that a pond can have.
     const look = rimMaterial(uniforms);
-    this.rims = { look, models: new Map<number, T.BufferGeometry>(), meshes: Array.from({ length: 9 }, () => {
+    this.rims = { look, models: new Map<number, T.BufferGeometry>(), meshes: Array.from({ length: 25 }, () => {
       const mesh = new T.Mesh(undefined, look);
       mesh.renderOrder = -5; mesh.matrixAutoUpdate = false; mesh.visible = false; mesh.name = "Wet rim";
       this.root.add(mesh);
@@ -237,7 +238,7 @@ export class Wilds {
     let k = 0;
     if (ponds) {
       const { layout } = ponds, cx = layout.column(x), cz = layout.row(z);
-      for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
+      for (let i = cx - 2; i <= cx + 2; i++) for (let j = cz - 2; j <= cz + 2; j++) {
         const site = layout.site(i, j);
         if (hypot(site.x - x, site.z - z) > reach() + site.rx) continue;
         const mesh = meshes[k++];

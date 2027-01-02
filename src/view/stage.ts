@@ -1,4 +1,4 @@
-import { landEnds, edges, setBrow, sightOf } from "../brow";
+import { hiddenEdge, landEnds, edges, setBrow, sightOf } from "../brow";
 import { treeWind } from "../crown";
 import * as T from "three";
 import { AirWake } from "../airWake";
@@ -113,6 +113,8 @@ export class Stage {
     this.ground.update(0, 0);
     this.footprints = new Footprints(sampleSurface, this.liftOpening, material);
     scene.add(this.footprints.mesh);
+    // As far as the edge of the land can be, so that none of them comes too late.
+    this.trees.spread(edges.farthest + 18);
     this.shadows = new FigureShadows(scene, this.trees.slots);
     this.atmosphere = new Atmosphere(scene, this.shadows);
     this.footprints.snow = this.snow = new Snow(this.ground, this.shadows);
@@ -283,25 +285,35 @@ export class Stage {
     await this.resolve.prepare(both, scene, camera);
     await vista.ready(this.renderer, camera);
     vista.mesh.visible = false;
-    this.ground.bend();
     scene.add(vista.mesh);
     this.vista = vista;
   }
   // How much of the picture the far land fills. Without any it isn't painted.
   seen = 0;
+  // Keep the edge of the land out of this view, and nothing appears within it.
+  private rim?: number;
+  round(at: T.Vector3, dt: number) {
+    const { camera } = this;
+    camera.updateMatrixWorld();
+    setBrow(at.x, at.z, undefined, 0);
+    this.rim = hiddenEdge(camera, this.rim, dt);
+    setBrow(at.x, at.z, this.rim, 0);
+    this.shadows.reach = 40;
+  }
   // `lifted` is how far the view has come up to it, from 0 to 1. Other views may
   // show it as well, whenever they reach over the edge of the land.
   beyond(at: T.Vector3, lifted: number, on: boolean) {
     const { vista, camera } = this;
     if (!vista) return;
-    setBrow(at.x, at.z, on ? this.edge : undefined, 0);
+    if (on) setBrow(at.x, at.z, this.edge, 0);
     camera.updateMatrixWorld();
-    const foot = lifted || on ? landEnds(camera) : Infinity, seen = this.seen = T.MathUtils.clamp((1.04 - foot) / 2, 0, 1);
+    const foot = on ? landEnds(camera) : Infinity, seen = this.seen = T.MathUtils.clamp((1.04 - foot) / 2, 0, 1);
     const open = seen ? Math.max(.001, lifted, T.MathUtils.smoothstep(seen, 0, .22)) : 0;
-    setBrow(at.x, at.z, on ? this.edge : undefined, open);
-    // Nobody sees the shadows of the trees out there from above.
-    this.shadows.reach = on && !seen ? 30 : 49;
-    if (on) for (const slot of this.trees.spread(sightOf(7.2, 0) + 3.5)) this.shadows.plant(slot);
+    if (on) {
+      setBrow(at.x, at.z, this.edge, open);
+      // Nobody sees the shadows of the trees out there from above.
+      this.shadows.reach = seen ? 49 : 30;
+    }
     // The same storm goes over the meadow, and its gusts come here a little later.
     treeWind.gale = on;
     if (on) vista.follow(this.clock);

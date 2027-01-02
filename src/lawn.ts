@@ -281,7 +281,7 @@ export class LawnGrid {
       (!!view && this.distance(i, j, x, z) < lawnRange.end && view.intersectsBox(this.bounds(i, j, 3)));
     for (const [name, tile] of this.tiles) if (!wanted(tile.x, tile.z)) this.retire(name, tile);
     // As the view lifts over the brow of a hill, many come into sight at once.
-    let few = dayNight.uniform.value.brow.z > 0 ? 3 : Infinity;
+    let few = dayNight.uniform.value.brow.w > 0 ? 3 : Infinity;
     for (let j = cz - reach; j <= cz + reach; j++) for (let i = cx - reach; i <= cx + reach; i++) {
       if (this.tiles.has(key(i, j)) || !wanted(i, j)) continue;
       if (Math.max(Math.abs(i - cx), Math.abs(j - cz)) > near && few-- <= 0) continue;
