@@ -1,4 +1,4 @@
-import { setBrow } from "../brow";
+import { edges, setBrow, sightOf } from "../brow";
 import { treeWind } from "../crown";
 import * as T from "three";
 import { AirWake } from "../airWake";
@@ -76,8 +76,8 @@ export class Stage {
   // The far land, in the fixture that looks out over it.
   private vista?: import("../vista/vista").Vista;
   get overlooks() { return !!this.vista; }
-  // How steeply the near land falls away there, against the usual.
-  bend = 1;
+  // How far away the near land ends there, in metres.
+  edge: number = edges.usual;
   get farLand() { return this.vista; }
   readonly snow: Snow;
   readonly season = new SeasonTurn();
@@ -284,7 +284,6 @@ export class Stage {
     await vista.ready(this.renderer, camera);
     vista.mesh.visible = false;
     this.ground.bend();
-    for (const slot of this.trees.spread()) this.shadows.plant(slot);
     scene.add(vista.mesh);
     this.vista = vista;
   }
@@ -292,7 +291,8 @@ export class Stage {
   beyond(at: T.Vector3, lifted: number, on: boolean) {
     const { vista } = this;
     if (!vista) return;
-    setBrow(at.x, at.z, on ? Math.max(1e-5, .02 * this.bend) : 0, lifted);
+    setBrow(at.x, at.z, on ? this.edge : undefined, lifted);
+    if (on) for (const slot of this.trees.spread(sightOf(7.2, 0) + 3.5)) this.shadows.plant(slot);
     // The same storm goes over the meadow, and its gusts come here a little later.
     treeWind.gale = on;
     if (on) vista.follow(this.clock);

@@ -57,11 +57,9 @@ export class DayNightCycle {
     // is, how much rain falls, how hard it blows (below zero the air stands
     // still), and a clock for the drops.
     wet:0, rain:0, gale:0, seconds:0,
-    // Around which spot the land falls away, and how fast (see brow.ts).
+    // Around which spot the land falls away, and how far from it (see brow.ts).
     // The last number is how far the view has come up to look out over it.
     brow:new T.Vector4(),
-    // Where it drops out of sight, and how much faster it falls from there.
-    crest:new T.Vector2(),
   }};
   // How the weather dims and tints the light. `stamp` tells that it has changed.
   readonly mood = { gloom:0, green:0, flash:0, haze:0, stamp:0 };
@@ -146,7 +144,6 @@ struct Daylight {
   float twilight, diffusion, shadowStrength, fairyGlowScale;
   float wet, rain, gale, seconds;
   vec4 brow;
-  vec2 crest;
 };
 uniform Daylight daylight;
 float skyDiffuse(float ndl) {

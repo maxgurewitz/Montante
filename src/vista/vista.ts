@@ -96,7 +96,7 @@ vec3 softly(sampler2D map,vec2 uv,float wide){
   vec2 a=texel*across*vec2(.62,.22), b=texel*across*vec2(-.22,.62);
   return .25*(textureLod(map,uv+a,lod).rgb+textureLod(map,uv-a,lod).rgb+textureLod(map,uv+b,lod).rgb+textureLod(map,uv-b,lod).rgb);
 }
-float softness(float far){return clamp(log2(far/7500.),0.,2.8);}
+float softness(float far){return clamp(1.15*log2(far/4500.),0.,3.5);}
 // Shadows of clouds that drift over land and sea.
 float shadeAt(vec2 p){
   vec2 q=p/15000.+seconds*vec2(.00045,-.00018);
@@ -682,7 +682,7 @@ export class Vista {
   ahead = 0;
   drama: Drama;
   // How large the picture is against the screen. It shrinks on a slow device.
-  detail = .66;
+  detail = most;
   private readonly uniforms;
   private readonly pane = { picture: { value: null as T.Texture | null }, seen: { value: new T.Matrix4() }, part: { value: new T.Vector2() } };
   private shown = new Picture();
@@ -717,8 +717,18 @@ export class Vista {
     this.painting.material.depthTest = false;
     this.easel.add(this.painting);
     this.mesh = sky(this.pane, `varying vec3 skyRay; uniform sampler2D picture; uniform mat4 seen; uniform vec2 part;
+      // A curve through four pixels each way, and not a line between two. What is near
+      // stays crisp when the smaller picture is drawn larger. The corners hardly count.
+      vec3 drawn(vec2 uv){
+        vec2 size=vec2(textureSize(picture,0)), p=uv*size, mid=floor(p-.5)+.5, f=p-mid, last=part-.5/size;
+        vec2 a=f*(-.5+f*(1.-.5*f)), b=1.+f*f*(-2.5+1.5*f), c=f*(.5+f*(2.-1.5*f)), d=f*f*(-.5+.5*f), both=b+c;
+        vec2 near=(mid-1.)/size, at=(mid+c/both)/size, far=min((mid+2.)/size,last);
+        vec4 sum=vec4(texture2D(picture,vec2(at.x,near.y)).rgb,1.)*both.x*a.y+vec4(texture2D(picture,vec2(near.x,at.y)).rgb,1.)*a.x*both.y
+          +vec4(texture2D(picture,at).rgb,1.)*both.x*both.y+vec4(texture2D(picture,vec2(far.x,at.y)).rgb,1.)*d.x*both.y+vec4(texture2D(picture,vec2(at.x,far.y)).rgb,1.)*both.x*d.y;
+        return max(vec3(0.),sum.rgb/sum.a);
+      }
       void main(){vec4 at=seen*vec4(skyRay,1.); vec2 uv=clamp(at.xy/max(at.w,1e-4)*.5+.5,.002,.998)*part;
-        gl_FragColor=vec4(texture2D(picture,uv).rgb,1.);
+        gl_FragColor=vec4(drawn(uv),1.);
         #include <colorspace_fragment>
       }`);
     this.mesh.name = "Vista";

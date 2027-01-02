@@ -154,6 +154,7 @@ export class TreeField {
   private readonly center = new T.Vector2(Infinity, Infinity);
   private seed = referenceSeed;
   private varied = false;
+  private sight = 0;
   drySite?: (position:T.Vector3)=>void;
   constructor(private readonly scene:T.Scene,private readonly floor:number){
     this.models=treeSeeds.map(seed=>growTree(seed,this.viewers));
@@ -178,11 +179,14 @@ export class TreeField {
     }
   }
 
-  // Where one looks out over the land, twice as many oaks are drawn. So a new one
-  // always stands behind the horizon. Returns those that were not there before.
-  spread() {
-    const before=this.slots.length;
-    this.add(before);
+  // Where one looks out over the land, more oaks are drawn: all up to this
+  // distance, so that a new one always stands behind the horizon. Returns those
+  // that were not there before.
+  spread(sight:number) {
+    if(sight<=this.sight)return [];
+    this.sight=sight;
+    const before=this.slots.length, many=Math.ceil(1.25*Math.PI*(sight/treeSpacing)**2)+2;
+    this.add(Math.max(0,many-before));
     this.center.set(Infinity,Infinity);
     return this.slots.slice(before);
   }
@@ -229,7 +233,8 @@ export class TreeField {
     this.center.set(player.x,player.z);
     const cx=Math.round(player.x/treeSpacing),cz=Math.round(player.z/treeSpacing);
     const near:{oak:Oak;distance:number}[]=[];
-    for(let z=cz-2;z<=cz+2;z++)for(let x=cx-2;x<=cx+2;x++){
+    const ring=Math.max(2,Math.ceil((this.sight+8)/treeSpacing));
+    for(let z=cz-ring;z<=cz+ring;z++)for(let x=cx-ring;x<=cx+ring;x++){
       const oak=this.oakAt(x,z);
       near.push({oak,distance:(oak.position.x-player.x)**2+(oak.position.z-player.z)**2});
     }

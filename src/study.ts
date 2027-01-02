@@ -77,7 +77,7 @@ export class StudyTools {
   private readonly vistaTime = input("vista-time");
   private readonly vistaQuiet = input("vista-quiet");
   private readonly vistaPace = input("vista-pace");
-  private readonly vistaBend = input("vista-bend");
+  private readonly vistaEdge = input("vista-edge");
   private readonly vistaHaste = input("vista-haste");
   private readonly vistaAct = el("vista-act") as HTMLSelectElement;
   private readonly rate = new Speed();
@@ -118,7 +118,7 @@ export class StudyTools {
       });
     };
     on(button("vista-move"), () => { this.asked = !this.overlooks(); });
-    for (const slider of [this.vistaPace, this.vistaBend, this.vistaHaste]) slider.oninput = () => this.showVista();
+    for (const slider of [this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.oninput = () => this.showVista();
     input("vista-waves").onchange = () => { const box = input("vista-waves"); box.blur(); look(box.checked); };
     this.vistaTime.oninput = () => this.applyVistaTime();
     for (const { name, label } of acts) this.vistaAct.add(new Option(label, name));
@@ -128,7 +128,7 @@ export class StudyTools {
       this.vistaAct.blur();
     };
     this.vistaQuiet.oninput = () => { this.showVista(); this.tell(); };
-    for (const slider of [this.vistaTime, this.vistaQuiet, this.vistaPace, this.vistaBend, this.vistaHaste]) slider.onpointerup = () => slider.blur();
+    for (const slider of [this.vistaTime, this.vistaQuiet, this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.onpointerup = () => slider.blur();
     // On a phone they would cover the view.
     if (innerWidth < 900) el("vista-tools").querySelector("details")!.open = false;
     el("vista-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
@@ -435,8 +435,8 @@ export class StudyTools {
     const { waves, vistaTime, vistaQuiet } = this, asks = new URL(location.href);
     input("vista-waves").checked = waves;
     this.cameraman.climb = this.vistaPace.valueAsNumber;
-    this.stage.bend = this.vistaBend.valueAsNumber;
-    el("vista-curve").textContent = this.vistaBend.valueAsNumber.toFixed(1);
+    this.stage.edge = this.vistaEdge.valueAsNumber;
+    el("vista-far").textContent = `${this.vistaEdge.value} m`;
     el("vista-takes").textContent = `${this.vistaPace.valueAsNumber.toFixed(1)} s`;
     vistaTime.closest("label")!.hidden = this.vistaAct.closest("label")!.hidden = waves;
     vistaQuiet.closest("label")!.hidden = !waves;
