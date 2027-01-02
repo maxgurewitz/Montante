@@ -28,7 +28,7 @@ test("everything the book is drawn with is there", () => {
 });
 
 test("the words under the printed ones are invisible, but still there for the keys and for screen readers", () => {
-  const rule = css.match(/#encyclopedia\[data-press\] \{[^]*?\n  \}/)[0];
+  const rule = css.match(/\[data-press\]:is\(\[data-page\],#encyclopedia\) \{[^]*?\n  \}/)[0];
   assert.match(rule, /color:#0000 !important/);
   assert.doesNotMatch(rule, /visibility:hidden|display:none|outline:none/);
   const folio = readFileSync(new URL("folio.ts", folder), "utf8");
@@ -51,4 +51,18 @@ test("every page that turns has a sweep and then a slap to be heard", () => {
 test("the list under the picture doesn't move with the length of the text beside it", () => {
   const rule = css.match(/#encyclopedia \{\n[^]*?\n  \}/)[0];
   for (const part of [".screen", "nav"]) assert.match(rule, new RegExp(`\\${part[0] === "." ? part : "b" + part} \\{ grid-area:1 / 1 / -1 / auto; align-self:start;`), part);
+});
+
+test("a slider keeps its looks while a page is printed again, or the browser would let go of it", () => {
+  const rule = css.match(/\[data-press\]:is\(\[data-page\],#encyclopedia\) \{[^]*?\n  \}/)[0];
+  for (const [selector] of rule.matchAll(/:not\([^{]*\{/g)) for (const part of selector.split(/,(?![^(]*\))/)) assert.match(part, /\[type="range"\]/, part);
+  assert.match(css, /\[data-folio\] \[type="range"\] \{/);
+});
+
+test("the menus and the encyclopedia are pages of one book, as large as each other", () => {
+  const folio = readFileSync(new URL("folio.ts", folder), "utf8"), page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  for (const id of JSON.parse(folio.match(/const order = (\[.*?\])/)[1]).filter(Boolean)) assert.ok(page.includes(`id="${id}"`), id);
+  const wide = rule => rule.match(/width:(min\(1080px,96vw\))/)?.[1];
+  assert.ok(wide(css.match(/dialog\[open\]\[data-page\], \.menu\[data-page\] \{[^]*?\n  \}/)[0]));
+  assert.ok(wide(css.match(/#encyclopedia \{\n[^]*?\n  \}/)[0]));
 });

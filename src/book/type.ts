@@ -4,6 +4,7 @@
 import band from "./band.webp";
 import block from "./block.webp";
 import tail from "./tail.webp";
+import arch from "./title.webp";
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Forme {
@@ -12,8 +13,11 @@ export interface Forme {
   // Two pages side by side, or one.
   spread: boolean;
   film?: Box;
+  // The sliders. Their pointers lie on the page.
+  dials: { box: Box; input: HTMLInputElement }[];
 }
 
+const tick = new Path2D("M5 16c2 1 5 5 6 9C15 16 22 7 30 2c-6 7-13 16-17 27-1 1-3 1-4 0-1-5-3-9-6-11 0-1 1-2 2-2z");
 const black = "#f00", red = "#0f0", faint = "#e00", bare = "#000", pressed = "#00f";
 
 const inked = async (url: string) => {
@@ -36,8 +40,8 @@ const inked = async (url: string) => {
   return canvas;
 };
 export const carveBlocks = async () => {
-  const [head, letter, end] = await Promise.all([band, block, tail].map(inked));
-  return { head, letter, end };
+  const [head, letter, end, front] = await Promise.all([band, block, tail, arch].map(inked));
+  return { head, letter, end, front };
 };
 export type Blocks = Awaited<ReturnType<typeof carveBlocks>>;
 
@@ -61,25 +65,78 @@ export function setType(dialog: HTMLElement, canvas: HTMLCanvasElement, blocks: 
   const shown = (node: Element, part?: string) => getComputedStyle(node, part).display !== "none";
 
   // ---- The frame around the picture, and the edge of its plate
-  const screen = dialog.querySelector(".screen")!, name = dialog.querySelector("h3")!, pages = dialog.querySelector(".pages")!;
-  const film = box(screen), plate = 11;
+  const screen = dialog.querySelector(".screen"), name = dialog.querySelector("h3"), pages = dialog.querySelector(".pages");
+  const film = screen ? box(screen) : undefined, plate = 11;
   ctx.globalCompositeOperation = "lighter";
-  ctx.fillStyle = pressed;
-  ctx.beginPath();
-  ctx.roundRect(film.x - plate, film.y - plate, film.w + 2 * plate, film.h + 2 * plate, 5);
-  ctx.fill();
   ctx.strokeStyle = black;
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(film.x + .75, film.y + .75, film.w - 1.5, film.h - 1.5);
-  ctx.lineWidth = 1;
-  ctx.strokeRect(film.x - 3.5, film.y - 3.5, film.w + 7, film.h + 7);
+  if (film) {
+    ctx.fillStyle = pressed;
+    ctx.beginPath();
+    ctx.roundRect(film.x - plate, film.y - plate, film.w + 2 * plate, film.h + 2 * plate, 5);
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(film.x + .75, film.y + .75, film.w - 1.5, film.h - 1.5);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(film.x - 3.5, film.y - 3.5, film.w + 7, film.h + 7);
+  }
 
   // ---- The ornaments
-  const title = box(name), spread = getComputedStyle(pages).display === "grid";
-  if (shown(name, "::before")) ctx.drawImage(blocks.head, title.x, title.y + 4, title.w, title.w * blocks.head.height / blocks.head.width);
-  if (shown(pages, "::after")) {
-    const tall = 96, wide = tall * blocks.end.width / blocks.end.height, all = box(pages);
-    ctx.drawImage(blocks.end, title.x + (title.w - wide) / 2, all.y + all.h - 10 - tall, wide, tall);
+  const laid = getComputedStyle(pages ?? dialog), spread = laid.display === "grid" && laid.gridTemplateColumns.split(" ").length > 1;
+  const finish = (x: number, y: number, tall: number) => {
+    const wide = tall * blocks.end.width / blocks.end.height;
+    ctx.drawImage(blocks.end, x - wide / 2, y, wide, tall);
+  };
+  if (name && pages) {
+    const title = box(name);
+    if (shown(name, "::before")) ctx.drawImage(blocks.head, title.x, title.y + 4, title.w, title.w * blocks.head.height / blocks.head.width);
+    if (shown(pages, "::after")) { const all = box(pages); finish(title.x + title.w / 2, all.y + all.h - 106, 96); }
+  }
+  for (const [part, block] of [[".book-front", blocks.front], [".book-head", blocks.head]] as const) {
+    const it = dialog.querySelector(part), b = it && box(it);
+    if (b?.w) ctx.drawImage(block, b.x, b.y, b.w, b.h);
+  }
+  const end = dialog.querySelector(".book-end i"), last = end && box(end);
+  if (last?.h) finish(last.x + last.w / 2, last.y, last.h);
+  const rule = dialog.querySelector("#hint"), under = rule && box(rule);
+  if (under?.w) { ctx.fillStyle = black; ctx.fillRect(under.x, under.y, under.w, 1); }
+
+  // ---- What can be set
+  const dials: Forme["dials"] = [];
+  for (const input of dialog.querySelectorAll("input")) {
+    const b = box(input);
+    if (!b.w) continue;
+    ctx.strokeStyle = ctx.fillStyle = black;
+    if (input.type === "range") {
+      // A ruled scale, as on a mathematical instrument.
+      const from = b.x + 7, long = b.w - 14;
+      ctx.fillRect(from, b.y + 15, long, 1.5);
+      for (let i = 0; i <= 10; i++) ctx.fillRect(from + long * i / 10 - .5, b.y + 15, 1, i % 5 ? 7 : 10);
+      dials.push({ box: b, input });
+    } else if (input.type === "checkbox") {
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(b.x + .75, b.y + .75, b.w - 1.5, b.h - 1.5);
+      ctx.lineWidth = .6;
+      ctx.strokeRect(b.x + 3, b.y + 3, b.w - 6, b.h - 6);
+      if (input.checked) {
+        // Ticked with a pen.
+        ctx.save();
+        ctx.translate(b.x - 3, b.y - 9);
+        ctx.scale((b.w + 12) / 32, (b.h + 11) / 32);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = red;
+        ctx.fill(tick);
+        ctx.restore();
+      }
+    }
+  }
+  // A line of dots leads the eye from a name to what it is set to.
+  for (const label of dialog.querySelectorAll("label")) {
+    const value = label.lastElementChild, to = value && box(value), range = document.createRange();
+    if (!to?.w || !label.firstChild) continue;
+    range.selectNodeContents(label.firstChild);
+    const words = at(range.getBoundingClientRect());
+    ctx.fillStyle = faint;
+    for (let x = words.x + words.w + 8; x < to.x - 7; x += 5) { ctx.beginPath(); ctx.arc(x, words.y + words.h * .76, .95, 0, 7); ctx.fill(); }
   }
 
   // ---- The lines under the entries and the choices
@@ -90,7 +147,7 @@ export function setType(dialog: HTMLElement, canvas: HTMLCanvasElement, blocks: 
     if (line && style.borderBottomStyle === "dotted") {
       ctx.fillStyle = faint;
       for (let x = b.x + 1; x < b.x + b.w; x += 3.5) { ctx.beginPath(); ctx.arc(x, b.y + b.h - 1, .95, 0, 7); ctx.fill(); }
-    }
+    } else if (line && style.borderBottomStyle === "solid") ctx.fillRect(b.x, b.y + b.h - line, b.w, line);
     if (style.textDecorationLine.includes("underline")) {
       const range = document.createRange();
       range.selectNodeContents(button);
@@ -108,7 +165,7 @@ export function setType(dialog: HTMLElement, canvas: HTMLCanvasElement, blocks: 
     const upper = style.textTransform === "uppercase", spaced = parseFloat(style.letterSpacing) || 0;
     let from = 0;
     const first = getComputedStyle(parent, "::first-letter");
-    if (first.float === "left" && parent.tagName === "P") {
+    if (first.float === "left" && /^(P|H2)$/.test(parent.tagName)) {
       // A letter cut white into a block of leaves.
       const [r] = spot(0, 1), b = at(r), [top, right, bottom, left] = [first.paddingTop, first.paddingRight, first.paddingBottom, first.paddingLeft].map(parseFloat);
       ctx.globalCompositeOperation = "source-over";
@@ -126,7 +183,7 @@ export function setType(dialog: HTMLElement, canvas: HTMLCanvasElement, blocks: 
     }
     ctx.font = fontOf(style);
     // A button under the pointer is red for as long as that lasts.
-    ctx.fillStyle = parent.matches(".menu-actions button") ? black : inkOf(style.color);
+    ctx.fillStyle = parent.matches("#action,#confirm-new") ? red : parent.matches(":is(.menu-actions,.menu-preferences) button:not([aria-current='true'])") ? black : inkOf(style.color);
     const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = ctx.measureText("M");
     const put = (letters: string, r: DOMRect) => {
       const b = at(r);
@@ -153,5 +210,5 @@ export function setType(dialog: HTMLElement, canvas: HTMLCanvasElement, blocks: 
       if (first) put(piece, first);
     }
   }
-  return { w, h, scale, spread, film };
+  return { w, h, scale, spread, film, dials };
 }

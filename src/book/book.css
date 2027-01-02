@@ -10,9 +10,10 @@
 #book-tools label { display:flex; gap:6px; align-items:center; min-height:28px; cursor:pointer; }
 #book-tools input { margin:0; accent-color:#d8b77b; }
 #book-tools button { padding:4px 8px; border:1px solid #ad916d; background:#3b2f27; color:inherit; font:inherit; letter-spacing:0; text-transform:none; cursor:pointer; }
-#game:not([data-book]) .book, #game:not([data-book]) #book-tools button, #game:not([data-mode="ready"]) #book-tools button { display:none; }
+#game:not([data-book]) :is(.book,.book-front,.book-head,.book-end,.book-aside), #game:not([data-book]) #book-tools button, #game:not([data-mode="ready"]) #book-tools button { display:none; }
 #game[data-controls="touch"] #book-tools { bottom:auto; top:calc(max(12px,env(safe-area-inset-top)) + 58px); }
 #game[data-controls="touch"]:is([data-mode="ready"],[data-mode="menu"]) #book-tools { top:max(6px,env(safe-area-inset-top)); left:max(6px,env(safe-area-inset-left)); }
+#game[data-controls="touch"]:has(.menu[data-page]) #book-tools { display:none; }
 
 #game[data-book] {
   --ink:#231711; --faint:#5b4636; --red:#97281a; --cream:#f7ead0;
@@ -53,12 +54,10 @@
     position:relative; isolation:isolate; box-sizing:border-box; width:min(400px,92cqw); max-height:96cqh; margin:0; padding:22px 34px 24px;
     background:var(--paper); box-shadow:var(--leaves),var(--board);
   }
-  .menu::before, .game-dialog::before { content:""; display:block; height:auto; aspect-ratio:960 / 108; margin:0 0 18px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
+  .menu:not([data-page])::before, .game-dialog:not([data-page])::before { content:""; display:block; height:auto; aspect-ratio:960 / 108; margin:0 0 18px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
   .menu h1 { margin:0 0 4px; font:36px/1.05 var(--type); font-variant:normal; }
   .menu #subtitle { margin:0 0 12px; font:italic 20px/1.25 var(--type); }
   .menu #hint { position:static; width:auto; max-width:none; margin:10px auto 0; padding-top:10px; border-top:1px solid var(--ink); font:15px/1.3 var(--small); font-variant:normal; color:var(--faint); }
-  /* Books say so when they are over. */
-  &[data-mode="dead"]:not([data-company]) .menu::after { content:"Finis."; order:-1; display:block; margin-top:14px; padding-top:78px; background:url("./tail.webp") top / 190px auto no-repeat; font:italic 24px/1 var(--type); }
 
   /* ---- Before a game: only lettering, low over the clearing */
   &:is([data-boot],[data-mode="ready"],[data-mode="menu"]):not([data-company]) {
@@ -135,8 +134,6 @@
   .game-dialog p { font:19px/1.35 var(--type); text-align:left; }
   .settings { width:min(430px,90vw); }
   .settings h2 { padding-top:0; }
-  .settings h2::after { content:"for the Ease of the Reader"; display:block; margin-top:6px; font:italic 19px/1.2 var(--type); color:var(--faint); }
-  .settings h2 + * { clear:both; }
   /* A line of dots leads the eye across, as in a table of contents. */
   .settings label { align-items:baseline; gap:8px; margin:0; padding-top:12px; font:20px/1.2 var(--type); }
   .settings label::before { content:""; order:1; flex:1; min-width:20px; height:0; border-bottom:2px dotted #5b463699; }
@@ -158,13 +155,115 @@
     &::-moz-range-thumb { width:14px; height:19px; border:0; border-radius:0; background:var(--red); translate:0 -6px; clip-path:polygon(50% 100%,0 48%,24% 48%,24% 0,76% 0,76% 48%,100% 48%); }
   }
   .settings .menu-actions { margin-top:10px; }
-  #scenario-dialog { width:min(620px,94vw); max-width:94vw; }
-  #scenario-options { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:0 18px; clear:both; margin:10px 0 4px; align-items:stretch; }
   #scenario-options button { min-height:38px; padding:5px 6px; font-size:18px; text-align:left; border-bottom:1px dotted #5b463699; }
   #scenario-options button::before { display:none; }
   /* The one that the page is on. */
   #scenario-options button[aria-current="true"] { background:#97281a1f; color:var(--red); font-style:italic; border-bottom:1.5px solid var(--red); }
   #scenario-options button[aria-current="true"]::after { opacity:1; }
+
+  /* ---- The book lies open at a menu, at the settings or at a question */
+  .book-front, .book-head, .book-end { display:none; }
+  .book-aside { display:block; margin-top:6px; font:italic 19px/1.2 var(--type); color:var(--faint); }
+  dialog[open][data-page], .menu[data-page] {
+    --high:min(587px,96vh); --high:min(587px,96dvh);
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:72px; align-content:stretch; box-sizing:border-box;
+    width:min(1080px,96vw); max-width:none; min-height:var(--high); max-height:96vh; max-height:96dvh; margin:auto; padding:22px 34px; overflow-y:auto; pointer-events:auto; touch-action:pan-y;
+    background:linear-gradient(90deg,#fff0 44%,#6b4c2647 49.6%,#3d271085 50%,#6b4c2640 50.4%,#fff0 55%), radial-gradient(ellipse,#fff0 60%,#a9803f42 100%), url("./paper.webp") #ecdfc0;
+    > * { grid-column:2; }
+    /* The title page, with what the game is called in its arch. */
+    > .book-front { display:block; grid-area:1 / 1 / -1 / 2; place-self:center; position:relative; container-type:inline-size; width:min(100%,(var(--high) - 52px) * .75); aspect-ratio:3 / 4; background:url("./title.webp") center / 100% 100%; mix-blend-mode:multiply; }
+    .book-front > div { position:absolute; inset:0; padding:44cqw 25cqw 22.7cqw; display:flex; flex-direction:column; align-items:center; justify-content:space-between; font:4.2cqw/1.22 var(--type); text-align:center; }
+    .book-front p { margin:0; font:inherit; text-align:center; color:var(--ink); }
+    .book-front .book-name { color:var(--red); font-size:1.72em; line-height:1; letter-spacing:.03em; text-transform:uppercase; }
+    .book-front .book-imprint, .book-front i { font-style:italic; }
+    .book-front b { display:block; font-weight:400; text-transform:uppercase; letter-spacing:.06em; }
+    .book-front b + b { font-size:1.3em; }
+    > .book-head { display:block; align-self:start; aspect-ratio:960 / 108; margin-bottom:18px; background:url("./band.webp") center / 100% 100%; opacity:.93; }
+    > .book-end { display:flex; flex-direction:column; justify-content:end; align-items:center; gap:8px; }
+    .book-end i { width:100%; height:90px; background:url("./tail.webp") center / auto 100% no-repeat; }
+    .book-end span { display:none; font:italic 24px/1 var(--type); }
+    > h1, > h2 { margin:0; font:40px/1.05 var(--type); text-align:center; }
+  }
+  .menu[data-page] {
+    grid-template-rows:repeat(6,auto) 1fr;
+    /* The dialog that lies over it is another page of the same book. */
+    #game:has(dialog[data-folio]) & { opacity:0; }
+    > .book-head { grid-row:1; }
+    > h1 { grid-row:2; }
+    > #subtitle { grid-row:3; margin:6px 0 4px; text-align:center; }
+    > .menu-actions { grid-row:4; max-width:none; margin:10px 0 0; }
+    > .menu-preferences { grid-row:5; margin-top:12px; }
+    > #hint { grid-row:6; }
+    > .book-end { grid-row:7; }
+    > :is(.ornament,#boot-progress,#reload-game) { display:none; }
+  }
+  /* Books say so when they are over. */
+  &[data-mode="dead"] .menu[data-page] .book-end span { display:block; }
+  #replace-run[open] {
+    grid-template-rows:auto auto auto auto 1fr;
+    > h2 { text-align:left; }
+    > p { margin:14px 0 18px; }
+    > .book-end { grid-row:5; }
+  }
+  /* What can be heard is on the left, and what can be switched is on the right. */
+  #settings[open] {
+    grid-template-rows:repeat(10,40px) 1fr; grid-auto-flow:dense;
+    > .book-head { grid-row:1 / span 2; }
+    > h2 { grid-area:1 / 1 / span 3 / auto; align-self:start; text-align:left; }
+    > label[for="volume-game"] { grid-area:5 / 1; }
+    > #volume-game { grid-area:6 / 1; }
+    > label[for="volume-effects"] { grid-area:7 / 1; }
+    > #volume-effects { grid-area:8 / 1; }
+    > #music-setting:not([hidden]) { display:grid; grid-template-rows:40px 40px; grid-area:9 / 1 / span 2 / auto; }
+    > #jackal-aim-setting:not([hidden]) { display:grid; grid-template-rows:40px 40px; grid-row:span 2; }
+    label { min-height:0; padding:0; align-self:end; }
+    input[type="range"] { align-self:start; }
+    .setting-toggle { align-self:center; }
+    > .menu-actions { grid-row:9; margin:0; align-self:center; }
+    > .book-end { grid-row:10 / -1; }
+  }
+  /* The scenarios go on from one page to the other. */
+  #scenario-dialog[open] {
+    grid-template-rows:auto auto 1fr;
+    > h2 { grid-area:1 / 1; text-align:left; }
+    > .book-head { grid-area:1 / 2; margin-bottom:10px; }
+    > #scenario-options { grid-column:1 / -1; display:block; columns:2; column-gap:72px; margin:0; text-align:left; }
+    #scenario-options button { display:inline-block; vertical-align:bottom; width:calc(50% - 9px); margin-right:9px; break-inside:avoid; }
+    > .menu-actions:not(#scenario-options) { align-self:end; }
+    > .book-end { display:none; }
+  }
+  @media (max-width:760px) {
+    dialog[open][data-page], .menu[data-page] {
+      --high:min(828px,96vh); --high:min(828px,96dvh);
+      display:flex; flex-direction:column; align-items:stretch; padding:14px 20px; background:var(--paper); background-attachment:local;
+      > * { flex:none; }
+      > .book-front { display:none; }
+      > .book-head { align-self:stretch; margin:4px 0 20px; }
+      > .book-end { flex:1 0 auto; padding-top:16px; }
+    }
+    #settings[open] {
+      > h2 { align-self:stretch; min-height:78px; margin-bottom:8px; }
+      label { align-self:stretch; margin-top:12px; }
+      .setting-toggle { align-self:stretch; min-height:44px; margin:0; align-items:center; }
+      > .menu-actions { align-self:center; margin-top:14px; }
+    }
+    #scenario-dialog[open] > #scenario-options { columns:1; margin-top:12px; }
+  }
+  @media (min-width:761px) and (max-height:520px) {
+    dialog[open][data-page], .menu[data-page] { padding:12px 26px; column-gap:48px; > .book-head, > .book-end { display:none; } }
+    #settings[open] {
+      grid-template-rows:repeat(9,36px) 1fr;
+      > .menu-actions { grid-row:8; }
+      > h2 { grid-row:1 / span 2; }
+      .setting-toggle { grid-row:auto; }
+      > label[for="volume-game"] { grid-row:3; }
+      > #volume-game { grid-row:4; }
+      > label[for="volume-effects"] { grid-row:5; }
+      > #volume-effects { grid-row:6; }
+      > #music-setting:not([hidden]) { grid-row:7 / span 2; }
+    }
+    .menu[data-page] #hint { margin-top:6px; padding-top:6px; }
+  }
 
   /* ---- The encyclopedia lies open: the plate on the left, the text on the right */
   #encyclopedia {
@@ -231,18 +330,25 @@
 
   /* ---- Printed in a real book (see folio.ts). The words here are only for the
      pointer, the keys and whoever listens to them. */
-  #encyclopedia[data-folio] {
-    > .folio { display:block; position:fixed; inset:0; z-index:-1; width:100vw; height:100vh; height:100dvh; pointer-events:none; }
-    nav section:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; overflow:visible; }
-  }
-  #encyclopedia[data-binding] { opacity:0; }
-  #encyclopedia[data-press] {
+  [data-folio] > .folio { display:block; position:fixed; inset:0; z-index:-1; width:100vw; height:100vh; height:100dvh; margin:0; pointer-events:none; }
+  #encyclopedia[data-folio] nav section:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; overflow:visible; }
+  &[data-binding] :is([data-page],#encyclopedia) { opacity:0; }
+  [data-press]:is([data-page],#encyclopedia) {
     background:none; box-shadow:none;
-    :not(.folio), ::before, ::after, ::first-letter {
+    :not(.folio,[type="range"]), :not([type="range"])::before, :not([type="range"])::after, :not([type="range"])::first-letter {
       color:#0000 !important; background:none !important; border-color:#0000 !important; text-decoration-color:#0000 !important; text-shadow:none !important; box-shadow:none !important;
     }
-    :is(h3,.pages,.menu-actions button)::before, :is(.pages,.menu-actions button)::after, .screen > * { opacity:0 !important; }
+    :is(h3,.pages,.menu-actions button,label)::before, :is(.pages,.menu-actions button,[type="checkbox"])::after, .screen > * { opacity:0 !important; }
     .screen { outline-color:#0000; }
+  }
+  /* Nothing to mark before the leaf has come down. */
+  [data-turning] :focus-visible { outline:0 !important; }
+  /* Not by [data-press]: that goes away for a moment with every print, and the
+     browser would let go of a slider that is being moved. */
+  [data-folio] [type="range"] {
+    --scale:none !important;
+    &::-webkit-slider-thumb { background:none !important; }
+    &::-moz-range-thumb { background:none !important; }
   }
 
   /* ---- The clearing, and the menu of a run for two: a loose sheet */
@@ -322,12 +428,10 @@
       .menu-actions button { min-height:44px; font-size:21px; }
       #hint { font-size:13px; }
     }
-    &:not([data-boot],[data-mode="ready"],[data-mode="menu"]) .menu { padding:12px 22px; width:min(400px,48cqw); overflow-y:auto; }
-    .menu::before { margin-bottom:8px; height:34px; aspect-ratio:auto; }
+    .menu:not([data-page])::before { margin-bottom:8px; height:34px; aspect-ratio:auto; }
     .menu h1 { font-size:28px; }
     .menu-actions { flex-direction:row; flex-wrap:wrap; justify-content:center; }
-    .game-dialog { padding:14px 26px; }
-    .settings { width:min(560px,92vw); max-width:92vw; }
+    .game-dialog:not([data-page]) { padding:14px 26px; }
     #waiting-sheet, &[data-company] .menu { inset:0 0 0 auto; width:min(52vw,430px); margin:0; align-content:center; padding:10px max(20px,env(safe-area-inset-right)) 10px 22px; max-height:100%; }
     #waiting-sheet::before { display:none; }
   }
