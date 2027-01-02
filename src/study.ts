@@ -12,7 +12,7 @@ import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hor
 import { wear } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, openLifts, Run, Study, Wave } from "./rules/schema";
-import { bossFalling, bossNext, call, dismissKeeper, nextWave, pickFight, quietFor } from "./rules/waves";
+import { bossFalling, bossNext, call, dismissKeeper, nextWave, pickFight, weatherOfFight } from "./rules/waves";
 import { centipedeLives } from "./rules/centipede";
 import { chimeraLives } from "./rules/chimera";
 import { cyclopsLives } from "./rules/cyclops";
@@ -522,13 +522,14 @@ export class StudyTools {
     if (!devFixtures || !farLand || !outlooksOver(this.scene)) return;
     if (this.scene.farLand) {
       // It clears up for the keeper as well, and after a fall.
-      farLand.fight = { fighting: this.playing && Run.stage.of(arena) === "playing" && !Wave.intermission[arena] && !openLifts.count, quiet: quietFor() };
+      const { fighting, quiet } = weatherOfFight();
+      farLand.fight = { fighting: fighting && this.playing, quiet };
       farLand.haste = 1;
       const ms = this.rate.frame(lifted);
       if (ms && lifted === 1) farLand.timed(ms);
       return;
     }
-    farLand.fight = this.waves ? { fighting: !Wave.intermission[arena], quiet: Study.quiet[arena] } : undefined;
+    farLand.fight = this.waves ? weatherOfFight() : undefined;
     this.showAngle();
     const keeper = button("vista-keeper"), calls = openLifts.count ? "Send the keeper away" : "Call the keeper";
     if (keeper.textContent !== calls) keeper.textContent = calls;

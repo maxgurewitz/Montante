@@ -17,7 +17,7 @@ import { dismissGrizzly, grizzlyEntryDistance, grizzlyLives, raiseGrizzly } from
 import { inputOf, viewOf } from "./input";
 import { giveLuck } from "./luck";
 import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterAt, flying, grizzly, GrizzlyDying, Health,
-  living, OwedGift, Position, Refill, Run, seatOf, SpawnBag, Study, Wave } from "./schema";
+  living, openLifts, OwedGift, Position, Refill, Run, seatOf, SpawnBag, Study, Wave } from "./schema";
 import { welcomeBack } from "./presence";
 import { now, ticksPerSecond } from "./time";
 import { destroy, type Entity } from "./ecs";
@@ -108,6 +108,15 @@ export function dismissKeeper() { for (const f of everyFighter()) closeLift(f); 
 export const bossNext = () => isBossWave(Wave.number[arena] + 1) && !fixture().vista;
 const beforeBoss = 2.8;
 export const quietFor = () => bossNext() ? Math.min(beforeBoss, Study.quiet[arena]) : Study.quiet[arena];
+
+// The weather of the far land. It breaks over each pack and clears when that is won,
+// and for the keeper. Nothing disturbs a boss, as in the ordinary game: whatever is
+// left of it goes at once.
+const bossHere = () => isBossWave(Wave.number[arena]) || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives() || bossFalling();
+export const weatherOfFight = () => ({
+  fighting: Run.stage.of(arena) === "playing" && !Wave.intermission[arena] && !openLifts.count && !bossHere(),
+  quiet: bossHere() || bossNext() ? 0 : Study.quiet[arena],
+});
 
 export function nextWave(staged = false, lead = 0) {
   const scene = fixture();
