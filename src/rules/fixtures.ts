@@ -38,7 +38,7 @@ export interface Fixture {
   music?: "seasons" | "bosses";
   stand?: readonly [x: number, z: number];
   // Scenes that play by themselves, to judge tricks that may make the picture better.
-  looks?: true;
+  finer?: true;
   // Only reached by its address.
   unlisted?: true;
 }
@@ -68,7 +68,7 @@ export const fixtures = [
   { id: "pommel", label: "Pommel strike", wave: 3, picks: true, pommel: true },
   { id: "leaving", label: "Strikes while moving away", wave: 3, picks: true, leaving: true },
   { id: "horns", label: "Horns and teeth · new surface", wave: 3, picks: true, horns: true, stand: [15, 10] },
-  { id: "looks", label: "Nine new looks", wave: 3, looks: true, ponds: true },
+  { id: "finer", label: "Finer picture", wave: 3, finer: true, ponds: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];

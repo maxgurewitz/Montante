@@ -7,6 +7,8 @@ import { join } from "node:path";
 export const modelPath = root => sourcePath(root, "models", ["bake_models.mjs", "model_pack.mjs", "model_path.mjs"]);
 // The same for the shade that is baked on bodies.
 export const shadePath = root => sourcePath(root, "shade", ["bake_shade.mjs", "shade_bake.mjs", "model_path.mjs"]);
+// And for how much of the ground each bit of a body sees.
+export const groundPath = root => sourcePath(root, "ground", ["bake_ground.mjs", "shade_bake.mjs", "model_path.mjs"]);
 function sourcePath(root, kind, tools) {
   const hash = createHash("sha256"), add = path => hash.update(path).update(readFileSync(join(root, path)));
   for (const name of readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" }).map(name => name.replaceAll("\\", "/")).sort())

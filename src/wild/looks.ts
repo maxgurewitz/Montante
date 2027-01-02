@@ -1,4 +1,4 @@
-import { trial } from "../looks";
+import { castAlpha, trial } from "../finer";
 import * as T from "three";
 import { cloudShader } from "../cloudLight";
 import { browShader } from "../brow";
@@ -40,7 +40,9 @@ const float SOIL=${groundY.toFixed(4)}, WATER=${pondTop.toFixed(4)};
 float sunAt(vec3 p){
   vec2 mask=texture2D(figureMask,(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5).rg;
   float opacity=weather.enabled ? weather.shadow.z : .94-.32*daylight.diffusion;
-  return cloudSun(p)*(1.-mask.r*smoothstep(.10,.34,mask.g*12.-p.y)*opacity);
+  float cover=mask.r*smoothstep(.10,.34,mask.g*12.-p.y);
+  ${trial("if(weather.nearAt.w>0.){vec2 fine=quickCover_weather(p);cover=mix(cover,fine.x,fine.y);}")}
+  return cloudSun(p)*(1.-cover*opacity);
 }
 vec3 lampsAt(vec3 p,vec3 n){
   return fairyIrradiance(fairy.position-p,n)+amberIrradiance(fairy.amber-p,n)
@@ -62,7 +64,7 @@ vec4 shadowOf(vec3 p){
   return vec4(at*(2./shadowSpan),clamp(p.y/6.-1.,-.999,.999),1.);
 }
 `;
-const castFragment = "void main(){gl_FragColor=vec4(1.,gl_FragCoord.z,0.,1.);}";
+const castFragment = `void main(){gl_FragColor=vec4(1.,gl_FragCoord.z,0.,${castAlpha});}`;
 
 export interface Ground { hatch: T.Vector4; canvasClearing: T.Vector3; partnerCanvas: T.Vector4 }
 export const sharedUniforms = (shadows: FigureShadows, ground: Ground, gore: Gore, treads: Treads) => ({
@@ -317,7 +319,7 @@ void main(){
     n=normalize(vec3(q.x,.55,q.z)+vec3(.001,0.,0.));
     tone=mix(mix(vec3(.80,.78,.72),vec3(.82,.50,.60),step(.62,own)),vec3(.86,.62,.10),shape.z*(1.-smoothstep(.2,.7,shape.x)));
     tone=moonlit(tone*(.72+.42*shape.x));
-    glow=.35${trial("+1.6*daylight.through")};
+    glow=.35;
   }else{
     tone=mix(vec3(.040,.105,.026),vec3(.078,.150,.036),fract(own*7.3));
     tone=mix(tone,tone*vec3(1.25,1.38,1.1),yearLook.x);

@@ -1,6 +1,7 @@
 import * as T from "three";
 import { shadowProjection } from "./cloudLight";
 import type { Figure } from "./figures";
+import { finerFields, finerShader, finerWorn, packLight, trial, trying } from "./finer";
 
 // Shade on bodies. It comes in two parts, as no single way is both fine and able
 // to follow everything that moves:
@@ -96,22 +97,23 @@ export function unpackShade(file: Uint8Array): ShadeBake {
 }
 
 // ---- On the screen
-const look = {
+const look = finerWorn({
   mask: null as T.Texture | null, origin: new T.Vector2(), sun: new T.Vector3(0, 1, 0), span: 64,
   // How soft the sun is.
   diffusion: 0,
   // The very slant that the picture is drawn with, which is another one once the
   // sky has loaded. Otherwise a body drifts in and out of its own shadow at dusk.
   get slope() { return shadowProjection.value; },
-};
+});
 // Clones of a material go on sharing it.
 export const bodyShade = { value: look };
 
 // The live part, for anything that has a place in the world. `facing` is where
 // its surface looks. Gives how much of the sun gets here, and how much of the sky.
 export const castShadeShader = /* glsl */`
-struct BodyShade { highp sampler2D mask; vec2 origin,slope; vec3 sun; float span,diffusion; };
+struct BodyShade { highp sampler2D mask; vec2 origin,slope; vec3 sun; float span,diffusion;${finerFields} };
 uniform BodyShade bodyShade;
+${finerShader("bodyShade")}
 vec2 gradeShade(float sunny,float open){
   // Less light comes back from ground that lies in the shade.
   open*=.72+.28*sunny;
@@ -131,16 +133,29 @@ vec2 castOn(vec3 place,vec3 facing){
     cover+=near.r*smoothstep(.05,.17,12.*near.g/max(near.r,.01)-p.y);
     roof+=wide.r*smoothstep(.9,1.8,12.*wide.g/max(wide.r,.01)-p.y);
   }
+  ${trial("if(bodyShade.nearAt.w>0.){vec2 fine=quickCover_bodyShade(p);cover=mix(cover,4.*fine.x,fine.y);}")}
   // Leaves above take some of the sky as well as the sun.
   return vec2(1.-.96*.25*cover*edge,1.-.45*.25*roof*edge);
 }
+${trial(/* glsl */`
+// What the lit ground below sends up. The higher up, the more of it is seen at
+// once. Alpha says how much of it is known.
+vec3 groundGlow(vec3 place,vec3 facing){
+  if(bodyShade.litAt.w<=0.)return vec3(0.);
+  float high=max(.10,place.y);
+  vec2 uv=(place.xz+facing.xz*min(1.2,.7*high)-bodyShade.litAt.xy)/bodyShade.litAt.z+.5;
+  vec4 c=textureLod(bodyShade.lit,uv,clamp(log2(4.5*high),0.,4.));
+  return c.a>.02 ? c.rgb/c.a : vec3(0.);
+}
+${packLight}`)}
 vec2 castShade(vec3 place,vec3 facing){ vec2 live=castOn(place,facing); return gradeShade(live.x,live.y); }
 // The same with a single look, for hair, of which there is a great deal.
 vec2 castShadeOnHair(vec3 place,vec3 facing){
   vec3 p=place+.065*facing+.05*bodyShade.sun;
   vec2 uv=(p.xz+p.y*bodyShade.slope-bodyShade.origin)/bodyShade.span+.5, here=textureLod(bodyShade.mask,uv,0.).rg;
-  float above=12.*here.g/max(here.r,.01)-p.y, edge=smoothstep(0.,.025,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
-  return gradeShade(1.-.96*here.r*smoothstep(.05,.17,above)*edge,1.-.45*here.r*smoothstep(.9,1.8,above)*edge);
+  float above=12.*here.g/max(here.r,.01)-p.y, edge=smoothstep(0.,.025,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))), cover=here.r*smoothstep(.05,.17,above);
+  ${trial("if(bodyShade.nearAt.w>0.){vec2 fine=quickCover_bodyShade(p);cover=mix(cover,fine.x,fine.y);}")}
+  return gradeShade(1.-.96*cover*edge,1.-.45*here.r*smoothstep(.9,1.8,above)*edge);
 }
 `;
 // Two numbers and not a pair: they fit beside others where there is little room.
@@ -151,6 +166,7 @@ export const bodyShadeVaryings = /* glsl */`
 varying float sunOnBody,skyOnBody;
 #else
 flat varying float sunOnBody,skyOnBody;
+${trial("flat varying float groundOnBody;")}
 #endif
 #endif
 `;
@@ -159,17 +175,17 @@ ${bodyShadeVaryings}
 #if defined(BODY_SHADE) && !defined(PLANAR_SHADOW)
 ${castShadeShader}
 #ifndef SOLID_SKIN
-attribute vec2 shadeFacing;
+${trying ? "// The third number: how much of the ground the rest of the body lets it see.\nattribute vec4 shadeFacing;" : "attribute vec2 shadeFacing;"}
 // Eight heights, two in each number. Some skins leave room for no more than this.
 attribute vec4 shadeAround;
 vec2 shadeBody(vec3 place,vec3 outward,mat3 toWorld){
   float sunny=1.,open=1.;
   vec3 facing=outward;
   // Nothing was baked for a splat without numbers.
-  if(any(greaterThan(shadeFacing,vec2(0.)))){
+  if(any(greaterThan(shadeFacing.xy,vec2(0.)))){
     vec4 pairs=floor(shadeAround*65535.+.5), odd=floor(pairs/256.), even=pairs-256.*odd;
     vec4 shadeLow=vec4(even.x,odd.x,even.y,odd.y)/255., shadeHigh=vec4(even.z,odd.z,even.w,odd.w)/255.;
-    vec2 e=shadeFacing*2.-1.;
+    vec2 e=shadeFacing.xy*2.-1.;
     vec3 n=vec3(e,1.-abs(e.x)-abs(e.y));
     float fold=max(0.,-n.z);
     n.x+=n.x<0. ? fold : -fold; n.y+=n.y<0. ? fold : -fold;
@@ -186,6 +202,10 @@ vec2 shadeBody(vec3 place,vec3 outward,mat3 toWorld){
     sunny=blocked<.02 ? 1. : smoothstep(blocked-soft,blocked+soft,dot(n,sun));
     open=1.-.125*(dot(shadeLow,shadeLow)+dot(shadeHigh,shadeHigh));
   }
+  ${trial(`
+  // What its own part keeps from it is known for eight sides, and traced for all of the body.
+  float seesGround=shadeFacing.z>0. ? shadeFacing.z : mix(.35,1.,open);
+  groundOnBody=bodyShade.litAt.w>0. ? packLight(groundGlow(place,facing)*seesGround) : -1.;`)}
   vec2 live=castOn(place,facing);
   return gradeShade(sunny*live.x,open*live.y);
 }
@@ -222,6 +242,27 @@ export function wearShade(fig: Figure, bake: ShadeBake) {
   wearCast(fig);
   // The Feather cloak may hang nowhere for now.
   fig.cloak?.surface.traverse(dress);
+}
+// What the rest of a body hides of the ground, on trial (see finer.ts).
+//   4 bytes   length of the list
+//   list      JSON: how many splats each part has
+//   the rest  a number for each of them, 255 if nothing is in the way
+export function unpackGround(file: Uint8Array) {
+  let at = 4 + new DataView(file.buffer, file.byteOffset).getUint32(0, true);
+  const list = JSON.parse(new TextDecoder().decode(file.subarray(4, at))) as [string, number][];
+  return Object.fromEntries(list.map(([key, count]) => [key, file.subarray(at, at += count)]));
+}
+const grounded = new WeakSet<object>();
+export function wearGround(fig: Figure, bake: Record<string, Uint8Array>) {
+  if (grounded.has(fig) || !shaded.has(fig)) return;
+  grounded.add(fig);
+  for (const { key, mesh: { geometry } } of shadedParts(fig)) {
+    const facing = geometry.getAttribute("shadeFacing"), ground = bake[key];
+    if (facing?.itemSize !== 2 || ground?.length !== facing.count) continue;
+    const all = new Uint8Array(4 * ground.length);
+    for (let i = 0; i < ground.length; i++) { all[4 * i] = facing.array[2 * i]; all[4 * i + 1] = facing.array[2 * i + 1]; all[4 * i + 2] = ground[i]; }
+    geometry.setAttribute("shadeFacing", new T.InstancedBufferAttribute(all, 4, true));
+  }
 }
 // Only the live part, which needs nothing but a place in the world. A boss is so
 // large that this is fine enough for what its own limbs throw on it as well.

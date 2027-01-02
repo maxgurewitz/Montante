@@ -1,3 +1,4 @@
+import { maskOn, maskShader } from "./finer";
 import * as T from "three";
 import { daylightShader } from "./dayNight";
 import { cloudShader } from "./cloudLight";
@@ -71,6 +72,7 @@ const vertexShader = /* glsl */`
   uniform float time, stainOpacity, shadowSpan;
   uniform vec2 shadowOrigin, shadowSlope;
   uniform sampler2D figureMask;
+    ${maskShader}
   uniform FairyLight fairy;
   attribute float part;
   attribute vec4 born;   // root x and z, where along the stalk it was cut, when
@@ -190,7 +192,7 @@ const vertexShader = /* glsl */`
     // The colors and the light of the stand that it came from.
     vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
     float opacity=weather.enabled ? weather.shadow.z : .94-.32*daylight.diffusion;
-    float sun=cloudSun(p)*(1.-texture2D(figureMask,shadowUV).r*opacity);
+    float sun=cloudSun(p)*(1.-${maskOn("p","shadowUV")}*opacity);
     float gold=clamp(plant.z+.19*leafAxis.x,0.,1.);
     vec3 leaf,head;
     stalkTones(h,phase,size,gold,season,bloom,yearLook.x,spike,leaf,head);

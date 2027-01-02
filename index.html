@@ -96,13 +96,16 @@
         <output id="vista-speed" aria-label="Pictures a second"></output>
         </details>
       </section>
-      <section id="look-tools" aria-label="New looks" hidden>
-        <label>Scene <select id="look-scene"></select></label>
-        <label>Show <select id="look-compare"><option value="both">In turns</option><option value="with">With it</option><option value="without">Without it</option></select></label>
-        <label>Speed <select id="look-speed"><option value="1">Full</option><option value="0.5">Half</option><option value="0.25">Quarter</option></select></label>
-        <button id="look-again" type="button">Start over</button>
-        <output id="look-now"></output>
-        <p id="look-note"></p>
+      <section id="finer-tools" aria-label="Finer picture" hidden>
+        <label title="Key 1"><input id="finer-shadows" type="checkbox" checked> 1 Real shadows</label>
+        <label title="Key 2"><input id="finer-steady" type="checkbox" checked> 2 Sharper picture</label>
+        <label title="Key 3"><input id="finer-bounce" type="checkbox" checked> 3 Light from the ground</label>
+        <button id="finer-all" type="button" title="Key 0">0 All</button>
+        <label>Scene <select id="finer-scene"></select></label>
+        <label>Speed <select id="finer-speed"><option value="1">Full</option><option value="0.5">Half</option><option value="0.25">Quarter</option><option value="0">Stopped</option></select></label>
+        <label><input id="finer-alone" type="checkbox" checked> Plays by itself</label>
+        <button id="finer-again" type="button">Start over</button>
+        <p id="finer-note"></p>
       </section>
       <section id="fight-tools" aria-label="The fight" hidden>
         <label>Fight <select id="fight-foe"></select></label>

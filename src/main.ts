@@ -568,8 +568,8 @@ function draw(dt: number) {
     const on = Run.stage.of(arena) === "playing" && !farewell && !dawn;
     stage.weather?.follow(on ? Wave.weather.of(arena) : undefined, (Run.played[arena] - Wave.weatherFrom[arena]) * step);
   }
-  stage.weather?.update(dt, clock, camera, mine.at, [mine.at, ...show.others.map(({ fig }) => fig.root.position), ...show.hounds.map(({ root }) => root.position), ...field.footing()], canvas.height);
-  stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height);
+  stage.weather?.update(dt, clock, camera, mine.at, [mine.at, ...show.others.map(({ fig }) => fig.root.position), ...show.hounds.map(({ root }) => root.position), ...field.footing()], stage.tall);
+  stage.atmosphere.update(moving ? dt : 0, mine.at, stage.tall);
   const { others } = show;
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper, show.hounds);
   stage.season.update(moving ? dt : 0);
@@ -577,7 +577,7 @@ function draw(dt: number) {
   study.showSeason();
   study.showWeather();
   shades.update(show);
-  stage.snow.update(renderer, middle, clock, canvas.height);
+  stage.snow.update(renderer, middle, clock, stage.tall);
   ponds?.draw(renderer, camera, mine.figure, others, show.hounds, clock, moving ? dt : 0, middle);
   heat.begin();
   if (mode !== "dying" && mode !== "dead") show.heat(heat);

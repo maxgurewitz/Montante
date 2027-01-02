@@ -11,7 +11,7 @@ import { strayClips } from "./tools/encyclopedia/source.mjs";
 import { cutUp } from "./tools/file_sizes.mjs";
 import { bringHearing, hearingFiles } from "./tools/hearing.mjs";
 import { formats, unbundle } from "./tools/model_pack.mjs";
-import { modelPath, shadePath } from "./tools/model_path.mjs";
+import { groundPath, modelPath, shadePath } from "./tools/model_path.mjs";
 
 const speeches = new Map<string, readonly [name: string, script: ReadonlyMap<string, string>]>([
   ["virtual:fairy-speech", ["fairy", fairyScript]], ["virtual:cyclops-speech", ["cyclops", cyclopsScript]],
@@ -34,6 +34,13 @@ const modelFile = () => {
   const root = import.meta.dirname, path = modelPath(root);
   if (building && !existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_models.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
   return existsSync(path) ? path : undefined;
+};
+// Only a build has to match the sources to the last bit. Otherwise the newest file
+// will do, as a part that has changed since goes without.
+const newest = (path: string, like: RegExp) => {
+  const folder = dirname(path);
+  if (building || existsSync(path) || !existsSync(folder)) return path;
+  return readdirSync(folder).filter(name => like.test(name)).map(name => join(folder, name)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0] ?? path;
 };
 // What is baked lies in the cache under a hash of all sources. The game must not
 // see that name, or every release would look like new models. So the files that
@@ -138,19 +145,23 @@ export default defineConfig(({ mode }) => ({
       if (source === "\0virtual:hero-face") return `export default "${building ? "" : readFileSync(import.meta.dirname + "/src/heroFace.bin", "base64")}";`;
     },
   }, {
+    // How much of the ground each bit of a body sees. Only the fixture asks for it.
+    name: "body-ground",
+    resolveId(source) { if (source === "virtual:body-ground") return "\0" + source; },
+    load(source) {
+      if (source !== "\0virtual:body-ground") return;
+      const root = import.meta.dirname, path = newest(groundPath(root), /^ground-\w+\.bin$/);
+      if (!existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_ground.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
+      const [file] = cutUp(readFileSync(path), named(path), "ground", Infinity);
+      return `import url from ${JSON.stringify(normalizePath(file) + "?url")}; export { url };`;
+    },
+  }, {
     // How bodies shade themselves.
     name: "body-shade",
     resolveId(source) { if (source === "virtual:body-shade") return "\0" + source; },
     load(source) {
       if (source !== "\0virtual:body-shade") return;
-      const root = import.meta.dirname;
-      let path = shadePath(root);
-      // Only a build has to match the sources to the last bit. Otherwise the
-      // newest one will do, as a part that has changed since goes without.
-      if (!building && !existsSync(path)) {
-        const folder = dirname(path), made = existsSync(folder) ? readdirSync(folder).filter(name => /^shade-\w+\.bin$/.test(name)).map(name => join(folder, name)) : [];
-        path = made.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0] ?? path;
-      }
+      const root = import.meta.dirname, path = newest(shadePath(root), /^shade-\w+\.bin$/);
       if (!existsSync(path)) execFileSync(process.execPath, [root + "/tools/bake_shade.mjs"], { cwd: root, stdio: "inherit", env: { ...process.env, NODE_ENV: "" } });
       const [file] = cutUp(readFileSync(path), named(path), "shade", Infinity);
       return `import url from ${JSON.stringify(normalizePath(file) + "?url")}; export { url };`;

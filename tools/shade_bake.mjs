@@ -17,7 +17,7 @@ const median = values => values.toSorted((a, b) => a - b)[values.length >> 1] ??
 
 // The splats of a mesh in the space of `frame`. Light goes through loose hair
 // and feathers, so those stand in nobody's way. Nor do eyes, which have to be seen.
-function solid({ mesh, frame, key = "" }) {
+export function solid({ mesh, frame, key = "" }) {
   const { center, radii, rotation, finish } = mesh.geometry.attributes, { count } = center, turn = frame.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
   const at = new Float64Array(3 * count), axes = new Float64Array(9 * count), q = new Quaternion(), v = new Vector3();
   for (let i = 0; i < count; i++) {

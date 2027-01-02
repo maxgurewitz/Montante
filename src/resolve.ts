@@ -7,7 +7,10 @@ import { SolidFront } from "./solidFront";
 import { Pace } from "./pace";
 import { castOf, reveal, understudy } from "./rehearsal";
 import { dayNight } from "./dayNight";
-import { Glow, pictureLooks, pictureLooksEnd, pictureLooksGlow, pictureLooksGrade, pictureLooksGround, pictureLooksHead, trying } from "./looks";
+import { finer, tellFiner, trial, trying } from "./finer";
+import { GroundLight } from "./groundLight";
+import { Steady } from "./steady";
+import { ThinShadows } from "./thinShadows";
 
 // Resolve the lit splats in linear color. Neighboring samples contribute across
 // a brush-width, with depth rejection to preserve the shape of a moving limb.
@@ -17,8 +20,13 @@ export class SplatResolve {
   // Every body whose hidden layers are left out of the picture.
   bodies: () => Iterable<THREE.Object3D> = () => [];
   private readonly front = new SolidFront();
-  private readonly glow = trying ? new Glow() : undefined;
+  // The picture on the screen, and the one that is drawn, which may have fewer pixels.
   private readonly size = new THREE.Vector2();
+  private readonly drawn = new THREE.Vector2();
+  grain = 1;
+  readonly steady = trying ? new Steady() : undefined;
+  private readonly thin = trying ? new ThinShadows() : undefined;
+  private readonly ground = trying ? new GroundLight() : undefined;
   private readonly target: THREE.WebGLRenderTarget;
   private readonly screen = new THREE.Scene();
   private readonly camera = new THREE.Camera();
@@ -50,7 +58,7 @@ export class SplatResolve {
         toWorld: { value: new THREE.Matrix4() },
         sunSlope: { value: dayNight.shadowSlope },
         midst: { value: new THREE.Vector2() },
-        ...trying ? pictureLooks : undefined,
+        ...trying ? { steadied: { value: 0 }, coarser: { value: 1 }, thin: { value: null as THREE.Texture | null }, thinLeft: { value: new THREE.Vector3(1, 1, 1) } } : undefined,
       },
       vertexShader: `
         varying vec2 uvScreen;
@@ -96,7 +104,6 @@ export class SplatResolve {
           float on=max(smoothstep(.50,.68,n),exp(-dot(own,own)*.10));
           return mix(vec3(.36,.41,.42),vec3(1.30,1.24,1.04),on);
         }
-        ${pictureLooksHead}
         varying vec2 uvScreen;
         float eyeDepth(vec2 uv) {
           float n = clipRange.x, f = clipRange.y;
@@ -116,6 +123,7 @@ export class SplatResolve {
           }
           return sum/max(1e-5,all);
         }
+        ${trial("uniform float steadied,coarser;uniform sampler2D thin;uniform vec3 thinLeft;")}
         ${pulseRefraction}
         ${killGrade}
         void main() {
@@ -127,7 +135,7 @@ export class SplatResolve {
           vec3 color = center;
           // Perspective-scaled sampling keeps contact shadows in the folds of
           // the armor and underneath overhangs at either camera distance.
-          float radius = clamp(dimensions.y * .065 / max(centerZ,.2), 1.6, 9.);
+          float radius = clamp(dimensions.y * .065 / max(centerZ,.2), 1.6, 9.${trial("*coarser")});
           float softness = max(centerZ * .011, .025);
           for (int i=0; i<8; i++) {
             float a = float(i)*2.399963;
@@ -143,7 +151,15 @@ export class SplatResolve {
             occlusion += smoothstep(.016,.15,dz) * (1.-smoothstep(.16,.65,dz));
           }
           color /= coverage;
+          // Many pictures in one need no smoothing. Bring out what they have found.
+          ${trial("if(steadied>0.)color=max(vec3(0.),center+steadied*(center-color));")}
           color *= 1.-occlusion*.060;
+          ${trial(`if(steadied==0. && thinLeft.r<1.){
+            // A few together, as each took steps of its own length.
+            float shade=0.;
+            for(int i=0;i<4;i++)shade+=.25*texture2D(thin,uv+(vec2(i%2,i/2)*1.5-.75)/dimensions).r;
+            color*=mix(vec3(1.),thinLeft,shade);
+          }`)}
           // The far land is a picture on the sky already. It stays sharp and clear.
           float beyond = openView>0. ? step(.97*clipRange.y, centerZ) : 0.;
           if(openView>0. && beyond<1.){
@@ -151,16 +167,11 @@ export class SplatResolve {
             color *= mix(vec3(1.),pooled(uv)*(1.-.45*smoothstep(.12,.80,dot(edge,edge))),openView);
           }
           color = mix(color, center, beyond);
-          ${pictureLooksGround}
           if(veilOn){vec4 over=veil(uv,centerZ);color=color*over.a+over.rgb;}
           if(shaftsOn)color+=(1.-beyond)*shaftColor*scattering(uv,centerZ);
-          ${pictureLooksGlow}
-          color = gradeScene(color);
-          ${pictureLooksGrade}
-          gl_FragColor = vec4(color,1.);
+          gl_FragColor = vec4(gradeScene(color),1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
-          ${pictureLooksEnd}
         }`,
       depthTest: false,
       depthWrite: false,
@@ -245,28 +256,41 @@ export class SplatResolve {
     camera: THREE.PerspectiveCamera,
     ...wakes: Pick<AirWake, "visible" | "scene" | "material">[]
   ) {
-    this.renderer.getDrawingBufferSize(this.size);
-    this.target.setSize(this.size.x, this.size.y);
-    killFlash.project(this.fighter, camera, this.size);
+    const { size, drawn, steady } = this, many = trying && finer.steady, { uniforms } = this.material;
+    this.renderer.getDrawingBufferSize(size);
+    drawn.copy(size);
+    if (many) { drawn.multiplyScalar(this.grain).round(); steady!.aside(camera, drawn); tellFiner({ tick: steady!.tick }); }
+    this.target.setSize(drawn.x, drawn.y);
+    killFlash.project(this.fighter, camera, drawn);
     this.material.uniforms.clipRange.value.set(camera.near, camera.far);
     this.material.uniforms.toWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     this.material.uniforms.midst.value.set(this.fighter.position.x, this.fighter.position.z);
-    this.front.draw(this.renderer, camera, this.size, this.bodies());
+    this.front.draw(this.renderer, camera, drawn, this.bodies());
     this.renderer.setRenderTarget(this.target);
     try { this.renderer.render(scene, camera); } finally { this.front.forget(); }
-    this.atmosphere.render(this.renderer,camera,this.target.depthTexture!,this.size);
+    this.atmosphere.render(this.renderer,camera,this.target.depthTexture!,drawn);
+    let picture: THREE.Texture = this.target.texture;
     if (trying) {
-      if (pictureLooks.bloom.value) this.glow!.draw(this.renderer, this.target, this.size);
-      pictureLooks.air.value.copy(dayNight.fog.color);
-      pictureLooks.drift.value = performance.now() / 1000;
+      if (finer.bounce) this.ground!.gather(this.renderer, camera, picture, this.target.depthTexture!, this.fighter.position); else this.ground!.stop();
+      this.thin!.draw(this.renderer, camera, this.target, finer.shadows);
+      uniforms.thin.value = this.thin!.target.texture;
+      uniforms.thinLeft.value.copy(this.thin!.left);
+      if (many) {
+        picture = steady!.add(this.renderer, camera, this.target, size, this.thin!);
+        steady!.back(camera);
+        killFlash.project(this.fighter, camera, size);
+      } else { steady!.reset(); tellFiner({ tick: 0 }); }
+      uniforms.steadied.value = many ? .55 : 0;
+      uniforms.coarser.value = size.y / drawn.y;
     }
+    uniforms.colorMap.value = picture;
     this.heat.project(camera, this.size);
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.screen, this.camera);
     for (const wind of wakes) {
       if (!wind.visible) continue;
       const uniforms = wind.material.uniforms;
-      uniforms.sceneColor.value = this.target.texture;
+      uniforms.sceneColor.value = picture;
       uniforms.sceneDepth.value = this.target.depthTexture;
       uniforms.dimensions.value.copy(this.size);
       const clear = this.renderer.autoClear;
