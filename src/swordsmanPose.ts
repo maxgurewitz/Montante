@@ -11,7 +11,7 @@ import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeed
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
 import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelLeansIn, wheelLooksBack, wheelParting, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRewind, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelDeeper, wheelPommel, wheelShove, wheelCoil, wheelStoop, wheelTiptoe, wheelLeansIn, wheelLooksRound, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -450,7 +450,7 @@ function swordsmanPose(
     const wind = smootherstep(a, .04, .24) * (1 - crossed) * (1-passWeight);
     // A straight strike has hardly any turn in it.
     const straight = wheelThrusting(wheel, e) || wheelOverhead(wheel, e) || wheelPommel(wheel, e), lunge = wheelLunge(wheel, e), tip = wheelTip(wheel, e);
-    const turn = d * weight * (wheelParting(wheel, e) ? 0 : wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
+    const turn = d * weight * (wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
     const hips = lerp(smootherstep(a, .14, .45), 1, rewind);
     const chest = lerp(smootherstep(a, .34, .62), 1, rewind);
     const recover = lerp(smootherstep(a, .66, .95), 1, rewind);
@@ -479,12 +479,6 @@ function swordsmanPose(
     hip.position.y -= .05 * leans;
     hip.rotation.x -= .14 * leans;
     rig.spine.rotation.x -= .36 * leans;
-    // Back over the shoulder, and up out of the lean of the run.
-    const back = weight * wheelLooksBack(wheel, e);
-    hip.rotation.y -= d * .60 * back;
-    hip.rotation.x += .16 * back;
-    rig.spine.rotation.y -= d * .95 * back;
-    rig.spine.rotation.x += .26 * back;
     // He stretches up under the sword, and then the weight comes down with the
     // pommel. For somebody small he bends at the hips and the knees as well.
     const shove = weight * wheelShove(wheel, e);
@@ -588,7 +582,7 @@ function swordsmanPose(
     rig.head.rotation.x += .18 * (unwind-follow);
     rig.head.rotation.z -= .12 * d * raisedHilt;
   }
-  if (wheel) rig.head.rotation.y -= d * .55 * wheelLooksBack(wheel, e);
+  if (wheel) rig.head.rotation.y += d * .75 * wheelLooksRound(wheel, e);
   if (guarded) {
     // Steering, the open guard and a loaded pivot can all wind the trunk
     // in the same direction. Share the end of the turn with the pelvis.
@@ -910,7 +904,8 @@ function swordsmanPose(
       // A contact from before a turn may now be under the other thigh.
       // Guide it around the standing leg before solving knee extension.
       const lane = sign * (target.dot(lateral) - hip.position.dot(lateral));
-      const width = clamp(lane, long ? -.08 : .055 + .04 * gather, (long ? .70 : .46) - .055 * sidestep);
+      // In a turn on the run he passes right over the boot that he stands on.
+      const width = clamp(lane, slash?.turns[e] ? -.24 : long ? -.08 : .055 + .04 * gather, (long ? .70 : slash?.turns[e] ? .80 : .46) - .055 * sidestep);
       target.addScaledVector(lateral, sign * (width - lane));
     }
     const pivot = gait?.plant;
@@ -969,7 +964,7 @@ function swordsmanPose(
     // Pull a trailing leg into its recovery step before a stale contact
     // can force the pelvis down to the level of the knee.
     const span = Math.hypot(x, z);
-    const stride = long ? .72 : .54;
+    const stride = long || slash?.turns[e] ? .72 : .54;
     if (guarded && !gait?.plant && span > stride) {
       const scale = (stride + .12 * Math.tanh((span - stride) / .12)) / span;
       target.x += x * (scale - 1);

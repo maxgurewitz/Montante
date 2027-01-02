@@ -4,7 +4,7 @@ import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeili
 import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
-import { beginWheel, setCourse, wheelFending, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelPommel, wheelThrusting } from "../wheelingStroke";
+import { beginWheel, setCourse, turnHaste, wheelFending, wheelParting, type FlowMove, linkWheel, steerWheel, wheelDriving, goesOn, wheelFlowing, wheelOverhead, wheelPommel, wheelThrusting } from "../wheelingStroke";
 import { drillHeading, drillSetsOff } from "./drill";
 import { bossAimPoint, diveNeeded, hasteFor, lungeNeeded, nobodyNear, pushNeeded, readMoment, stepNeeded } from "./situation";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
@@ -211,7 +211,8 @@ export function weighUp(f: Entity, toward: number, pressed = true, facing = Whee
 // This strike is under way.
 export function committed(f: Entity) {
   const { steps } = Footwork, toward = Wheeling.inputHeading[f];
-  Wheeling.haste[f] = wheelFending(Wheeling, f) ? hasteFor(f, toward) : 1;
+  Wheeling.haste[f] = wheelFending(Wheeling, f) ? hasteFor(f, toward) : wheelParting(Wheeling, f) ? turnHaste(Wheeling, f) : 1;
+  steps.turns[f] = Number(wheelParting(Wheeling, f));
   steps.dives[f] = Number(wheelOverhead(Wheeling, f));
   steps.thrust[f] = Number(wheelThrusting(Wheeling, f));
   if (wheelFlowing(Wheeling, f)) setOut(f);

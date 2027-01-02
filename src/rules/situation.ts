@@ -3,7 +3,7 @@ import { greatsword, swordPoint } from "../greatsword";
 import { bestiary } from "../bestiary";
 import { sprintSpeed } from "../motion";
 import { closestDive, lungeStance, shortestDive } from "../slashSteps";
-import { pommelAim, roundTo, type Situation, wheelParting } from "../wheelingStroke";
+import { pommelAim, roundTo, type Situation } from "../wheelingStroke";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
 import { skullOf } from "./bodies";
@@ -162,13 +162,13 @@ const nextSide = (f: Entity) => Wheeling.has(f) && Wheeling.clock[f] > 0 ? -Swor
 // that is pushed all the way makes both of them equally fast, so it goes by which
 // way his hips face. Without a strike they turn to where he goes in a third of a second.
 const runs = .3 * sprintSpeed, runsAhead = 1.4;
-// How far round to the side of the sword he gets at somebody from there. That is
-// more than half of the way, so the other side of straight behind is in it as well.
-const behindFrom = 2, behindTo = 4.1;
+// How far round to them he turns, at least and at most.
+const tau = 2 * Math.PI;
+const behindFrom = 2.05, behindTo = tau - behindFrom;
 function flees(f: Entity, facing: number, toward: number) {
   const { x, y } = Runner.velocity.at(f), course = heading(x, y);
-  if (Math.hypot(x, y) < runs || !(Wheeling.has(f) && wheelParting(Wheeling, f)) && Math.abs(turnTo(facing, course)) > runsAhead) return false;
-  const round = roundTo(course, toward, nextSide(f));
+  if (Math.hypot(x, y) < runs || Math.abs(turnTo(facing, course)) > runsAhead) return false;
+  const round = roundTo(facing, toward, nextSide(f));
   return round > behindFrom && round < behindTo;
 }
 // Somebody comes after him who will still be near enough when the blade gets there.
@@ -197,7 +197,7 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const situation: Situation =
     Study.leaving[arena] && flees(f, facing, toward) ? "fleeing"
     : target?.open && gap <= sure ? "open"
-    : backs ? !Study.leaving[arena] || !target ? "yielding" : chases(f, toward, target) ? "chased" : "backing"
+    : backs ? !Study.leaving[arena] ? "yielding" : target && chases(f, toward, target) ? "chased" : "backing"
     : aside < (swingOf(f) > 0 ? turnsInto : pommelAim) && skullInReach(f, toward) ? "tight"
     // His distance at the press decides between the two, however fast he is met.
     : straight && target!.gap > sure && target!.gap <= step ? "near"

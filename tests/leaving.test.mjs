@@ -7,6 +7,7 @@ import { openRules } from "./rules.support.mjs";
 const r = await openRules();
 test.after(() => r.close());
 const { palmAt } = await r.load("/src/swordsmanPose.ts"), { greatsword } = await r.load("/src/greatsword.ts");
+const { humanFit } = await r.load("/src/humanFit.ts"), { groundY } = await r.load("/src/world.ts");
 const { bestiary } = await r.load("/src/bestiary.ts");
 const turn = a => Math.atan2(Math.sin(a), Math.cos(a)), degrees = a => turn(a) * 180 / Math.PI;
 const formOf = species => bestiary.findIndex(entry => entry.species === species);
@@ -55,7 +56,7 @@ function strikes({ fixture = "leaving", faces = 180, goes = 1, run = 12, at = 18
     if (comes) r.Velocity.at(foes.at(-1)).set(Math.sin(way) * comes, 0, Math.cos(way) * comes);
   }
   const press = () => [{ k: "strike", heading: r.Enemy.has(foes[0]) ? Math.atan2(r.Position.x[f] - r.Position.x[foes[0]], r.Position.z[f] - r.Position.z[foes[0]]) : at * rad }];
-  let pass = -1, asked = 1, last;
+  let pass = -1, asked = 1, last, stood = [];
   for (let i = 0; i < ticks; i++) {
     const again = asked < count && r.Swinging.has(f) && r.Swinging.phase[f] > .6 && !r.Wheeling.queued.of(f);
     if (again) asked++;
@@ -67,7 +68,11 @@ function strikes({ fixture = "leaving", faces = 180, goes = 1, run = 12, at = 18
     hero.root.updateMatrixWorld(true);
     const guard = point(hero.weapon, .265), tip = point(hero.bladeTip), pommel = point(hero.weapon, greatsword.pommel), head = point(hero.head, .13), axis = tip.clone().sub(pommel).normalize();
     const neck = point(hero.arms[0]).lerp(point(hero.arms[1]), .5), hips = point(hero.thighs[0]).lerp(point(hero.thighs[1]), .5), across = point(hero.arms[1]).sub(point(hero.arms[0]));
-    seen.push({ swinging, phase: r.Wheeling.has(f) ? r.Wheeling.phase[f] : -1, speed: r.Runner.velocity.at(f).length(), hips: degrees(r.Facing.yaw[f]), chest: degrees(Math.atan2(-across.z, across.x)), blade: degrees(Math.atan2(-axis.x, -axis.z)),
+    // How far the ball of a boot goes along the ground that it stands on.
+    const balls = hero.feet.map(foot => foot.localToWorld(new Vector3(0, -humanFit.ankleY, -.13)));
+    const slides = balls.map((ball, k) => stood[k] && Math.max(ball.y, stood[k].y) - groundY < .03 ? Math.hypot(ball.x - stood[k].x, ball.z - stood[k].z) : 0);
+    stood = balls;
+    seen.push({ slides, turns: r.Wheeling.has(f) ? r.Wheeling.facing[f] : 0, swinging, phase: r.Wheeling.has(f) ? r.Wheeling.phase[f] : -1, speed: r.Runner.velocity.at(f).length(), hips: degrees(r.Facing.yaw[f]), chest: degrees(Math.atan2(-across.z, across.x)), blade: degrees(Math.atan2(-axis.x, -axis.z)),
       spins: last ? last.angleTo(axis) * 60 : 0, trunk: gap(guard, tip, hips, neck), head: gap(guard, tip, head, head.clone().setY(head.y + .08)),
       arms: Math.min(...[0, 1].map(k => gap(guard, tip, point(hero.arms[k]), point(hero.forearms[k])))), off: Math.max(...[0, 1].map(k => palmAt(hero, k, new Vector3()).sub(pommel).cross(axis).length())) });
     last = axis;
@@ -108,7 +113,8 @@ for (const [name, options] of Object.entries(cases)) for (const side of [1, -1])
         const where = `${species} at ${t.phase.toFixed(2)}`;
         assert.ok(t.trunk > .22 && t.head > .15 && t.arms > .08, `${where}: body ${t.trunk.toFixed(2)} head ${t.head.toFixed(2)} arms ${t.arms.toFixed(2)}`);
         assert.ok(t.off < .02, `${where}: a hand leaves the grip`);
-        if (i) assert.ok(t.spins < 27, `${where}: the blade jumps at ${t.spins.toFixed(1)} rad/s`);
+        // On the run his body turns with it.
+        if (i) assert.ok(t.spins < (name === "parting" ? 30 : 27), `${where}: the blade jumps at ${t.spins.toFixed(1)} rad/s`);
         if (i) assert.ok(t.speed > seen[i - 1].speed - .02, `${where}: he slows down`);
       }
       // It is never held still on the way to them.
@@ -117,20 +123,32 @@ for (const [name, options] of Object.entries(cases)) for (const side of [1, -1])
     }
   });
 
-test("on the run his legs go on, and only the chest and the sword turn back", () => {
-  for (const side of [1, -1]) for (const at of [140, 180, -140]) {
-    const { seen, hits } = strikes({ ...fleeing, side, at, far: 1.8 });
-    assert.equal(hits.length, 1);
-    assert.ok(seen.every(t => Math.abs(t.hips) < 75), "the hips stay with the run");
-    assert.ok(Math.max(...seen.map(t => -side * t.chest)) > 80, "the chest turns back on the side of the sword");
-    assert.ok(Math.abs(seen.at(-1).hips) < 5, "and comes back");
+test("on the run he turns round to them with his whole body, and on into the run again", () => {
+  // At any moment of his stride.
+  for (const run of [60, 63, 66, 69]) for (const side of [1, -1]) for (const at of [140, 180, -140]) {
+    const where = `${run}, ${side}, ${at}`, { seen, hits } = strikes({ ...fleeing, run, side, at, far: 1.6, comes: 3 });
+    assert.equal(hits.length, 1, where);
+    const turned = seen.map(t => side * (t.turns - seen[0].turns)), cut = seen.find(t => t.phase > .56);
+    assert.ok(Math.abs(degrees((cut.hips - at) * Math.PI / 180)) < 25, `${where}: his hips face them as it lands`);
+    for (const [i, t] of seen.entries()) {
+      assert.ok(Math.abs(degrees((t.chest - t.hips) * Math.PI / 180)) < 75, `${where}: his waist turns too far`);
+      if (i) assert.ok(turned[i] > turned[i - 1] - .06, `${where}: he turns back`);
+      if (i) assert.ok(t.speed > seen[i - 1].speed - 1e-6, `${where}: he slows down`);
+    }
+    assert.ok(Math.abs(turned.at(-1) - 2 * Math.PI) < .1, `${where}: all the way round`);
+    for (const k of [0, 1]) {
+      const slid = seen.slice(1).filter(t => t.slides[k] > .03);
+      assert.ok(slid.length <= 2 && slid.every(t => t.slides[k] < .2), `${where}: a boot slides`);
+    }
   }
 });
 
-test("a combination on the run stays one, from either side in turn", () => {
-  const { moves, seen } = strikes({ ...fleeing, count: 4, ticks: 260, comes: 7, far: 1.8 });
-  assert.deepEqual(moves, Array(4).fill("parting"));
-  assert.ok(seen.every((t, i) => !i || t.spins < 27));
+test("if he strikes again he stays turned to them and backs off, and keeps his speed", () => {
+  for (const [side, comes, next] of [[1, 3, "longCut"], [-1, 3, "longCut"], [1, 9, "fend"], [-1, 9, "fend"]]) {
+    const { moves, seen } = strikes({ ...fleeing, side, comes, count: 2, ticks: 170, far: 1.6 });
+    assert.deepEqual(moves, ["parting", next], `${side}, ${comes}`);
+    for (const [i, t] of seen.entries()) if (i) assert.ok(t.spins < 30 && t.speed > seen[i - 1].speed - 1e-6);
+  }
 });
 
 test("the demonstrations show what they say, and it lands each time", () => {
