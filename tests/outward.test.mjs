@@ -82,3 +82,16 @@ test("whoever is called comes at once, and takes the place of the others", () =>
   assert.ok(rules.grizzlyLives());
   assert.ok(!rules.Lift.has(rules.liftOf(rules.fighterAt(0))));
 });
+
+test("the keeper can be sent away again, and called once more", () => {
+  new rules.Game().enter();
+  rules.setInputs([rules.idle()]);
+  rules.layRun({ seed: 1, players: 1, fixture: "vista", study: { alone: true } });
+  const visit = rules.liftOf(rules.fighterAt(0));
+  for (let i = 0; i < 2; i++) {
+    rules.call(undefined);
+    assert.ok(rules.Lift.has(visit));
+    rules.dismissKeeper();
+    assert.ok(!rules.Lift.has(visit));
+  }
+});

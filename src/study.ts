@@ -13,7 +13,7 @@ import { swingOf } from "./rules/fighter";
 import { wear } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, openLifts, Study, Wave } from "./rules/schema";
-import { bossFalling, call, nextWave, pickFight } from "./rules/waves";
+import { bossFalling, call, dismissKeeper, nextWave, pickFight } from "./rules/waves";
 import { centipedeLives } from "./rules/centipede";
 import { chimeraLives } from "./rules/chimera";
 import { cyclopsLives } from "./rules/cyclops";
@@ -140,7 +140,9 @@ export class StudyTools {
     };
     on(button("vista-move"), () => { this.asked = !this.overlooks(); });
     // It turns the view that there is now, and each keeps its own angle.
-    this.vistaAngle.oninput = () => { this.cameraman.angles[this.cameraman.showing] = steepest - this.vistaAngle.valueAsNumber; this.keepAngles(); };
+    this.vistaAngle.oninput = () => { this.cameraman.angles[this.cameraman.showing] = steepest - this.vistaAngle.valueAsNumber; this.showAngle(); };
+    // Some browsers refuse an address that changes too often.
+    this.vistaAngle.onchange = () => this.keepAngles();
     on(button("vista-usual"), () => { delete this.cameraman.angles[this.cameraman.showing]; this.keepAngles(); });
     for (const slider of [this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.oninput = () => this.showVista();
     input("vista-waves").onchange = () => { const box = input("vista-waves"); box.blur(); look(box.checked); };
@@ -166,7 +168,7 @@ export class StudyTools {
       this.vistaBoss.blur();
       if (kind) change(() => call(kind));
     };
-    on(button("vista-keeper"), () => change(() => call(undefined)));
+    on(button("vista-keeper"), () => change(() => { if (openLifts.count) dismissKeeper(); else call(undefined); }));
     this.vistaShoes.onchange = () => { const on = this.vistaShoes.checked; this.vistaShoes.blur(); change(() => wear(living.fighters.first, "feathered-moccasins", on)); };
     this.vistaQuiet.oninput = () => { this.showVista(); this.tell(); };
     for (const slider of [this.vistaAngle, this.vistaTime, this.vistaQuiet, this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.onpointerup = () => slider.blur();
@@ -490,6 +492,8 @@ export class StudyTools {
     if (!devFixtures || !farLand || !this.scene.vista) return;
     farLand.fight = this.waves ? { fighting: !Wave.intermission[arena], quiet: Study.quiet[arena] } : undefined;
     this.showAngle();
+    const keeper = button("vista-keeper"), calls = openLifts.count ? "Send the keeper away" : "Call the keeper";
+    if (keeper.textContent !== calls) keeper.textContent = calls;
     const ms = this.rate.frame(lifted);
     if (ms && lifted === 1) farLand.timed(ms);
     if (!this.rate.due) return;

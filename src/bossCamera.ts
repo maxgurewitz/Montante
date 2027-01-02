@@ -40,9 +40,9 @@ export class BossCamera {
   }
 
   followKeeper(camera: PerspectiveCamera, target: Vector3, player: Vector3, keeper: BossRewards,
-    baseRange: number, dt: number) {
+    baseRange: number, dt: number, steady?: number) {
     keeper.cameraLandmarks(this.subject,this.landmarks);
-    return this.frame(camera,target,player,baseRange,.85,.48,0,0,dt,.54+.32*keeper.groundFocus);
+    return this.frame(camera,target,player,baseRange,.85,.48,0,0,dt,.54+.32*keeper.groundFocus,steady);
   }
 
   private frame(camera: PerspectiveCamera, target: Vector3, player: Vector3, baseRange: number,
