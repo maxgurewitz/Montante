@@ -64,15 +64,18 @@ export function carriedAt(seconds: number) {
 
 export interface Drama extends Record<Channel, number> {
   seconds: number; act: Act;
+  // How wet the meadow is.
+  wet: number;
   carried: number;
   flash: number; bolt: { az: number; light: number; seed: number };
   slide: { az: number; rise: number; drift: number; fall: number; part: number };
 }
-export function dramaAt(seconds: number, calm = false): Drama {
-  const at = euclideanModulo(seconds, wholeDrama), now = Object.fromEntries(Object.entries(lines).map(([name, line]) => [name, read(line, at)])) as Record<Channel, number>;
+// The lightning and the snow on the slopes may have a clock of their own.
+export function dramaAt(seconds: number, calm = false, strokes = seconds): Drama {
+  const own = euclideanModulo(strokes, wholeDrama), at = euclideanModulo(seconds, wholeDrama), now = Object.fromEntries(Object.entries(lines).map(([name, line]) => [name, read(line, at)])) as Record<Channel, number>;
   let flash = 0, bolt = { az: 0, light: 0, seed: 0 };
   for (const [second, az, far] of strikes) {
-    const since = at - second;
+    const since = own - second;
     if (since < 0 || since > 1.4) continue;
     // Twice within a quarter of a second and never more, or once and softly.
     const pulse = (from: number, rise: number, fall: number) => since < from ? 0 : (1 - Math.exp(-(since - from) / rise)) * Math.exp(-(since - from) / fall);
@@ -80,8 +83,9 @@ export function dramaAt(seconds: number, calm = false): Drama {
     flash = (1 - .62 * far) * light;
     bolt = { az, light, seed: second };
   }
-  const slid = slides.find(([from]) => at >= from && at < from + slideLasts) ?? slides[0], [from, az, rise, drift, fall] = slid, part = (at - from) / slideLasts;
-  return { ...now, seconds: at, act: [...acts].reverse().find(act => at >= act.from)!.name, carried: carriedAt(seconds), flash, bolt, slide: { az, rise, drift, fall, part: part >= 0 && part < 1 ? part : -1 } };
+  const slid = slides.find(([from]) => own >= from && own < from + slideLasts) ?? slides[0], [from, az, rise, drift, fall] = slid, part = (own - from) / slideLasts;
+  const wet = Math.max(smoothstep(now.rain, .05, .6), at > 170 ? 1 - smoothstep(at, 205, 258) : 0);
+  return { ...now, wet, seconds: at, act: [...acts].reverse().find(act => at >= act.from)!.name, carried: carriedAt(seconds), flash, bolt, slide: { az, rise, drift, fall, part: part >= 0 && part < 1 ? part : -1 } };
 }
 // How fast the air goes by, against a summer noon. It rests at night and wakes
 // with the sun, and blows hardest in the afternoon. Autumn is the wildest.
@@ -103,14 +107,96 @@ export function thunderBetween(from: number, to: number) {
 // What of it reaches the meadow, in the words of the game's own weather. It rains
 // less here than out there, for the view should never be lost. No steam rises
 // either: the veil that draws it knows no sky.
-export function onMeadow({ wind, cover, rain, seconds }: Drama, out: Sky) {
+export function onMeadow({ wind, cover, rain, wet, seconds }: Drama, out: Sky) {
   out.gale = seconds > 104 && seconds < 117 ? -.8 * smoothstep(seconds, 104, 109) * (1 - smoothstep(seconds, 114.5, 116.5)) : clamp((wind - .24) / .76, 0, 1);
   out.gloom = .62 * smoothstep(cover, .2, 1);
   out.green = .45 * smoothstep(cover, .6, 1) * (1 - .6 * rain);
   out.rain = .72 * rain;
-  out.wet = Math.max(smoothstep(rain, .05, .6), seconds > 170 ? 1 - smoothstep(seconds, 205, 258) : 0);
+  out.wet = wet;
   out.haze = .22 * rain;
   out.leaves = .5 * smoothstep(wind, .55, .95);
   out.dust = seconds < 124 ? smoothstep(wind, .6, .95) * (1 - smoothstep(rain, 0, .3)) : 0;
   return out;
+}
+
+// ---- With a wave
+// The storm breaks over a wave, and stays for as long as anybody is left to
+// fight. Then it goes out over the bay, while one looks after it.
+export interface Fight { fighting: boolean; quiet: number }
+// Seconds into the wave, and how long it takes until the rain is at its heaviest.
+export const breaksAfter = 10, breaksIn = 15;
+const brewing = 62, height = 130, clears = 168, brightest = 196, over = wholeDrama;
+// While it stays, the heart of it wanders between these, and its lightning goes
+// round and round through the strokes from the first to the last.
+const stays = { from: 126, to: 158 } as const, strokes = { from: 117, to: 168 } as const;
+const channels = Object.keys(lines) as Channel[];
+
+export class WaveStorm {
+  private since = 0;
+  private fought = true;
+  // Where the story stands, and the clock of its lightning.
+  private at = 0;
+  private own = 0;
+  private stayed = 0;
+  private carried = 0;
+  private now?: Drama;
+  // The thunder that was heard in the latest step, by how far away it was.
+  thunder: readonly number[] = [];
+  step(dt: number, { fighting, quiet }: Fight, calm = false) {
+    if (fighting !== this.fought) {
+      this.fought = fighting;
+      this.since = 0;
+      // It clears from as far as it had come. What had hardly begun only goes back.
+      if (!fighting && this.at > 0 && this.at < clears) this.at = this.fading();
+    }
+    this.since += dt;
+    const before = this.own;
+    if (fighting) this.brew(dt); else this.clear(dt, quiet);
+    this.thunder = thunderBetween(before, this.own);
+    const goal = dramaAt(this.at, calm, this.own), last = this.now;
+    if (last) {
+      const near = -Math.expm1(-1.6 * dt);
+      for (const name of channels) goal[name] = last[name] + (goal[name] - last[name]) * near;
+      // The ground takes longer to dry than the sky to clear. And there is no bow
+      // unless it has rained.
+      goal.wet = clamp(smoothstep(goal.rain, .05, .6), last.wet - dt / 40, last.wet + dt / 4);
+      goal.bow = Math.min(goal.bow, 1.5 * goal.wet);
+    }
+    this.carried += dt * (.9 + 1.25 * goal.wind);
+    goal.carried = this.carried;
+    return this.now = goal;
+  }
+  private brew(dt: number) {
+    const begun = this.since - breaksAfter;
+    if (begun < 0) {
+      // The last of the storm before is still on its way out.
+      if (this.at) this.at = Math.min(over, this.at + 5 * dt);
+      if (this.at === over) this.at = 0;
+      this.own = this.at;
+      this.stayed = 0;
+    } else if (begun < breaksIn) this.own = this.at = lerp(brewing, height, begun / breaksIn);
+    else {
+      this.stayed += dt;
+      this.at = lerp(stays.from, stays.to, .5 - .5 * Math.cos(this.stayed * .085 + .5));
+      this.own += dt;
+      if (this.own >= strokes.to) this.own = strokes.from;
+    }
+  }
+  // Rain and wind leave before the camera is up. Then the light comes through, and
+  // the bow stands over the bay until it goes down again.
+  private clear(dt: number, quiet: number) {
+    if (this.at) {
+      const soon = this.since < 2.5, pace = soon ? 12 : Math.max(2.5, (230 - brightest) / Math.max(4, quiet - 4));
+      this.at = Math.min(over, this.at + pace * dt);
+      if (this.at === over) this.at = 0;
+    }
+    this.own = this.at;
+  }
+  // The moment of the clearing at which as much of the sky is covered as now.
+  private fading() {
+    const cover = this.now?.cover ?? 0;
+    let at = clears;
+    while (at < over - 10 && read(lines.cover, at) > cover) at++;
+    return at;
+  }
 }

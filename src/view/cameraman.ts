@@ -1,4 +1,5 @@
 import * as T from "three";
+import { lookout } from "../brow";
 import { bossZoom, BossCamera } from "../bossCamera";
 import type { Eyes } from "../hands";
 import { sprintCameraEffort, sprintSpeed } from "../motion";
@@ -21,7 +22,7 @@ const { clamp, damp, degToRad, lerp, smoothstep } = T.MathUtils;
 export const gameplayFrame = { height: 12.5, back: 8.4, aim: .5, lead: 1.1 };
 // From here one looks out over the land. The way down takes a
 // little less time than the way up.
-const outlookFrame = { height: 4.3, back: 9.6, pitch: 1.4, down: .8 };
+const outlookFrame = { ...lookout, pitch: 1.4, down: .8 };
 const closeFrame = { height: 2.5, back: 3.4, aim: 1.55, lead: 3 };
 const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead);
 // Past the farthest useful view the camera returns to its own fighter, and an

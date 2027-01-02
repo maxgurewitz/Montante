@@ -1,3 +1,4 @@
+import { sightOf } from "../brow";
 import * as T from "three";
 import { dayNight } from "../dayNight";
 import { turfCover } from "../soil";
@@ -22,7 +23,9 @@ import { heightOver } from "./sweep";
 // The small things of the land, and the animals among them: reeds, lilies and
 // stones by the ponds, roots and ferns under the oaks, and what lives there.
 // All of it is for the eye. The rules know nothing of it.
-const reach = 27, { hypot, floor } = Math;
+const { hypot, floor } = Math;
+// How far away anything small is drawn. It never ends within sight of a brow.
+const reach = () => Math.max(27, sightOf(1.2, 27));
 // These bend under a boot, and a sword goes through them.
 const living = { blades: true, ferns: true, pads: true } as const;
 const isLiving = (sort: Sort): sort is keyof typeof living => sort in living;
@@ -200,7 +203,7 @@ export class Wilds {
     return cell;
   }
   private stream(x: number, z: number, camera: T.PerspectiveCamera) {
-    const cx = floor(x / cellSpan), cz = floor(z / cellSpan), ring = Math.ceil(reach / cellSpan);
+    const cx = floor(x / cellSpan), cz = floor(z / cellSpan), sight = reach(), ring = Math.ceil(sight / cellSpan);
     camera.updateMatrixWorld();
     this.view.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const [key, { i, j }] of this.cells) if (Math.max(Math.abs(i - cx), Math.abs(j - cz)) > ring + 1) { this.cells.delete(key); for (const sort of sorts) this.stale.add(sort); }
@@ -217,7 +220,7 @@ export class Wilds {
       const dx = Math.max(0, Math.abs((i + .5) * cellSpan - x) - cellSpan / 2), dz = Math.max(0, Math.abs((j + .5) * cellSpan - z) - cellSpan / 2);
       this.box.min.set(i * cellSpan - 2, groundY, j * cellSpan - 2);
       this.box.max.set((i + 1) * cellSpan + 2, 1.5, (j + 1) * cellSpan + 2);
-      const seen = hypot(dx, dz) < reach && this.view.intersectsBox(this.box);
+      const seen = hypot(dx, dz) < sight && this.view.intersectsBox(this.box);
       if (seen === cell.seen) continue;
       cell.seen = seen;
       for (const sort of sorts) if (cell.parts[sort].length) this.stale.add(sort);
@@ -236,7 +239,7 @@ export class Wilds {
       const { layout } = ponds, cx = layout.column(x), cz = layout.row(z);
       for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
         const site = layout.site(i, j);
-        if (hypot(site.x - x, site.z - z) > reach + site.rx) continue;
+        if (hypot(site.x - x, site.z - z) > reach() + site.rx) continue;
         const mesh = meshes[k++];
         let model = models.get(site.chart);
         if (!model) models.set(site.chart, model = rimModel(layout, site));

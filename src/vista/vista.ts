@@ -1,9 +1,10 @@
 import * as T from "three";
 import { dayNight, daylightShader, skyShader } from "../dayNight";
+import type { Sky } from "../weather/course";
 import { winter, year } from "../season";
 import coastURL from "./coast.webp?url";
 import skylineURL from "./skyline.webp?url";
-import { dramaAt, paceOf, windAt, type Drama } from "./drama";
+import { dramaAt, onMeadow, paceOf, thunderBetween, WaveStorm, windAt, type Drama, type Fight } from "./drama";
 import cloudAURL from "./cloudA.avif?url";
 import cloudBURL from "./cloudB.avif?url";
 import shapeURL from "./shape.avif?url";
@@ -726,14 +727,30 @@ export class Vista {
   static async load() {
     return new Vista(await Promise.all([load(toneURL, true), load(shapeURL), load(whenURL), load(cloudAURL), load(cloudBURL), load(coastURL), load(skylineURL)]));
   }
-  // The storm goes on by the clock alone.
-  // But how fast the air goes by also depends on the hour and the season, and on
+  // The storm goes on by the clock alone, or else with this fight.
+  fight?: Fight;
+  private storm?: WaveStorm;
+  private then = NaN;
+  private told = NaN;
+  // What the meadow gets of it, a little later than the far land, and the thunder.
+  reach(seconds: number, sky: Sky) {
+    const { drama, storm, pace } = this, now = seconds + this.ahead;
+    const late = storm ? { ...drama } : dramaAt(now - 1.6), thunder = storm ? storm.thunder : thunderBetween(this.told, now);
+    this.told = now;
+    if (!storm) late.wind = windAt(late.wind, pace);
+    onMeadow(late, sky);
+    return { flash: .8 * drama.flash, thunder };
+  }
+  // How fast the air goes by also depends on the hour and the season, and on
   // `haste`, which the test page sets. So its way is added up, and never jumps.
   haste = 1;
   pace = 1;
   private blown = 0;
   follow(seconds: number) {
-    const was = this.drama.carried, now = dramaAt(seconds + this.ahead, this.calm.matches), way = now.carried - was;
+    const was = this.drama.carried, dt = T.MathUtils.clamp(seconds - this.then || 0, 0, .25);
+    this.then = seconds;
+    this.storm = this.fight && (this.storm ?? new WaveStorm());
+    const now = this.fight && this.storm ? this.storm.step(dt, this.fight, this.calm.matches) : dramaAt(seconds + this.ahead, this.calm.matches), way = now.carried - was;
     this.pace = this.haste * paceOf(dayNight.hour, year.look.value.x, year.look.value.y, winter.cover.value);
     if (way > 0 && way < 20) this.blown += way * this.pace;
     now.wind = windAt(now.wind, this.pace);

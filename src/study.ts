@@ -400,6 +400,7 @@ export class StudyTools {
   clocked(lifted: number) {
     const { farLand } = this.stage;
     if (!devFixtures || !farLand || !this.scene.vista) return;
+    farLand.fight = this.waves ? { fighting: !Wave.intermission[arena], quiet: Study.quiet[arena] } : undefined;
     const ms = this.rate.frame(lifted);
     if (ms && lifted === 1) farLand.timed(ms);
     if (!this.rate.due) return;
@@ -437,7 +438,7 @@ export class StudyTools {
     this.stage.bend = this.vistaBend.valueAsNumber;
     el("vista-curve").textContent = this.vistaBend.valueAsNumber.toFixed(1);
     el("vista-takes").textContent = `${this.vistaPace.valueAsNumber.toFixed(1)} s`;
-    vistaTime.closest("label")!.hidden = waves;
+    vistaTime.closest("label")!.hidden = this.vistaAct.closest("label")!.hidden = waves;
     vistaQuiet.closest("label")!.hidden = !waves;
     el("vista-hour").textContent = clockTime(vistaTime.valueAsNumber);
     el("vista-seconds").textContent = `${vistaQuiet.value} s`;

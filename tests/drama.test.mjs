@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { openRules } from "./rules.support.mjs";
 
 const r = await openRules();
-const { acts, carriedAt, dramaAt, onMeadow, paceOf, thunderBetween, wholeDrama } = await r.load("/src/vista/drama.ts");
+const { acts, carriedAt, dramaAt, onMeadow, paceOf, thunderBetween, WaveStorm, wholeDrama } = await r.load("/src/vista/drama.ts");
 const { clear } = await r.load("/src/weather/course.ts");
 after(() => r.close());
 
@@ -47,4 +47,43 @@ test("the air rests at night, and autumn is the wildest season", () => {
   assert.ok(Math.abs(paceOf(0, 0, 0, 0) - paceOf(23.999, 0, 0, 0)) < 1e-3);
   const noon = [[0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0]].map(season => paceOf(12, ...season));
   assert.deepEqual(noon, [...noon].sort((a, b) => a - b));
+});
+
+// A wave of so many seconds, the quiet after it, and some of the next one.
+function wave(fight, quiet = 12, then = 9) {
+  const storm = new WaveStorm(), dt = 1 / 60, all = [];
+  let last;
+  for (let i = 0; i < 60 * (fight + quiet + then); i++) {
+    const at = i * dt, fighting = at < fight || at >= fight + quiet, now = storm.step(dt, { fighting, quiet });
+    if (last) for (const name of ["wind", "cover", "rain", "swell", "strength", "beam", "bow", "wet"]) assert.ok(Math.abs(now[name] - last[name]) < .05, `${name} at ${at.toFixed(2)}`);
+    if (last) assert.ok(now.carried > last.carried);
+    all.push({ at, ...now, thunder: storm.thunder.length });
+    last = now;
+  }
+  return (from, to) => all.filter(({ at }) => at >= from && at < to);
+}
+
+test("a storm stays until the wave is won, however long that takes", () => {
+  for (const fight of [40, 90, 300]) {
+    const between = wave(fight);
+    assert.ok(between(0, 10).every(({ rain, cover }) => rain < .01 && cover < .2), "the wave begins under a clear sky");
+    assert.ok(between(30, fight).every(({ rain }) => rain > .6), "and it rains until the end");
+    if (fight > 100) assert.ok(between(30, fight).reduce((n, { thunder }) => n + thunder, 0) > fight / 20, "with thunder all along");
+  }
+});
+
+test("it clears while it is quiet, with a bow over the bay, and the next wave begins clear", () => {
+  for (const quiet of [8, 12, 20]) {
+    const between = wave(60, quiet, 9);
+    assert.ok(between(60 + quiet - 2, 69 + quiet).every(({ rain }) => rain < .05));
+    assert.ok(Math.max(...between(63, 60 + quiet - 3).map(({ bow }) => bow)) > .6, `a bow in ${quiet} s`);
+    assert.ok(between(60 + quiet + 8, 69 + quiet).every(({ cover }) => cover < .35));
+  }
+});
+
+test("a wave that is won at once has no storm, and one that had just begun only goes back", () => {
+  const soon = wave(8);
+  assert.ok(soon(0, 29).every(({ rain, bow }) => rain < .01 && bow < .01));
+  const early = wave(15);
+  assert.ok(early(0, 36).every(({ rain }) => rain < .2));
 });
