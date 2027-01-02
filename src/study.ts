@@ -1,5 +1,5 @@
 import { Speed } from "./speed";
-import { acts } from "./vista/drama";
+import { acts, heights, type StoryName } from "./vista/drama";
 import { MathUtils } from "three";
 import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame } from "./frameCost";
@@ -84,6 +84,8 @@ export class StudyTools {
   private readonly vistaEdge = input("vista-edge");
   private readonly vistaHaste = input("vista-haste");
   private readonly vistaAct = el("vista-act") as HTMLSelectElement;
+  private readonly vistaSeason = el("vista-season") as HTMLSelectElement;
+  private told?: StoryName;
   private readonly vistaBoss = el("vista-boss") as HTMLSelectElement;
   private readonly vistaShoes = input("vista-shoes");
   private readonly rate = new Speed();
@@ -132,6 +134,14 @@ export class StudyTools {
       const { farLand, clock } = this.stage, act = acts.find(({ name }) => name === this.vistaAct.value);
       if (farLand && act) farLand.ahead = act.from + 1 - clock;
       this.vistaAct.blur();
+    };
+    // It spreads over the land from the fighter, and over the far land last.
+    this.vistaSeason.onchange = () => {
+      const { stage, picked, show: { mine: { at } } } = this, asks = new URL(location.href);
+      this.vistaSeason.blur();
+      if (stage.season.running) stage.setSeason(picked!); else stage.turnSeason(picked!, at, 9);
+      asks.searchParams.set("season", picked!);
+      history.replaceState(history.state, "", asks);
     };
     for (const kind of bossKinds) this.vistaBoss.add(new Option(foeNames[kind], kind));
     this.vistaBoss.onchange = () => {
@@ -343,7 +353,7 @@ export class StudyTools {
   private get picksFoe() { return !!this.scene.picks && !this.scene.music; }
   private get studied() { return !!this.scene.seasons; }
   // The season that is picked. The address can ask for one.
-  get picked() { return this.scene.vista ? "summer" : this.studied ? this.season.value as SeasonName : undefined; }
+  get picked() { return this.scene.vista ? this.vistaSeason.value as SeasonName : this.studied ? this.season.value as SeasonName : undefined; }
   // The light of a wave, moved to the hour that the address asks for.
   // The slider of the winter study keeps it still.
   hour(wave: number, progress?: number) { return (this.studied || this.scene.horns || this.scene.vista && !this.waves ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
@@ -398,6 +408,7 @@ export class StudyTools {
     this.time.value = String(Math.round(dayNight.hour * 60) % 1440);
     this.snowfall.value = "";
     this.showTime();
+    this.vistaSeason.value = seasonNames.find(name => name === query.get("season")) ?? "summer";
     if (scene.vista) { this.vistaTime.value = this.time.value; this.showVista(); }
     const begins = seasonNames.find(name => name === query.get("season")) ?? (query.get("fixture") === "winter" ? "winter" : "spring");
     this.season.value = begins;
@@ -422,6 +433,11 @@ export class StudyTools {
     if (!this.rate.due) return;
     const { act, seconds } = farLand.drama, haste = this.vistaHaste.valueAsNumber;
     farLand.haste = haste;
+    // Each season has its own weather, and the autumn morning another one.
+    if (farLand.story !== this.told) {
+      this.told = farLand.story;
+      for (const option of this.vistaAct.options) option.text = option.value === "storm" ? heights[this.told] : acts.find(({ name }) => name === option.value)!.label;
+    }
     // What the slider asks, and what becomes of it at this hour and season.
     el("vista-wind").textContent = `${haste.toFixed(1)} (now ${farLand.pace.toFixed(1)})`;
     if (document.activeElement !== this.vistaAct) this.vistaAct.value = act;

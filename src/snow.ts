@@ -1,4 +1,5 @@
 import * as T from "three";
+import { browShader } from "./brow";
 import { cloudShader } from "./cloudLight";
 import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
@@ -23,7 +24,7 @@ const half = mapSpan / 2, texel = mapSpan / mapSize, capacity = 256;
 // A fine one takes the marks. The others only carry the snow to the horizon.
 // The finest is laid in tiles, so that those out of sight need not be drawn.
 const tile = 3, finest = 6;
-const sheets = [{ from: 5.8, to: 10, cell: .2 }, { from: 9, to: 32, cell: 1 }, { from: 24, to: 224, cell: 8 }];
+const sheets = [{ from: 5.8, to: 10, cell: .2 }, { from: 9, to: 32, cell: 1 }, { from: 30, to: 80, cell: 2 }, { from: 72, to: 224, cell: 8 }];
 export type Mark = "boot" | "round" | "furrow" | "drop" | "pool" | "fan" | "slit" | "pile" | "cloth" | "paw";
 const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2, drop: 3, pool: 4, fan: 5, slit: 6, pile: 7, cloth: 8, paw: 9 };
 
@@ -480,7 +481,7 @@ export class Snow {
       uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...ground.lampUniforms,
         snowMap: { value: map.target.texture }, snowStain: this.stain, mapCenter: { value: map.center }, groundCover: { value: ground.cover.texture },
         snowCover: winter.cover, seasonTurn: winter.turn, snowBed: { value: this.bed.target.texture }, snowGrain: { value: this.grain.target.texture }, snowHorizon: { value: horizon }, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, iceMap: { value: this.ice }, liftOpening: { value: ground.hatch }, canvasClearing: { value: ground.canvasClearing }, partnerCanvas: { value: ground.partnerCanvas }, fairy: fairyLight },
-      vertexShader: relief + canvasPressShader + /* glsl */`
+      vertexShader: daylightShader + browShader + relief + canvasPressShader + /* glsl */`
         #include <fog_pars_vertex>
         varying vec3 shadowWorld;
         void main() {
@@ -495,6 +496,12 @@ export class Snow {
           // Nothing shows through a cloth that lies here.
           #ifndef ROOF
           if(canvasLies())p.y=min(p.y,mix(p.y,(modelMatrix*vec4(0.,position.y,0.,1.)).y+.022,canvasPress(p.xz,.12,.06)));
+          #endif
+          // The land falls away at the edge of the hill, and the snow with it.
+          #ifndef ROOF
+          // Its cells are not those of the soil, so it keeps a little above it there.
+          float lower=fallAway(p.xz);
+          p.y-=lower-min(.06,lower);
           #endif
           shadowWorld=p;
           vec4 mvPosition=viewMatrix*vec4(p,1.);
@@ -599,10 +606,11 @@ export class Snow {
           p=at.xz;
           gl_Position=projectionMatrix*viewMatrix*at;
         }`,
-      fragmentShader: daylightShader + relief + /* glsl */`
+      fragmentShader: daylightShader + browShader + relief + /* glsl */`
         uniform vec4 liftOpening;
         varying vec2 p;
         void main() {
+          if(fallAway(p)>0.)discard;
           if(liftOpening.w>0. && distance(p,liftOpening.xy)<liftOpening.z)discard;
           float full=snowShare(p);
           vec2 here=freshSnow(p,full);

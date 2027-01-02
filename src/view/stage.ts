@@ -192,6 +192,7 @@ export class Stage {
     if (this.season.wintry !== (name === "winter")) this.snow.clear();
     if (name === "spring") this.lawn?.grid.renew();
     this.season.reset(name);
+    this.vista?.settle(name);
   }
   // How far most of the land in the picture reaches from here.
   private sightFrom(at: { x: number; z: number }) {
@@ -287,6 +288,7 @@ export class Stage {
     vista.mesh.visible = false;
     scene.add(vista.mesh);
     this.vista = vista;
+    vista.settle(this.season.name ?? "summer");
   }
   // How much of the picture the far land fills. Without any it isn't painted.
   seen = 0;
@@ -316,9 +318,10 @@ export class Stage {
     }
     // The same storm goes over the meadow, and its gusts come here a little later.
     treeWind.gale = on;
+    vista.season = this.season.name ?? "summer";
     if (on) vista.follow(this.clock);
     if (this.weather && !on !== !this.weather.guide) {
-      this.weather.guide = on ? sky => vista.reach(this.clock, sky) : undefined;
+      this.weather.guide = on ? sky => vista.reach(this.clock, sky, this.seen) : undefined;
       if (!on) this.weather.clear();
     }
     vista.mesh.visible = seen > 0;
