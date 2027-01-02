@@ -21,7 +21,7 @@ import { grizzlyLives } from "./rules/grizzly";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
 import type { SeasonMusic } from "./seasonMusic";
-import type { Cameraman } from "./view/cameraman";
+import { type Cameraman, pitches } from "./view/cameraman";
 import type { Show } from "./view/show";
 import type { Stage } from "./view/stage";
 
@@ -82,6 +82,7 @@ export class StudyTools {
   private readonly vistaQuiet = input("vista-quiet");
   private readonly vistaPace = input("vista-pace");
   private readonly vistaEdge = input("vista-edge");
+  private readonly vistaAngle = input("vista-angle");
   private readonly vistaHaste = input("vista-haste");
   private readonly vistaAct = el("vista-act") as HTMLSelectElement;
   private readonly vistaSeason = el("vista-season") as HTMLSelectElement;
@@ -126,6 +127,8 @@ export class StudyTools {
       });
     };
     on(button("vista-move"), () => { this.asked = !this.overlooks(); });
+    // It is the view of a fight, so the camera comes down to show it.
+    this.vistaAngle.oninput = () => { this.asked = false; this.showVista(); };
     for (const slider of [this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.oninput = () => this.showVista();
     input("vista-waves").onchange = () => { const box = input("vista-waves"); box.blur(); look(box.checked); };
     this.vistaTime.oninput = () => this.applyVistaTime();
@@ -153,7 +156,7 @@ export class StudyTools {
     on(button("vista-keeper"), () => change(() => call(undefined)));
     this.vistaShoes.onchange = () => { const on = this.vistaShoes.checked; this.vistaShoes.blur(); change(() => wear(living.fighters.first, "feathered-moccasins", on)); };
     this.vistaQuiet.oninput = () => { this.showVista(); this.tell(); };
-    for (const slider of [this.vistaTime, this.vistaQuiet, this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.onpointerup = () => slider.blur();
+    for (const slider of [this.vistaAngle, this.vistaTime, this.vistaQuiet, this.vistaPace, this.vistaEdge, this.vistaHaste]) slider.onpointerup = () => slider.blur();
     // On a phone they would cover the view.
     if (innerWidth < 900) el("vista-tools").querySelector("details")!.open = false;
     el("vista-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
@@ -408,7 +411,8 @@ export class StudyTools {
     this.snowfall.value = "";
     this.showTime();
     this.vistaSeason.value = seasonNames.find(name => name === query.get("season")) ?? "summer";
-    if (scene.vista) { this.vistaTime.value = this.time.value; this.showVista(); }
+    this.cameraman.pitch = pitches.usual;
+    if (scene.vista) { this.vistaAngle.value = query.get("angle") ?? this.vistaAngle.value; this.vistaTime.value = this.time.value; this.showVista(); }
     const begins = seasonNames.find(name => name === query.get("season")) ?? (query.get("fixture") === "winter" ? "winter" : "spring");
     this.season.value = begins;
     this.applySnow();
@@ -462,6 +466,10 @@ export class StudyTools {
   private showVista() {
     const { waves, vistaTime, vistaQuiet } = this, asks = new URL(location.href);
     input("vista-waves").checked = waves;
+    const angle = this.vistaAngle.valueAsNumber;
+    this.cameraman.pitch = MathUtils.lerp(pitches.usual, pitches.level, angle / 100);
+    el("vista-down").textContent = `${Math.round(this.cameraman.pitch)}° down`;
+    if (angle) asks.searchParams.set("angle", String(angle)); else asks.searchParams.delete("angle");
     this.cameraman.climb = this.vistaPace.valueAsNumber;
     this.stage.edge = this.vistaEdge.valueAsNumber;
     el("vista-far").textContent = `${this.vistaEdge.value} m`;
