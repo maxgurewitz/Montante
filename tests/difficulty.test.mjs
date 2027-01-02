@@ -112,14 +112,18 @@ test("a run carries its weather along, and a boss clears the sky", async () => {
   r.nextWave();
   assert.equal(Wave.number[arena], 5);
   assert.equal(Wave.weather.of(arena), undefined);
-  // What began late may go on into the next pack.
+  // It lasts until its wave is won, and the next one begins clear.
   seed = 1;
   while (!forecast(seed, 2)) seed++;
   resume(2);
-  const { kind } = forecast(seed, 2), from = Wave.weatherFrom[arena];
+  const { kind } = forecast(seed, 2), { waveSky } = await r.load("/src/rules/waves.ts");
+  Run.played[arena] = Wave.weatherFrom[arena] + 60 * 300;
+  assert.deepEqual(waveSky(), { kind, age: 300, won: undefined });
+  Wave.intermission[arena] = 1;
+  assert.equal(waveSky().won.since, 1);
   r.nextWave();
-  assert.equal(Wave.weather.of(arena), kind);
-  assert.equal(Wave.weatherFrom[arena], from);
+  assert.equal(Wave.weather.of(arena), undefined);
+  resume(2);
   r.layRun({ players: 1, seed });
   assert.equal(Wave.weather.of(arena), undefined, "a new run has a clear sky");
 });

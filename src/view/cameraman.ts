@@ -128,6 +128,7 @@ export class Cameraman implements Eyes {
   private titled = false;
   // Where somebody looks on it. Back in the game that is undone.
   readonly glance = new Glance();
+  get withKeeper() { return this.visiting > .5; }
   get descent() { return outlookFrame.down * this.climb; }
   // How far it has come up, from 0 to 1, and how fast it moves.
   private raised = 0;
@@ -244,7 +245,9 @@ export class Cameraman implements Eyes {
     this.bossCamera.steady = this.angles.boss;
     this.track(subject, dt);
     if (!this.outward) this.lookDown();
-    this.visiting = this.sink(this.visiting, this.seesKeeper(subject), 2.2, dt);
+    // From him the view goes straight up to the lookout, and not by way of the fight.
+    if (!this.outlook || !this.visiting) this.visiting = this.sink(this.visiting, this.seesKeeper(subject), 2.2, dt);
+    else if (this.raised === 1) this.visiting = 0;
     this.chasing = this.sink(this.chasing, this.runsFastest(subject), 3, dt);
     this.showing = this.opponent(subject.field) ? "boss" : Lift.has(liftOf(subject.me)) ? "keeper" : this.outlook ? "lookout" : this.chasing > .3 ? "run" : "fight";
     if (this.outlook || this.moved) {

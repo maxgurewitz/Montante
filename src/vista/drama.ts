@@ -211,7 +211,10 @@ export function onMeadow({ wind, cover, rain, wet, seconds, story, sea, leaves, 
 // ---- With a wave
 // The storm breaks over a wave, and stays for as long as anybody is left to
 // fight. Then it goes out over the bay, while one looks after it.
-export interface Fight { fighting: boolean; quiet: number }
+// It may have a story of its own, which `after` says how long to wait with. And where
+// it goes on `alone`, it doesn't rest between two of them: it tells the story of its
+// season, far away, which has nothing to do with the fight.
+export interface Fight { fighting: boolean; quiet: number; story?: StoryName; after?: number; alone?: boolean }
 // Seconds into the wave, and how long it takes until the rain is at its heaviest.
 export const breaksAfter = 10, breaksIn = 15;
 const brewing = 62, height = 130, clears = 168, breaking = 173, over = wholeDrama;
@@ -222,7 +225,10 @@ const channels = Object.keys(storm) as Channel[];
 
 export class WaveStorm {
   private since = 0;
-  private fought = true;
+  private fought = false;
+  private clearing = false;
+  // Where the story stood when it was called.
+  private begins = brewing;
   // Where the story stands, and the clock of its lightning.
   private at = 0;
   private own = 0;
@@ -232,17 +238,21 @@ export class WaveStorm {
   private story: StoryName = "storm";
   // The thunder that was heard in the latest step, by how far away it was.
   thunder: readonly number[] = [];
-  step(dt: number, { fighting, quiet }: Fight, calm = false, story: StoryName = "storm") {
+  step(dt: number, { fighting, quiet, after = breaksAfter, alone = false }: Fight, calm = false, story: StoryName = "storm") {
     this.story = story;
     if (fighting !== this.fought) {
       this.fought = fighting;
       this.since = 0;
       // It clears from as far as it had come. What had hardly begun only goes back.
       if (!fighting && this.at > 0 && this.at < clears) this.at = this.fading();
+      this.clearing = !fighting && this.at > 0;
+      this.begins = alone && this.at > brewing && this.at < height ? this.at : brewing;
     }
     this.since += dt;
     const before = this.own;
-    if (fighting) this.brew(dt); else this.clear(dt, quiet);
+    if (fighting) this.brew(dt, after);
+    else if (alone && !this.clearing) this.own = this.at = (this.at + dt) % wholeDrama;
+    else this.clear(dt, quiet);
     this.thunder = thunderBetween(before, this.own, story);
     const goal = dramaAt(this.at, calm, this.own, story), last = this.now;
     if (last) {
@@ -257,15 +267,15 @@ export class WaveStorm {
     goal.carried = this.carried;
     return this.now = goal;
   }
-  private brew(dt: number) {
-    const begun = this.since - breaksAfter;
+  private brew(dt: number, after: number) {
+    const begun = this.since - after;
     if (begun < 0) {
       // The last of the storm before is still on its way out.
       if (this.at) this.at = Math.min(over, this.at + 5 * dt);
       if (this.at === over) this.at = 0;
       this.own = this.at;
       this.stayed = 0;
-    } else if (begun < breaksIn) this.own = this.at = lerp(brewing, height, begun / breaksIn);
+    } else if (begun < breaksIn) this.own = this.at = lerp(this.begins, height, begun / breaksIn);
     else {
       this.stayed += dt;
       this.at = lerp(stays.from, stays.to, .5 - .5 * Math.cos(this.stayed * .085 + .5));
@@ -279,7 +289,7 @@ export class WaveStorm {
     if (this.at) {
       const pace = this.since < 2.5 ? 2 : (226 - breaking) / Math.max(3.5, quiet - 5.5);
       this.at = Math.min(over, this.at + pace * dt);
-      if (this.at === over) this.at = 0;
+      if (this.at === over) { this.at = 0; this.clearing = false; }
     }
     this.own = this.at;
   }

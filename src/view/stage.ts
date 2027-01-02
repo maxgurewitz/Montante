@@ -315,7 +315,7 @@ export class Stage {
   }
   // `lifted` is how far the view has come up to it, from 0 to 1. Other views may
   // show it as well, whenever they reach over the edge of the land.
-  beyond(at: T.Vector3, lifted: number, on: boolean) {
+  beyond(at: T.Vector3, lifted: number, on: boolean, guides = on) {
     const { vista, camera } = this;
     if (!vista) return;
     if (on) setBrow(at.x, at.z, this.edge, 0);
@@ -327,13 +327,15 @@ export class Stage {
       // Nobody sees the shadows of the trees out there from above.
       this.shadows.reach = seen ? 49 : 30;
     }
-    // The same storm goes over the meadow, and its gusts come here a little later.
+    // On the test page the same storm goes over the meadow, and its gusts come here a
+    // little later. In a game the meadow only has the weather of its wave.
     treeWind.gale = on;
     vista.season = this.season.name ?? "summer";
     if (on) vista.follow(this.clock);
-    if (this.weather && !on !== !this.weather.guide) {
-      this.weather.guide = on ? sky => vista.reach(this.clock, sky, this.seen) : undefined;
-      if (!on) this.weather.clear();
+    if (this.weather) this.weather.seen = seen;
+    if (this.weather && !guides !== !this.weather.guide) {
+      this.weather.guide = guides ? sky => vista.reach(this.clock, sky, this.seen) : undefined;
+      if (!guides) this.weather.clear();
     }
     vista.mesh.visible = seen > 0;
     this.scene.getObjectByName("Sky")!.visible = !seen;

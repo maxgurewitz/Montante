@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 import { nextBoss } from "../bestiary";
 import type { Checkpoint } from "../checkpoint";
-import { forecast } from "../forecast";
+import { forecast, type WeatherName } from "../forecast";
 import { entranceSeconds } from "../fordTiming";
 import { aliveAtOnce, bossStrength, isBossWave, packSize, waveHealTarget } from "../waves";
 import { centipedeEntryDistance, centipedeFallen, centipedeLives, dismissCentipede, elderVictoryDelay, raiseCentipede } from "./centipede";
@@ -17,7 +17,7 @@ import { dismissGrizzly, grizzlyEntryDistance, grizzlyLives, raiseGrizzly } from
 import { inputOf, viewOf } from "./input";
 import { giveLuck } from "./luck";
 import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterAt, flying, grizzly, GrizzlyDying, Health,
-  living, openLifts, OwedGift, Position, Refill, Run, seatOf, SpawnBag, Study, Wave } from "./schema";
+  living, OwedGift, Position, Refill, Run, seatOf, SpawnBag, Study, Wave } from "./schema";
 import { welcomeBack } from "./presence";
 import { now, ticksPerSecond } from "./time";
 import { destroy, type Entity } from "./ecs";
@@ -54,10 +54,8 @@ const save = (stage: Checkpoint["stage"]) => { if (fixture().campaign && living.
 // ---- The sky over it
 function bringWeather() {
   const wave = Wave.number[arena], next = fixture().campaign ? forecast(Run.seed[arena], wave) : undefined;
-  if (next) {
-    Wave.weather.set(arena, next.kind);
-    Wave.weatherFrom[arena] = Run.played[arena] + Math.round(next.after * ticksPerSecond);
-  } else if (isBossWave(wave)) Wave.weather.set(arena, undefined);
+  Wave.weather.set(arena, next?.kind);
+  if (next) Wave.weatherFrom[arena] = Run.played[arena] + Math.round(next.after * ticksPerSecond);
 }
 
 // ---- A wave comes
@@ -109,14 +107,16 @@ export const bossNext = () => isBossWave(Wave.number[arena] + 1) && !fixture().v
 const beforeBoss = 2.8;
 export const quietFor = () => bossNext() ? Math.min(beforeBoss, Study.quiet[arena]) : Study.quiet[arena];
 
-// The weather of the far land. It breaks over each pack and clears when that is won,
-// and for the keeper. Nothing disturbs a boss, as in the ordinary game: whatever is
-// left of it goes at once.
-const bossHere = () => isBossWave(Wave.number[arena]) || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives() || bossFalling();
-export const weatherOfFight = () => ({
-  fighting: Run.stage.of(arena) === "playing" && !Wave.intermission[arena] && !openLifts.count && !bossHere(),
-  quiet: bossHere() || bossNext() ? 0 : Study.quiet[arena],
-});
+// What the sky over this wave does: its weather, how many seconds ago it began, and once
+// the wave is won, how long ago that was. It stays until then, and clears in the quiet
+// before the next one.
+export interface WaveSky { kind: WeatherName; age: number; won?: { since: number; lasts: number } }
+const leastClearing = 6;
+export function waveSky(): WaveSky | undefined {
+  const kind = Wave.weather.of(arena), since = Wave.intermission[arena];
+  if (!kind || Run.stage.of(arena) !== "playing") return;
+  return { kind, age: (Run.played[arena] - Wave.weatherFrom[arena]) / ticksPerSecond, won: since > 0 ? { since, lasts: Math.max(leastClearing, quietFor()) } : undefined };
+}
 
 export function nextWave(staged = false, lead = 0) {
   const scene = fixture();

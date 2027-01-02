@@ -26,7 +26,7 @@ import { begin, bringPartner, enlist, knownFixture, layRun, resume, takeCheckpoi
 import { isHere, liftOf } from "./rules/fighter";
 import { arena, BossStory, Clock, Companion, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
 import { setTime, step, ticksPerSecond } from "./rules/time";
-import { bossFalling } from "./rules/waves";
+import { bossFalling, waveSky } from "./rules/waves";
 import { type RunKind, runStore } from "./runStore";
 import { LocalSession, type Session, type SharedSession } from "./session";
 import { devFixtures, query, StudyTools } from "./study";
@@ -547,7 +547,7 @@ function draw(dt: number) {
   stage.center(cameraman.easingBack ? target : middle, show.ally);
   if (!outlooksOver(scene()) || !stage.overlooks) stage.round(middle, dt);
   stage.edge = cameraman.edge;
-  stage.beyond(middle, farewell || dawn ? 0 : cameraman.lifted, outlooksOver(scene()));
+  stage.beyond(middle, farewell || dawn ? 0 : cameraman.lifted, outlooksOver(scene()), !!scene().vista);
   if (dt) study.clocked(cameraman.lifted || (stage.seen ? .5 : 0), dt);
   meadow?.update(middle, clock, camera);
   lawn?.update(middle, clock, camera);
@@ -577,9 +577,8 @@ function draw(dt: number) {
   const moving = live() || mode === "dying";
   if (moving) killFlash.update(dt);
   // The night after a run is clear.
-  if (scene().campaign && !(outlooksOver(scene()) && stage.overlooks)) {
-    const on = Run.stage.of(arena) === "playing" && !farewell && !dawn;
-    stage.weather?.follow(on ? Wave.weather.of(arena) : undefined, (Run.played[arena] - Wave.weatherFrom[arena]) * step);
+  if (scene().campaign) {
+    stage.weather?.follow(farewell || dawn ? undefined : waveSky());
   }
   stage.weather?.update(dt, clock, camera, mine.at, [mine.at, ...show.others.map(({ fig }) => fig.root.position), ...show.hounds.map(({ root }) => root.position), ...field.footing()], stage.tall);
   stage.atmosphere.update(moving ? dt : 0, mine.at, stage.tall);

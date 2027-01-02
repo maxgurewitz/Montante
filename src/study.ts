@@ -12,7 +12,7 @@ import { bossKinds, fixtureOf, type Fixture, type FixtureId, type Foe, foes, hor
 import { wear } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, openLifts, Run, Study, Wave } from "./rules/schema";
-import { bossFalling, bossNext, call, dismissKeeper, nextWave, pickFight, weatherOfFight } from "./rules/waves";
+import { bossFalling, bossNext, call, dismissKeeper, nextWave, pickFight, quietFor, waveSky } from "./rules/waves";
 import { centipedeLives } from "./rules/centipede";
 import { chimeraLives } from "./rules/chimera";
 import { cyclopsLives } from "./rules/cyclops";
@@ -521,15 +521,16 @@ export class StudyTools {
     const { farLand } = this.stage;
     if (!devFixtures || !farLand || !outlooksOver(this.scene)) return;
     if (this.scene.farLand) {
-      // It clears up for the keeper as well, and after a fall.
-      const { fighting, quiet } = weatherOfFight();
-      farLand.fight = { fighting: fighting && this.playing, quiet };
+      // When the wave has weather, the far land has the same. Otherwise it goes on by
+      // itself out there, and nothing of it comes near.
+      const sky = this.playing ? waveSky() : undefined;
+      farLand.fight = { fighting: !!sky && sky.age >= 0 && !sky.won, quiet: quietFor(), story: sky && sky.age >= 0 ? sky.kind : undefined, after: 0, alone: true };
       farLand.haste = 1;
       const ms = this.rate.frame(lifted);
       if (ms && lifted === 1) farLand.timed(ms);
       return;
     }
-    farLand.fight = this.waves ? weatherOfFight() : undefined;
+    farLand.fight = this.waves ? { fighting: !Wave.intermission[arena], quiet: Study.quiet[arena] } : undefined;
     this.showAngle();
     const keeper = button("vista-keeper"), calls = openLifts.count ? "Send the keeper away" : "Call the keeper";
     if (keeper.textContent !== calls) keeper.textContent = calls;
@@ -570,7 +571,7 @@ export class StudyTools {
     // Somebody who swings on after the last kill, or at the air, still gets to see it.
     if (bossNext()) return false;
     const quiet = Wave.intermission[arena];
-    return quiet > .6 && quiet < Study.quiet[arena] - 1.2 - this.cameraman.descent;
+    return quiet > (this.cameraman.withKeeper ? 0 : .6) && quiet < Study.quiet[arena] - 1.2 - this.cameraman.descent;
   }
   // They stay in the address, for a reload and to send to somebody.
   private keepAngles() {

@@ -55,19 +55,3 @@ test("the long quiet is only for packs, and a boss comes as soon as ever", async
   const [now, always] = quiet(undefined, 4);
   assert.equal(now, always);
 });
-
-test("no weather breaks over a boss, and what is left of it clears at once", async () => {
-  const waves = await rules.load("/src/rules/waves.ts"), { Run, Wave, arena } = rules;
-  new rules.Game().enter();
-  rules.setInputs([rules.idle()]);
-  rules.layRun({ seed: 1, players: 1, fixture: "far-land-game" });
-  for (const lift of rules.openLifts.list()) rules.destroy(lift);
-  Run.stage.set(arena, "playing");
-  Wave.intermission[arena] = 0;
-  for (const [wave, fighting] of [[2, true], [4, true], [5, false], [6, true], [10, false]]) {
-    Wave.number[arena] = wave;
-    assert.equal(waves.weatherOfFight().fighting, fighting, `wave ${wave}`);
-  }
-  Wave.number[arena] = 5;
-  assert.equal(waves.weatherOfFight().quiet, 0);
-});

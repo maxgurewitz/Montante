@@ -1,8 +1,8 @@
 import * as T from "three";
 import { dayNight } from "../dayNight";
 import type { Stage } from "../view/stage";
-import type { WeatherName } from "../forecast";
-import { channels, clear, flashAt, kinds, skyAt, thunderOf, type KindName, type Sky } from "./course";
+import type { WaveSky } from "../rules/waves";
+import { afterwards, channels, clear, flashAt, kinds, skyAt, thunderOf, whileFought, type KindName, type Sky } from "./course";
 import { Dust, soilOf } from "./dust";
 import { Fall } from "./fall";
 import { FlyingLeaves } from "./leaves";
@@ -53,7 +53,7 @@ export class Weather {
     this.held = false;
   }
   // It passes within a few seconds. The land dries more slowly.
-  stop() { this.kind = undefined; this.held = false; }
+  stop() { this.kind = this.course = undefined; this.held = false; }
   // Keep it at this moment, as if it had come that far by itself.
   hold(at: number) {
     this.age = this.bolts = this.told = at;
@@ -63,19 +63,24 @@ export class Weather {
   // A run says what there is, and how many seconds ago it began. Less than none
   // means that it is still on its way.
   led = false;
-  follow(kind: WeatherName | undefined, age: number) {
+  // How far into its own course the wave has it.
+  private course?: { at: number; bolts: number };
+  follow(now: WaveSky | undefined) {
     this.led = true;
-    if (kind) this.sound.load();
-    if (!kind || age < 0 || age > kinds[kind].seconds - .3) { if (this.kind) this.stop(); return; }
-    if (this.kind !== kind) {
-      this.start(kind, age);
-      // Whoever comes into the middle of it finds it there.
-      if (age > 1) Object.assign(this.sky, skyAt(kind, age, this.goal));
-    }
-    const late = age - this.age;
-    if (Math.abs(late) > .3) this.age = this.bolts = this.told = age;
-    else { this.age += .1 * late; this.bolts = this.age; }
+    this.course = undefined;
+    if (now) this.sound.load();
+    const passed = now?.won && afterwards(now.kind, now.age - now.won.since, now.won.since, now.won.lasts);
+    if (!now || now.age < 0 || now.won && passed === undefined) { if (this.kind) this.stop(); return; }
+    const { kind, age } = now, course = this.course = passed === undefined ? whileFought(kind, age) : { at: passed, bolts: Infinity };
+    if (this.kind === kind) return;
+    this.start(kind, course.at);
+    this.told = course.bolts;
+    // Whoever comes into the middle of it finds it there.
+    if (age > 1) Object.assign(this.sky, skyAt(kind, course.at, this.goal));
   }
+  // How much of the picture the far land fills. Nothing may hide it then, and the
+  // veil knows no sky.
+  seen = 0;
   // Away with it at once.
   clear() {
     this.stop();
@@ -88,8 +93,15 @@ export class Weather {
     light.seconds = clock;
     let flash = 0;
     if (kind) {
-      if (!this.held) this.age += dt;
-      this.bolts += dt;
+      if (this.course) {
+        this.age = this.course.at;
+        this.bolts = this.course.bolts;
+        // The lightning starts over. Nothing is heard again.
+        if (this.bolts < this.told) this.told = this.bolts;
+      } else {
+        if (!this.held) this.age += dt;
+        this.bolts += dt;
+      }
       if (this.held && this.bolts > thick.to && this.age >= thick.from && this.age <= thick.to) this.bolts = thick.from;
       const stormy = !this.held || this.age >= thick.from && this.age <= thick.to;
       if (stormy) {
@@ -99,6 +111,11 @@ export class Weather {
       this.told = this.held ? this.bolts : Math.max(this.told, this.bolts);
       skyAt(kind, this.age, goal);
       if (this.age >= kinds[kind].seconds) this.stop();
+      const near = 1 - T.MathUtils.smoothstep(this.seen, 0, .3);
+      goal.mist *= T.MathUtils.lerp(.13, 1, near);
+      goal.haze *= T.MathUtils.lerp(.2, 1, near);
+      goal.snow *= T.MathUtils.lerp(.7, 1, near);
+      goal.steam *= near;
     }
     if (!this.kind) for (const name of channels) goal[name] = 0;
     if (this.guide) {

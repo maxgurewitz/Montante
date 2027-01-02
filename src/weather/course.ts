@@ -86,6 +86,21 @@ export function skyAt(name: KindName, at: number, out = clear()) {
   return out;
 }
 
+// In a wave it stays between these until the wave is won, goes to and fro in them, and
+// then passes as it does by itself, only sooner.
+export const stays = { shower: [20, 32], storm: [16, 52], fog: [15, 54], wind: [9, 34], squall: [12, 33] } as const satisfies Record<KindName, readonly [from: number, to: number]>;
+export function whileFought(name: KindName, age: number) {
+  const [from, to] = stays[name], much = to - from, over = age - to;
+  if (over <= 0) return { at: age, bolts: age };
+  const way = over % (2 * much);
+  return { at: way < much ? to - way : from + way - much, bolts: from + over % much };
+}
+// Undefined if there is nothing of it, or no longer.
+export function afterwards(name: KindName, began: number, since: number, lasts: number) {
+  const [from, to] = stays[name];
+  return began < from || since >= lasts ? undefined : lerp(to, kindOf(name).seconds, since / lasts);
+}
+
 // A strike lights the field twice within a quarter of a second, and never more
 // than that. A calm one swells once and softly.
 export function flashAt(name: KindName, at: number, calm = false) {

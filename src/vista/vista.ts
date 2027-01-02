@@ -888,7 +888,7 @@ export class Vista {
   private blown = 0;
   // The season, and which of its weathers is told now.
   season: SeasonName = "summer";
-  get story() { return storyOf(this.season, dayNight.hour); }
+  get story() { return this.fight?.story ?? storyOf(this.season, dayNight.hour); }
   // A change of season goes out from the fighter, and comes to the far land last.
   private readonly dress = new T.Vector3();
   private dressed = false;
